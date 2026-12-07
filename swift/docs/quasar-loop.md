@@ -501,3 +501,18 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the scheme needs ≥ 16 cells across the fastest wavelength.
 - Cost: 2.5 orbits at r = 10 (400 M), 9,400 steps, 4 s.
 - Next (performance): orbital advection (FARGO) for the global ring: the step is set by v_φ crossing the inner cells.
+
+## 3-D gas, step 5 (performance, not kept): orbital advection for the global ring
+- Tried FARGO as Athena does it for MHD (Masset 2000; Stone & Gardiner 2010): φ-fluxes relative to each ring's circular orbit,
+  then the ring shifted by Ω(r) dt, whole cells exactly and the fraction by an MC remap. It would cut the step count ~3.4× (the step
+  is set by v_φ crossing the inner cells: rate 4.4 → 1.3 per M).
+- Unmagnetised, it holds the equilibrium exactly. Magnetised, it blows up within ~100 steps at the inner edge (any r_in: 6, 6.5, 7).
+  Found and fixed one real error on the way: the shift also carries B_φ and ψ, which have no such transport in their equations;
+  their φ-fluxes now give it back. It still blew up: B_φ builds up at the innermost ring to ~10× B_z, fed through the zero-gradient
+  inner boundary, which without FARGO the heavy φ-dissipation (Rusanov with |v_φ| ~ 0.6) was hiding. Smaller steps (CFL 0.15)
+  only slow it (307,000 steps).
+- Reverted to step 4. Needed first: a proper inner boundary for the field (e.g. a buffer zone, or B_φ and v_r ≤ 0 outflow
+  conditions as global codes use), then FARGO again.
+- Also found: step 4's per-radius growth fits are fragile. Recompiling the shader with terms that are exactly zero changed fast-math
+  rounding, and the fits moved by up to ±8% (r = 7: 0.932 → 1.004 Ω; r = 8.5 lost its clean stage). The reverted solver reproduces
+  step 4 exactly, run to run. The fits need more points (finer output, a quieter seed) before they're a test.
