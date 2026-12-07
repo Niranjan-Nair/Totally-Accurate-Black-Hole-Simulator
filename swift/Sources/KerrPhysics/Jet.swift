@@ -60,6 +60,35 @@ public enum Jet {
         let b = field(power: power, z: 100, rH: rH, omegaF: omegaF, mSun: m)
         return log(nuTop / max(2.8e6 * b, 1))
     }
+    // ── at radio frequencies ──
+    // Cooled at once, electrons injected as γ^−2 pile up as N(γ) = K γ^−3 (each γ holds what passed through it), which gives the
+    // L_ν ∝ ν^−1 above. The same electrons absorb: synchrotron self-absorption (Rybicki & Lightman 1979, eqs. 6.36 and 6.53, with
+    // pitch angles averaged), so where the jet is compact and its field strong it is opaque at radio frequencies, as quasars' radio
+    // cores are, and shows the electrons' own temperature instead.
+    public static let electronIndex = 3.0
+    static let e = 4.8032e-10, me = 9.1094e-28, kB = 1.380649e-16
+    /// j_ν = cj K B² ν^−1 (erg s⁻¹ cm⁻³ Hz⁻¹ sr⁻¹; K in cm⁻³, B in G), for N(γ) = K γ^−3
+    public static var cj: Double {
+        let s = electronIndex, avg = pitchAverage((s - 1) / 2 + 1)
+        return 3.0.squareRoot() * e * e * e / (4 * .pi * me * c * c * (s + 1)) * tgamma(s / 4 + 19.0 / 12) * tgamma(s / 4 - 1.0 / 12)
+            * pow(2 * .pi * me * c / (3 * e), -(s - 1) / 2) * avg
+    }
+    /// α_ν = ca K B^2.5 ν^−3.5 (cm⁻¹), the same electrons (N(E) = K (m c²)^(s−1) E^−s in R&L's form)
+    public static var ca: Double {
+        let s = electronIndex, avg = pitchAverage((s + 2) / 2)
+        return 3.0.squareRoot() * e * e * e / (8 * .pi * me) * pow(3 * e / (2 * .pi * pow(me, 3) * pow(c, 5)), s / 2) * pow(me * c * c, s - 1)
+            * tgamma((3 * s + 2) / 12) * tgamma((3 * s + 22) / 12) * avg
+    }
+    /// ⟨sin^q α⟩ over an isotropic distribution of pitch angles: √π Γ(q/2 + 1) / (2 Γ(q/2 + 3/2))
+    static func pitchAverage(_ q: Double) -> Double { Double.pi.squareRoot() * tgamma(q / 2 + 1) / (2 * tgamma(q / 2 + 1.5)) }
+    /// For the renderer's radio view: ln of (radiated P / (2 ln(zTo/zFrom) π · 4π ln(ν_top/ν_low))), so that in the flow's frame
+    /// j'_ν = e^that / (z R² Γ ν') with z, R in cm; and ln(2P/c), so that B' = √(e^that) / (R Γ)
+    public static func radioScales(power: Double, rH: Double, omegaF: Double, mSun m: Double) -> (lnJ: Double, lnB: Double) {
+        guard power > 0 else { return (-1e9, -1e9) }
+        let span = spectralSpan(power: power, rH: rH, omegaF: omegaF, mSun: m)
+        return (log(radiated * power / (2 * log(zTo / zFrom) * .pi * 4 * .pi * span)), log(2 * power / c))
+    }
+
     /// The jets' light, for the renderer: a jet radiates `radiated` of its power, a dz/(z ln(zTo/zFrom)) share of it between z and
     /// z + dz, spread evenly over its width, isotropically in its own frame with L'_ν ∝ ν^−1. The specific intensity a ray picks up
     /// over ds (M) at a point where the flow has Lorentz factor Γ and the light is shifted by g = ν_seen/ν_sent, at wavelength λ, is

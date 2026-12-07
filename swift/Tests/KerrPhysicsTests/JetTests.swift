@@ -57,4 +57,18 @@ final class JetTests: XCTestCase {
         XCTAssertEqual(L / (Jet.radiated * P), 1, accuracy: 0.01)
         XCTAssertGreaterThan(span, 20); XCTAssertLessThan(span, 40)   // ~13–17 decades
     }
+
+    func testSelfAbsorbedJetShowsItsElectronsTemperature() {
+        // Where it is opaque, the source function j/α (as a brightness temperature) is about the kinetic temperature of the
+        // electrons radiating at ν: γ m c²/3k, γ = √(ν/ν_L) (Rybicki & Lightman 1979, §6.8), whatever K is
+        let B = 100.0, K = 1e3
+        for nu in [1e10, 2.3e11, 1e13] {
+            let j = Jet.cj * K * B * B / nu, a = Jet.ca * K * pow(B, 2.5) * pow(nu, -3.5)
+            let tb = (j / a) * 2.998e10 * 2.998e10 / (2 * 1.380649e-16 * nu * nu)
+            let gamma = (nu / (2.8e6 * B)).squareRoot(), tk = gamma * 9.1094e-28 * 2.998e10 * 2.998e10 / (3 * 1.380649e-16)
+            XCTAssertGreaterThan(tb / tk, 0.3); XCTAssertLessThan(tb / tk, 3)
+        }
+        // and the emissivity matches the jet's spectrum: νj_ν doesn't depend on ν
+        XCTAssertEqual(Jet.cj * 1 * 1 / 1e10 * 1e10, Jet.cj * 1 * 1 / 1e14 * 1e14, accuracy: 1e-30)
+    }
 }

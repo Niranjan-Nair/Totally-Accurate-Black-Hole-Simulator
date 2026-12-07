@@ -748,6 +748,25 @@ static inline float flowEnergy(float3 x, float3 p, float pt, float r, float ut, 
     float4 u = fromBL(x, float4(ut, ur, 0.0, uphi), r);
     return abs(pt * u.x + dot(p, u.yzw));
 }
+// The jets' flow (KerrPhysics Jet): inside the paraboloid of field lines on the horizon, running out along them with Lorentz factor
+// Ω_F R up to GMAX. Returns its 4-velocity (chart, unit timelike) and (Γ, wall radius, weight: how far inside the jet and its
+// radiating stretch the point is); weight 0 outside.
+static inline float jetWall(float z) { return 1.6 * RH * sqrt(1.0 + z / RH); }
+static float4 jetFlow(float3 x, float r, thread float3 &info) {
+    float z = abs(x.z), Rc = length(x.xy), Rw = jetWall(z);
+    float w = smoothstep(1.1 * Rw, 0.9 * Rw, Rc) * smoothstep(0.5 * JZ0, JZ0, z) * smoothstep(JZ1, 0.8 * JZ1, z);
+    info = float3(1.0, Rw, 0.0);
+    if (w <= 0.0) return float4(1, 0, 0, 0);
+    float G = min(sqrt(1.0 + OMF * OMF * Rc * Rc), GMAX), beta = sqrt(max(1.0 - 1.0 / (G * G), 0.0));
+    float2 out = Rc > 1e-4 ? x.xy / Rc : float2(0.0);
+    float3 along = normalize(float3(out * (Rc / (2.0 * (z + RH))), sign(x.z)));   // (the paraboloid R² ∝ z + r₊ through here)
+    float4 u = float4(G, G * beta * along);
+    float nn = -dot(lowerChart(x, u, r), u);   // (made a unit timelike vector in this metric)
+    if (nn <= 1e-6) return float4(1, 0, 0, 0);
+    info = float3(G, Rw, w);
+    return u * rsqrt(nn);
+}
+
 struct HotOut { float alpha, tb; float2 qu; };   // dτ/dλ; source as brightness temperature at the camera, 10⁹ K; (Q, U)/I
 // The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, before now: < 0). kc1, kc2: κ of the screen's axes.
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
@@ -779,7 +798,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     {   // the flow: Keplerian on shells outside the ISCO, plunging inside. The funnel inside the jet's wall is nearly empty
         float Rw = 1.6 * RH * sqrt(1.0 + abs(x.z) / RH);
         float n = NE0 * pow(r, -1.1) * exp(-0.5 * s * s) * clump * smoothstep(0.8 * Rw, 1.2 * Rw, sqrt(max(r * r - x.z * x.z, 0.0)));
-        n *= smoothstep(1.2 * HOTOUT, 0.8 * HOTOUT, r);   // (fed by a supply: only inside the thin disc, if it has one; none if the thin disc reaches the ISCO)
+        n *= HOTOUT > 0.0 ? 1.0 - smoothstep(0.8 * HOTOUT, 1.2 * HOTOUT, r) : 0.0;   // (fed by a supply: only inside the thin disc, if it has one; none if the thin disc reaches the ISCO)
         float beta = max(BETA0 * exp(-s * s), min(0.3, BETA0)), thp = HOTH * HOTH / r;
         float R = (RHIGH * beta * beta + RLOW) / (1.0 + beta * beta), the = thp * MP_ME / R;
         // Hotspot: a blob of heated, denser plasma on a Keplerian orbit (the flares of Sgr A*, GRAVITY Collaboration 2018, 2020),
@@ -839,6 +858,27 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             }
         }
     }
+    // Fed by a supply: the jets the flux on the spinning hole drives (KerrPhysics Jet), as in the visible view, at NU. Their cooled
+    // electrons, N(γ) = K γ^−3, emit j'_ν = CJ K B'² / ν' and absorb α'_ν = CA K B'^2.5 ν'^−3.5 in the flow's frame; K follows from
+    // the share of the jet's power radiated there. Where that is opaque, the source is the electrons' own temperature.
+    if (RJET > 0.0 && abs(x.z) > 0.5 * JZ0) {
+        float3 info; float4 uj = jetFlow(x, r, info);
+        if (info.z > 0.0) {
+            float Eem = abs(pt * uj.x + dot(p, uj.yzw));
+            if (Eem > 1e-4 && Eem < 200.0) {
+                float g = 1.0 / Eem, lnNu = log(NU / g), lnR = log(info.y * RG), lnG = log(info.x);
+                float lnB = 0.5 * LNB0 - lnR - lnG;
+                float lnJ = LNJ0 - log(abs(x.z) * RG) - 2.0 * lnR - lnG - lnNu + log(info.z);
+                float lnK = lnJ - LNCJ - 2.0 * lnB + lnNu;
+                float lnA = LNCA + lnK + 2.5 * lnB - 3.5 * lnNu;
+                float al = exp(min(lnA + log(Eem * RG), 23.0));   // dτ per unit of the ray's parameter, as the hot flow's (capped at 10¹⁰:
+                                                                    // opaque in any step, and al × T_b must stay a float)
+                float tb = exp(lnJ - lnA + 84.0733 - 2.0 * lnNu);   // j/α · c²/2kν² (ln c²/2k = 84.0733), K
+                float ww = al * g * tb * 1e-9;
+                aSum += al; sSum += ww;
+            }
+        }
+    }
     o.alpha = aSum;
     if (aSum > 0.0) o.tb = sSum / aSum;
     if (sSum > 0.0) o.qu = qu * (0.7 / sSum);   // thermal synchrotron is ~70% polarised where thin; the parts add incoherently
@@ -887,13 +927,12 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
     }
 }
 
-// ─────────────────────────── the jets ───────────────────────────
+// ─────────────────────────── the jets' light ───────────────────────────
 // (KerrPhysics Jet) Synchrotron light from the flow inside the paraboloid of field lines anchored on the horizon, when the gas has
 // brought flux onto a spinning hole. The flow runs out along the field lines, its Lorentz factor growing as Ω_F R until GMAX; it
 // radiates a share of the jet's power evenly in ln z from JZ0 to JZ1, spread over its width, isotropically in its own frame with
 // L'_ν ∝ ν^−1, so what a ray picks up over ds is k g³ ds / (z R² Γ) times that spectrum's colour (JETX…: k included). Only the
 // Doppler factor g, from the flow's velocity and the ray's momentum here, depends on the direction: that is all of the beaming.
-static inline float jetWall(float z) { return 1.6 * RH * sqrt(1.0 + z / RH); }
 static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt) {
     float za = abs(x0.z), zb = abs(x1.z), zlo = min(za, zb), zhi = max(za, zb);
     bool across = x0.z * x1.z < 0.0;   // (through the midplane: no jet there)
@@ -905,20 +944,14 @@ static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt) {
     float3 sum = 0.0;
     for (int k = 0; k < n; k++) {
         float s = (float(k) + 0.5) / float(n); float3 x = x0 + s * d, p = mix(p0, p1, s);
-        float z = abs(x.z), Rc = length(x.xy), Rw = jetWall(z);
-        float w = smoothstep(1.1 * Rw, 0.9 * Rw, Rc) * smoothstep(0.5 * JZ0, JZ0, z) * smoothstep(JZ1, 0.8 * JZ1, z);
-        if (w <= 0.0) continue;
-        float G = min(sqrt(1.0 + OMF * OMF * Rc * Rc), GMAX), beta = sqrt(max(1.0 - 1.0 / (G * G), 0.0));
-        float2 out = Rc > 1e-4 ? x.xy / Rc : float2(0.0);
-        float3 along = normalize(float3(out * (Rc / (2.0 * (z + RH))), sign(x.z)));   // (the paraboloid R² ∝ z + r₊ through here)
-        float4 u = float4(G, G * beta * along);
-        float r = rKS(x), nn = -dot(lowerChart(x, u, r), u);   // (made a unit timelike vector in this metric)
-        if (nn <= 1e-6) continue;
-        u *= rsqrt(nn);
+        float z = abs(x.z);
+        if (length(x.xy) > 1.1 * jetWall(z)) continue;
+        float3 info; float4 u = jetFlow(x, rKS(x), info);
+        if (info.z <= 0.0) continue;
         float E = abs(pt * u.x + dot(p, u.yzw));
         if (E < 1e-4) continue;
         float g = 1.0 / E;
-        sum += w * g * g * g / (z * Rw * Rw * G);
+        sum += info.z * g * g * g / (z * info.y * info.y * info.x);
     }
     return sum * (len / float(n)) * float3(JETX, JETY, JETZ);
 }
@@ -1380,29 +1413,54 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         float l1 = sqrt(max(1.0 - scr.x * scr.x * us * us / (nn * nn), 1e-6)), l2 = sqrt(max(1.0 - scr.y * scr.y * us * us / (nn * nn), 1e-6));
         kc1 = kappaWP(x, g.r, k, f1 / l1); kc2 = kappaWP(x, g.r, k, f2 / l2);
     }
-    float3 I = 0.0; float clear = 1.0, aPrev = -1.0, hPrev = 0.0, T = 0.0, rPrev = 0.0; float3 sPrev = 0.0;
+    float3 I = 0.0; float clear = 1.0, aPrev = -1.0, hPrev = 0.0, T = 0.0, rPrev = 0.0, tPrev = 0.0; float3 sPrev = 0.0, xPrev = x, pPrev = p;
     for (int i = 0; i < 1500; i++) {
         float r = g.r, v2 = dot(g.v, g.v);
         if ((r < RH * 1.02 && r < rPrev) || v2 > 800.0 || (r > RESC && r > rPrev && i > 0)) break;
         rPrev = r;
         float dt = r > 62.0 ? min(0.3 * r, max(r - 61.0, 0.5)) / max(sqrt(v2), 1e-3) : min(0.1 * r + 0.02, max(0.025, NSTEP * abs(r - RH))) / max(sqrt(v2), 1.0);
         if (aPrev > 0.0) dt = min(dt, max(1.0 / aPrev, 0.01));   // each step's optical depth near one where the flow is dense
+        if (RJET > 0.0 && r < 62.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
+            dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)
         if (r < 62.0) {
             HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
             float3 src = float3(h.tb, h.tb * h.qu);
-            float dtau = 0.0;
+            float dtau = 0.0; bool entering = false;
             if (aPrev > 0.0 && h.alpha > 0.0) {
                 float q = h.alpha / aPrev;
                 dtau = hPrev * (abs(q - 1.0) < 1e-3 ? 0.5 * (aPrev + h.alpha) : (h.alpha - aPrev) / log(q));
+            } else if (aPrev == 0.0 && h.alpha > 0.0) {
+                // Coming in from nothing: where it starts (by halving), and rising from 0 there across the rest of the step. Light from an
+                // opaque edge is the surface's, not wherever this sample fell inside it (that drew a sawtooth along the jets).
+                float lo = 0.0, hi = 1.0; float3 edge = src;
+                for (int b = 0; b < 6; b++) {
+                    float sm = 0.5 * (lo + hi); float3 xm = mix(xPrev, x, sm);
+                    HotOut hm = hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
+                    if (hm.alpha > 0.0) { hi = sm; edge = float3(hm.tb, hm.tb * hm.qu); } else lo = sm;
+                }
+                // … then across the layer from there to this sample in 8 steps: where the medium turns opaque within a fraction of a step,
+                // one straight line from 0 put the surface in the wrong place
+                float aP = 0.0; float3 sP = edge;
+                for (int b = 1; b <= 8 && clear > 0.004; b++) {
+                    float sm = hi + (1.0 - hi) * float(b) / 8.0; float3 xm = mix(xPrev, x, sm);
+                    HotOut hm = b == 8 ? h : hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
+                    float3 sm3 = float3(hm.tb, hm.tb * hm.qu);
+                    float d = (1.0 - hi) / 8.0 * hPrev * 0.5 * (aP + hm.alpha), e = exp(-d);
+                    I += clear * 0.5 * (sP + sm3) * (1.0 - e); clear *= e;
+                    aP = hm.alpha; sP = sm3;
+                }
+                entering = true;   // (done: nothing more for this step)
             }
-            if (dtau > 0.0) {
+            if (clear < 0.004) { clear = 0.0; break; }
+            if (dtau > 0.0 && !entering) {
                 float e = exp(-dtau);
-                if (dtau > 1.0) I += clear * (aPrev * sPrev + h.alpha * src) / (aPrev + h.alpha) * (1.0 - e);
-                else { float lin = dtau > 1e-4 ? (1.0 - e * (1.0 + dtau)) / dtau : 0.5 * dtau; I += clear * (sPrev * (1.0 - e) + (src - sPrev) * lin); }
+                // S linear in τ across the step, exactly, thin or thick (∫ S e^−τ dτ): thick, it is the near end's S that is seen.
+                // (An average weighted by α leant on the far end, the deeper sample, wherever α grows inwards: the jets' edges.)
+                float lin = dtau > 1e-4 ? (1.0 - e * (1.0 + dtau)) / dtau : 0.5 * dtau; I += clear * (sPrev * (1.0 - e) + (src - sPrev) * lin);
                 clear *= e;
                 if (clear < 0.004) { clear = 0.0; break; }
             }
-            aPrev = h.alpha; sPrev = src; hPrev = dt;
+            aPrev = h.alpha; sPrev = src; hPrev = dt; xPrev = x; pPrev = p; tPrev = T;
         }
         Geo g2 = geo(x + 0.5 * dt * g.v, p + 0.5 * dt * g.a, pt);
         Geo g3 = geo(x + 0.5 * dt * g2.v, p + 0.5 * dt * g2.a, pt);

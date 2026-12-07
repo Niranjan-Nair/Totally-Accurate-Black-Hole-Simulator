@@ -163,3 +163,17 @@ Iterations alternate between performance and features; each is pushed to the `ex
   4 alternated runs each); images differ by 0.13/255 on average, 3/255 at most.
 - Where the rest goes: with the reads replaced by arithmetic noise, only ~3.5 ms more is saved. Most of the turbulence's cost is that
   lumpier gas lets rays further in before it is opaque, so they take more samples: that is the look itself, so it stays.
+
+## Iteration 15 (feature): the radio view's jets from the same physics, self-absorbed
+- Fed by a supply, the 230 GHz view's jets are now the visible view's (KerrPhysics Jet), not the hot flow's sheath with its old
+  "thin disc to the ISCO: no jet" rule. Their cooled electrons, N(γ) ∝ γ^−3, emit and absorb synchrotron (Rybicki & Lightman 6.36,
+  6.53, pitch-averaged; a test checks that where opaque the brightness temperature is the radiating electrons' own, γmc²/3k).
+  Near the hole a jet is opaque at 230 GHz: a self-absorbed core, which is what quasars' radio cores are. With no flux, no jets.
+- M87*-like case (6.5×10⁹ M☉, 3×10⁻⁴ M☉/yr, φ = 47, 17°): the approaching jet's base shines; the receding one is faint.
+  Checked on the way: the M87* preset's ring comes from its jet sheath; the hot flow itself is too cool there at R_high = 160 to show,
+  as in EHT's own high-R_high models. Not a regression (the first merge renders the same).
+- Radiative transfer in the radio view: steps that are optically thick now use the exact solution for S linear in τ (the α-weighted
+  average leant on the far, deeper sample); entering a medium from nothing finds the surface by halving and integrates the layer
+  behind it. That removed a sawtooth along opaque jets; faint lines remain at step spacing. The M87* preset changes by ~1/255 on average.
+- Fixed on the way: an undefined smoothstep (equal edges) when a thin disc reaches the ISCO.
+- shots/18-radio-jets.png: quasar with φ = 47 at 20° above the disc; M87*-like with φ = 47; quasar with no flux (dark).
