@@ -1074,7 +1074,9 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
         }
         bool sharp = fine && WISP > 0.0;
         for (int i = 1; i <= M && tr > 0.015; i++) {
-            Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad);
+            // (the middle and the end are worked out again rather than kept: kept, they held so many registers that fewer rays could
+            // run at once, and waiting on the field's texture reads, shading took 17% longer)
+            Node b = node(c, float(i) / float(M), pt, count, pixa, u, rad);
             float L = c.len / float(M), dS = max(0.5 * L * (a.rate + b.rate), 1e-6), f0 = 0.0;
             float turnBy = b.q.x - a.q.x; turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
             for (int guard = 0; guard < 2000 && next <= S + dS; guard++) {
@@ -1491,7 +1493,9 @@ kernel void haloMap(texture2d<float> src [[texture(0)]], texture2d<float, access
 
 // the sky direction's change to the neighbouring pixel on whichever side it is smoother
 
-kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]],
+// (576 threads: the compiler then keeps fewer registers a thread, and more rays run at once to hide the field's texture reads. 384 by
+// default; 576 shades 5% faster, 640 and above spill and are slower)
+[[max_total_threads_per_threadgroup(576)]] kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]],
                   texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]],
                   device const Point *pool [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
     uint W = u.size.x, H = u.size.y;

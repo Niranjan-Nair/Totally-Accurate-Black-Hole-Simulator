@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         viewport.input = { [unowned self] in var i = view.input(); if turning { i.yaw += 0.5 }; return i }
         viewport.onFrame = { [unowned self] in
             updateHUD($0, $1, $2)
-            if logStats && Date().timeIntervalSince(logged) >= 1 { logged = Date(); print($2); fflush(stdout) }
+            if logStats && Date().timeIntervalSince(logged) >= 1 { logged = Date(); print($2 + (env["BH_STATS"] == "2" ? "\n  " + renderer.inventory : "")); fflush(stdout) }
             let was = panel.control.open; panel.follow()
             if was && !panel.control.open { window.makeFirstResponder(view) }
         }

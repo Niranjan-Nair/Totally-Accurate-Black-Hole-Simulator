@@ -40,3 +40,14 @@ pipeline's thread limits (register pressure). The process footprint is from `foo
   kept, it made the trace 60% slower. Trace 177 → 167 ms; shade ~155 ms (unchanged within noise).
 - Bench: 20.8 M points (374 MB) where there were 17.9 M pieces (571 MB). App, camera still: footprint 830 MB (GPU 715: full rays
   46 + 392 MB); turning: 474 MB.
+
+## Iteration 3 (speed): fewer registers in shading
+- `march` kept each piece's middle and end nodes (22 floats) alive through the whole piece, to reuse them; worked out again when
+  reached instead, they free registers, more rays run at once, and the waits on the field's texture reads overlap better:
+  shade 155 → 129 ms. (Not bit-identical: the compiler evaluates node(c, 1.0) slightly differently when t is a constant; ≤ 2/255,
+  no pixel off by more than 2.)
+- `shade` asks for 576 threads a group: the compiler then holds fewer registers a thread. 129 → 122 ms (5%); default look 82 → 66 ms.
+  512: 1–2%; 640 and above spill and are slower. The same on `traceRays` is slower.
+- Not kept: reusing a piece's last node as the next one's first (no faster; the nodes differ, as each uses its piece's start velocity
+  for its sample rate); keeping `eddy` or `node` out of line (slower).
+- App, camera still: GPU 147 ms a frame (was 165–180), 7 fps.

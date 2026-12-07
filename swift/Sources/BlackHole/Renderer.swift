@@ -236,7 +236,7 @@ final class Renderer {
     private func takeSnapshot(_ cb: MTLCommandBuffer) {
         guard snapshotWanted else { return }
         snapshotWanted = false
-        let W = FlowGrid.W, H = FlowGrid.H, buf = snapshot, d = disc, t = flow.time
+        let W = FlowGrid.W, H = FlowGrid.H, buf = snapshot, d = disc, t = flow.time; snapshotMade = true
         let b = cb.makeBlitCommandEncoder()!
         b.copy(from: flow.now, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: W, height: H, depth: 1),
                to: buf, destinationOffset: 0, destinationBytesPerRow: W * 16, destinationBytesPerImage: W * H * 16)
@@ -659,6 +659,14 @@ final class Renderer {
         r.endEncoding()
         return sums
     }
+    /// What each of the renderer's own textures and buffers takes, MB (BH_STATS=2)
+    var inventory: String {
+        func mb(_ x: MTLResource?) -> String { String(format: "%.1f", Double(x?.allocatedSize ?? 0) / 1048576) }
+        let all: [(String, MTLResource?)] = [("gas", gas), ("light", light), ("galaxy", galaxy), ("stars", stars), ("fine", fine), ("noise", noise),
+            ("flow×3", flow.tex[0]), ("snapshot", snapshotMade ? snapshot : nil), ("swell", swell), ("flowNoise", flowNoise), ("hdr", hdr), ("fresh", fresh), ("back", back), ("markMap", markMap), ("rings", rings)]
+        return all.map { "\($0.0) \(mb($0.1))" }.joined(separator: ", ")
+    }
+    private var snapshotMade = false
     /// Lets go of the picture's textures and the gas map (made again, at the size wanted, by the next frame)
     func releaseCanvas() {
         image = nil; hdr = nil; fresh = nil; back = nil
