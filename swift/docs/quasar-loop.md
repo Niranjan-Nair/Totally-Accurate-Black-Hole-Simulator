@@ -67,3 +67,9 @@ Iterations alternate between performance and features; each is pushed to the `ex
   out radio-quiet, as ~90% of quasars are. The radio-loud 10% would need the flux carried in; not modelled yet.
 - Known limit: the hot flow's efficiency, η ṁ/ṁ_crit, is the classic ADAF scaling; with direct electron heating it is higher at very low ṁ
   (Xie & Yuan 2012), so the HUD's luminosity for M87*-like holes is too low.
+
+### Iteration 6 (performance): the turbulence field block-compressed
+- The fine field (512 × 256 × 128, 8 mip levels) is now BC4 (4 bits a texel instead of 8), encoded on the CPU at start-up (+0.7 s).
+  Its reads were most of the shading's time and are bound by memory traffic.
+- Shade at 1788 × 1118, 8 samples, quasar look, 3 runs each: 10.5–11.3 ms against 13.3–15.0 ms (≈ −21%). Pictures: ≤ 2/255 apart.
+- `--nobc4` keeps the old 8-bit texture, for comparison.
