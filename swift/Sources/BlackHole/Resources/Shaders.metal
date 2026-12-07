@@ -838,7 +838,7 @@ static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 
 }
 // The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, before now: < 0). kc1, kc2: κ of the screen's axes.
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
-                  texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view) {
+                  texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view, texture2d<float> deepB) {
     HotOut o; o.alpha = 0.0; o.tb = 0.0; o.qu = 0.0; o.rv = 0.0; float rv = 0.0;
     if (r < RH * 1.01 || r > 60.0) return o;
     float ct = clamp(x.z / r, -1.0, 1.0), s = x.z / (HOTH * r), az = atan2(x.y, x.x);
@@ -861,6 +861,23 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             float2 n = normalize(b.xy);
             bBL = float4(0.0, n.x, -VERT / r, n.y / (r * max(sin(th0), 0.05)));
             bScale = clamp(length(b.xy) / b.z, 0.2, 5.0);
+        }
+    }
+    // with the 3-D gas: its field there instead, all three components (the MRI's tangling, and a vertical share of its own in place of
+    // VERT), averaged through its height, laid over the flow as in deepFactor (R = 6 R_cyl / r_isco) and faded in over its edges.
+    // (The 3-D ring is a thin disc, h = 0.1; the flow here is thick: its field is taken as the same at every height, as the 2-D one is)
+    if (DEEP > 0.0) {
+        float Rc = length(x.xy), Rm = 6.0 * Rc / RIN, w = smoothstep(6.6, 7.6, Rm) * (1.0 - smoothstep(16.0, 17.0, Rm));
+        if (w > 0.0) {
+            constexpr sampler ds(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+            float phiF = az + view - kep(max(Rc, RIN)).x * T;
+            float3 b = deepB.sample(ds, float2((Rm - 6.0) / 12.0, phiF / (2.0 * M_PI_F))).xyz;
+            float bl = length(b);
+            if (bl > 1e-3) {
+                float3 d0 = normalize(float3(bBL.y, bBL.w * r * max(sin(th0), 0.05), -bBL.z * r)), d = normalize(mix(d0, b / bl, w));   // (r, φ, z)
+                bBL = float4(0.0, d.x, -d.z / r, d.y / (r * max(sin(th0), 0.05)));
+                bScale = mix(bScale, clamp(bl, 0.2, 5.0), w);
+            }
         }
     }
     {   // the flow: Keplerian on shells outside the ISCO, plunging inside. The funnel inside the jet's wall is nearly empty
@@ -1524,7 +1541,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
 // integrated exactly (KerrPhysics Transfer). The record's light is the result; no pieces, and no sky behind it.
 kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
                      texture3d<float> noise [[texture(1)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(8)]], device const float *rowMean [[buffer(9)]],
-                     uint2 gid [[thread_position_in_grid]]) {
+                     texture2d<float> deepB [[texture(7)]], uint2 gid [[thread_position_in_grid]]) {
     uint2 px = gid + uint2(0, u.size.z);
     uint at = px.y * u.size.x + px.x;
     float2 size = float2(u.size.xy), c0 = float2(px) + 0.5;
@@ -1553,7 +1570,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         if (RJET > 0.0 && r < 62.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
             dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)
         if (r < 62.0) {
-            HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
+            HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB);
             // light from here is turned by all the plasma between here and the camera; and within one step, by a turn of more than a
             // radian or so, its own parts cancel (Burn 1966): depolarised by sin(Δ/2)/(Δ/2)
             float dRot = 0.5 * (rvPrev + h.rv) * hPrev; rot += dRot; rvPrev = h.rv;
@@ -1570,7 +1587,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 float lo = 0.0, hi = 1.0; float3 edge = src;
                 for (int b = 0; b < 6; b++) {
                     float sm = 0.5 * (lo + hi); float3 xm = mix(xPrev, x, sm);
-                    HotOut hm = hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
+                    HotOut hm = hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB);
                     if (hm.alpha > 0.0) { hi = sm; edge = float3(hm.tb, hm.tb * turn(hm.qu, rot)); } else lo = sm;
                 }
                 // … then across the layer from there to this sample in 8 steps: where the medium turns opaque within a fraction of a step,
@@ -1578,7 +1595,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 float aP = 0.0; float3 sP = edge;
                 for (int b = 1; b <= 8 && clear > 0.004; b++) {
                     float sm = hi + (1.0 - hi) * float(b) / 8.0; float3 xm = mix(xPrev, x, sm);
-                    HotOut hm = b == 8 ? h : hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
+                    HotOut hm = b == 8 ? h : hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB);
                     float3 sm3 = float3(hm.tb, hm.tb * turn(hm.qu, rot));
                     float d = (1.0 - hi) / 8.0 * hPrev * 0.5 * (aP + hm.alpha), e = exp(-d);
                     I += clear * 0.5 * (sP + sm3) * (1.0 - e); clear *= e;

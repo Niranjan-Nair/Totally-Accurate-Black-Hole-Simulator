@@ -125,7 +125,8 @@ func renderStill(_ path: String) -> Never {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
             d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
             renderer.deepMap = renderer.dev.makeTexture(descriptor: d)
-            disc.tick(budget: 0, map: renderer.deepMap)
+            d.pixelFormat = .rgba16Float; renderer.deepField = renderer.dev.makeTexture(descriptor: d)
+            disc.tick(budget: 0, map: renderer.deepMap, fieldMap: renderer.deepField)
             while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
             disc.inFlight = true   // (held: the picture keeps this map, no more steps)
             renderer.deep = disc
@@ -275,6 +276,35 @@ func renderStill(_ path: String) -> Never {
         let pix = cfg.fov * Double.pi / 180 * cam.dist / Double(h.width) * tg                       // rad per pixel, at the source
         let jy = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
         print(String(format: "flux at %.0f GHz: %.3g Jy  (peak T_b %.3g×10⁹ K, n_e0 %.3g, R_high %.0f)", cfg.nu / 1e9, jy, peak, cfg.ne0, cfg.rHigh))
+    }
+    if args.contains("--polstats"), cfg.hot, let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr {
+        // linear polarisation as the EHT measures it (EHT Collaboration 2021, Paper VII): net |m| = |ΣQ + iΣU|/ΣI, and the image average
+        // ⟨|m|⟩ = Σ|P|/ΣI, the latter also after blurring to 20 µas (their 2017 M87*: |m_net| 1–3.7%, ⟨|m|⟩ 5.7–10.7%)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
+        d.storageMode = .shared
+        let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
+        b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        let w = h.width, hh = h.height
+        var px = [Float16](repeating: 0, count: w * hh * 4)
+        s.getBytes(&px, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, hh), mipmapLevel: 0)
+        var I = [Double](repeating: 0, count: w * hh), Q = I, U = I
+        for i in 0..<(w * hh) { let a = Double(px[4 * i]), q = Double(px[4 * i + 1]), u = Double(px[4 * i + 2]); if a.isFinite && q.isFinite && u.isFinite { I[i] = a; Q[i] = q; U[i] = u } }
+        func stats(_ I: [Double], _ Q: [Double], _ U: [Double]) -> (Double, Double) {
+            let si = I.reduce(0, +), sq = Q.reduce(0, +), su = U.reduce(0, +)
+            let sp = zip(Q, U).map { ($0 * $0 + $1 * $1).squareRoot() }.reduce(0, +)
+            return ((sq * sq + su * su).squareRoot() / max(si, 1e-30), sp / max(si, 1e-30))
+        }
+        let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v)   // µas per M
+        let pixUas = cfg.fov * Double.pi / 180 * cam.dist / Double(w) * tg, sig = 20 / 2.3548 / pixUas   // (FWHM 20 µas, in pixels)
+        let rad = Int((3 * sig).rounded(.up)), ker = (-rad...rad).map { exp(-0.5 * Double($0 * $0) / (sig * sig)) }, ks = ker.reduce(0, +)
+        func blur(_ a: [Double]) -> [Double] {
+            var t = [Double](repeating: 0, count: w * hh), o = t
+            for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let xx = x + k; if xx >= 0 && xx < w { v += ker[k + rad] * a[y * w + xx] } }; t[y * w + x] = v / ks } }
+            for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let yy = y + k; if yy >= 0 && yy < hh { v += ker[k + rad] * t[yy * w + x] } }; o[y * w + x] = v / ks } }
+            return o
+        }
+        let (n0, m0) = stats(I, Q, U), (n1, m1) = stats(blur(I), blur(Q), blur(U))
+        print(String(format: "polarisation: net |m| %.1f%%, ⟨|m|⟩ %.1f%% per pixel (%.2f µas), %.1f%% at 20 µas (EHT 2017 M87*: net 1–3.7%%, ⟨|m|⟩ 5.7–10.7%%)", 100 * n0, 100 * m0, pixUas, 100 * m1))
     }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
     if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)

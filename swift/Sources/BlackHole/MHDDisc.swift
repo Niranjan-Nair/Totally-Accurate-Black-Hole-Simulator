@@ -124,15 +124,19 @@ final class MHDDisc {
     // (discMap; and the speed round the orbit likewise, as a fraction off the mean), into a map n_r wide and 2π/wedge × n_φ round (the wedge repeated)
     kernel void discRowMean(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device float *mean [[buffer(4)]], uint i [[thread_position_in_grid]]) {
         int4 n = p.n; if (int(i) >= n.x) return;
-        float s = 0.0, v = 0.0;
-        for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) { C c = U[idx(int(i), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); }
-        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / float(n.y * n.z);
+        float s = 0.0, v = 0.0, b2 = 0.0;
+        for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) {
+            C c = U[idx(int(i), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); b2 += c.br * c.br + c.bp * c.bp + c.bz * c.bz;
+        }
+        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / float(n.y * n.z); mean[2 * n.x + int(i)] = sqrt(b2 / float(n.y * n.z));
     }
     kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
-                        texture2d<float, access::write> out [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
+                        texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> fieldOut [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
         int4 n = p.n; if (int(id.x) >= n.x || id.y >= out.get_height()) return;
-        int j = int(id.y) % n.y; float s = 0.0, v = 0.0;
-        for (int k = 0; k < n.z; k++) { C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); }
+        int j = int(id.y) % n.y; float s = 0.0, v = 0.0; float3 b = 0.0;
+        for (int k = 0; k < n.z; k++) { C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); b += float3(c.br, c.bp, c.bz); }
+        // the field averaged through the height (r, φ, z), over the ring's rms strength: its direction, and how strong it is there
+        fieldOut.write(float4(b / float(n.z) / max(mean[2 * n.x + int(id.x)], 1e-12), 0.0), id);
         float vm = mean[n.x + int(id.x)];   // (y: the speed round the orbit, over its ring's mean, less 1: the node's ε)
         out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6), v / float(n.z) / vm - 1.0, 0.0, 0.0), id);
     }
@@ -241,7 +245,7 @@ final class MHDDisc {
         rateK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRate")!)
         rowMeanK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRowMean")!)
         mapK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discMap")!)
-        means = dev.makeBuffer(length: n.0 * 8, options: .storageModePrivate)!
+        means = dev.makeBuffer(length: n.0 * 12, options: .storageModePrivate)!
         best = dev.makeBuffer(length: 4, options: .storageModeShared)!
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }
@@ -297,14 +301,14 @@ final class MHDDisc {
     /// For the app: queue one batch of steps without waiting, sized to about `budget` seconds of GPU time from the last finished
     /// batch's own time per step (10 steps the first time), the step from the last finished batch's rate scan. Returns false while the
     /// previous batch is still running (nothing queued: the gas then runs slower, the frame isn't held)
-    @discardableResult func tick(budget: Double, cfl: Double = 0.3, map: MTLTexture? = nil) -> Bool {
+    @discardableResult func tick(budget: Double, cfl: Double = 0.3, map: MTLTexture? = nil, fieldMap: MTLTexture? = nil) -> Bool {
         guard !inFlight, t.isFinite else { return false }
         if let map {   // (the finished state, into the picture's map, first: the steps then overwrite the buffers)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: 0, cs: Float(cs), ch: 0, alpha: 0, stage: 0, va2: 0, bz0: 0, zone: 0, fargo: 0, pad0: 0)
             e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(means, offset: 0, index: 4)
             e.setComputePipelineState(rowMeanK); e.dispatchThreads(MTLSize(width: n.0, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
-            e.setComputePipelineState(mapK); e.setTexture(map, index: 0)
+            e.setComputePipelineState(mapK); e.setTexture(map, index: 0); e.setTexture(fieldMap ?? map, index: 1)
             e.dispatchThreads(MTLSize(width: map.width, height: map.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
             e.endEncoding(); cb.commit()
         }

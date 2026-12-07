@@ -257,6 +257,12 @@ final class Renderer {
         return dev.makeTexture(descriptor: d)!
     }()
     var deepOrBlank: MTLTexture { cfg.deep ? deepMap ?? blank2D : blank2D }
+    lazy var blank4: MTLTexture = {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false); d.storageMode = .private
+        return dev.makeTexture(descriptor: d)!
+    }()
+    var deepFieldOrBlank: MTLTexture { cfg.deep ? deepField ?? blank4 : blank4 }
+    var deepField: MTLTexture?   // the 3-D gas's field, averaged through the height, over its ring's rms (r, φ, z): for the radio view
     var deep: MHDDisc?, deepMap: MTLTexture?   // the 3-D gas (Settings.deep) and its density map: n_r × 4 n_φ, density over its ring's mean
     // The eddy census (Diagnostics.swift), made about once a second off the main thread, and the largest eddies, to ring in the gas
     struct Marker { var rc: Float = 0, phic: Float = 0, dr: Float = 0, dphi: Float = 0, t: Float = 0, p0: Float = 0, p1: Float = 0, p2: Float = 0 }
@@ -661,8 +667,9 @@ final class Renderer {
                 if deepMap == nil {
                     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
                     d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; deepMap = dev.makeTexture(descriptor: d)
+                    d.pixelFormat = .rgba16Float; deepField = dev.makeTexture(descriptor: d)
                 }
-                deepMoved = deep.tick(budget: deep.warm ? 0.004 : 0.008, map: deepMap)   // (twice while the turbulence grows: ~25 s rather than ~50)
+                deepMoved = deep.tick(budget: deep.warm ? 0.004 : 0.008, map: deepMap, fieldMap: deepField)   // (twice while the turbulence grows: ~25 s rather than ~50)
             }
         } else if deep != nil { deep = nil }
         var same: [UInt8] = moved || deepMoved ? [1] : []
@@ -722,7 +729,7 @@ final class Renderer {
         var room = c.room
         let e = cb.makeComputeCommandEncoder()!
         e.setComputePipelineState(stage[cfg.hot ? "traceHot" : "traceRays"]!)
-        e.setTexture(deepOrBlank, index: 6)   // (the 3-D gas's map: read only with DEEP)
+        e.setTexture(deepOrBlank, index: 6); e.setTexture(deepFieldOrBlank, index: 7)   // (the 3-D gas's maps: read only with DEEP)
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         if c.dirs == nil { c.dirs = dev.makeBuffer(length: c.capacity * 16, options: .storageModePrivate)! }
         e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)

@@ -724,3 +724,21 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - **Not measured:** another project's Rust builds (8 compilers, ~100% CPU) and its GPU program were running; `--mriticks` at 8 ms
   read 3.1 M a second at 2 steps a batch, against 8.6 M a second at 4 ms before, and the build took 139 s against ~12. Expected
   ~2× the warm-up rate (so ~25 s of viewing rather than ~50); to be measured on an idle machine.
+
+## 3-D gas, step 20 (feature): its field in the radio view's polarisation, checked against the EHT
+- A second 3-D map: the field averaged through the height, (B_r, B_φ, B_z) over the ring's rms |B|. In the hot flow, over the same
+  radii as the density (R = 6 R_cyl/r_isco, faded at the edges), it replaces the field's direction (all three components: the MRI's
+  tangling, and its own vertical share in place of the fixed VERT) and the strength factor. Caveat: the 3-D ring is a thin disc
+  (h = 0.1) and the radio flow is thick; its field is taken as the same at every height, as the 2-D one already was.
+- New `--polstats` (stills, radio view): net |m| = |ΣQ + iΣU|/ΣI and ⟨|m|⟩ = Σ|P|/ΣI, also after a 20 µas Gaussian blur, as EHT
+  Collaboration 2021 (Paper VII) define them. M87* preset, 230 GHz, 400 × 400, ticks on:
+
+  | field | net |m| | ⟨|m|⟩ per pixel | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|
+  | 2-D gas | 0.3% | 23.0% | 2.8% |
+  | 3-D gas | 0.9% | 29.3% | 7.8% |
+  | EHT 2017 M87* | 1–3.7% | — | 5.7–10.7% |
+
+  The 3-D field puts the resolved polarisation inside the measured range, and the net just below it (from well below). Not tuned:
+  n_e0 and R_high are still the flux fit from before; the flux with the 3-D field wasn't rechecked. One source, one snapshot.
+- `shots/28-pol-2d-3d.png`: ticks with the 2-D field (left) and the 3-D field (right).
