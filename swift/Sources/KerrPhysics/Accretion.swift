@@ -1,6 +1,6 @@
 // How a black hole takes in the gas that reaches it: which kind of flow forms, where, and how much light it gives.
 // Nothing here is told what kind of object it makes. It is given the hole and how much gas arrives, and the published
-// physics of accretion decides the rest (docs/quasar-loop.md).
+// physics of accretion decides the rest.
 import Foundation
 
 public enum Accretion {

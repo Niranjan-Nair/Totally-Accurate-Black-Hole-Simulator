@@ -130,3 +130,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - At the app's live 640 × 400: trace 1.3 ms, shade 2.5 ms, gas map 4 ms (detail 1) or 12 ms every other frame (detail 3), gas sim ~4 ms.
   The app reports 18–20 ms GPU while turning either way: capped at 30 fps the GPU clocks down, so light frames take longer. Against
   an 11 ms budget the resolution controller reads that as overload and stays at its lowest scale.
+
+## Where the loop stopped (after iteration 12)
+- Fed 0.5 M☉/yr, a 10⁸ M☉ hole spinning at 0.9 becomes, from the physics alone: ~4.8×10⁴⁵ erg/s (0.39 L_Edd), a 17%-efficient thin disc
+  to the ISCO, ~10⁵ K and blue-white, puffed up by its own radiation near the hole, no hot flow and no jet (radio-quiet), turning
+  self-gravitating at ~6000 M. Starve it (≲ 3×10⁻³ M☉/yr) and the thin disc retreats beyond 1000 M: dark in visible light, a faint hot flow
+  that shows as an EHT-like ring at 230 GHz. Nothing in the code is told which of these it is making; only comments cite the papers.
+- At 30 fps in the app with the user's preferences (gas detail 3, 2560 × 1600 window), still and while turning.
+- 112 tests pass.
+- Not modelled: radiation-driven winds (Proga, Stone & Kallman 2000), the broad-line region and the dusty torus (both far outside the
+  renderer's 1000 M), jets from magnetic flux carried in with the gas (the radio-loud ~10%), the corona's share of the power.
