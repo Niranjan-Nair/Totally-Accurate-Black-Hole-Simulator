@@ -518,7 +518,7 @@ final class MHDDisc {
     /// The app's 3-D gas (Settings.deep): the turbulent ring of --mridiscturb (r 6–18 M in Paczyński–Wiita gravity, a quarter of the
     /// orbit, h = 0.1, β = 80), started from weak noise (1% of c_s): turbulent by ~2 orbits at r = 10
     static func forApp(dev: MTLDevice) -> MHDDisc? {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = (2.0 / 80).squareRoot() * cs, n = (96, 64, 32)
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = (2.0 / 80).squareRoot() * cs, n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? 16)   // (16 heights, not the tests' 32: 4.5× less work, the stresses 10–28% lower, their ratios the same)
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
         disc.bz0 = vA
         var seed: UInt64 = 5

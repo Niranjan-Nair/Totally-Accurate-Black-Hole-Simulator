@@ -742,3 +742,19 @@ Iterations alternate between performance and features; each is pushed to the `ex
   The 3-D field puts the resolved polarisation inside the measured range, and the net just below it (from well below). Not tuned:
   n_e0 and R_high are still the flux fit from before; the flux with the 3-D field wasn't rechecked. One source, one snapshot.
 - `shots/28-pol-2d-3d.png`: ticks with the 2-D field (left) and the 3-D field (right).
+
+## 3-D gas, step 21 (performance): the app's ring at 16 heights, not 32
+- The machine was loaded (another project's GPU program and Rust builds), so measured in work, which load doesn't change:
+  8 turbulent orbits, β = 80, orbits 3–8:
+
+  | heights | α (3 bands) | Maxwell/Reynolds | α_mag | steps | cells × steps |
+  |---|---|---|---|---|---|
+  | 32 | 0.31, 0.34, 0.21 | 1.4, 1.5, 1.6 | 0.63–0.77 | 38,444 | 1 |
+  | 16 | 0.23, 0.30, 0.17 | 1.3, 1.7, 1.3 | 0.62–0.75 | 17,155 | 0.22 |
+
+  The vertical cell sets the step, so half the heights is ~4.5× less work. The stresses fall 10–28% (MRI stress converging slowly
+  with resolution, as published studies find); their ratios don't move. The app's opt-in 3-D gas now uses 16 (`BH_DEEPNZ` to
+  change it); the tests keep 32. Its 4-orbit warm-up for a still: 25 s against 84–150 s at 32, under the same load.
+- `--polstats`, M87*, the 3-D field at 16 heights: net |m| 1.6% (EHT 1–3.7%), ⟨|m|⟩ at 20 µas 11.3% (EHT 5.7–10.7%); at 32
+  (step 20) 0.9% and 7.8%. Both are single snapshots of turbulence; their scatter from moment to moment isn't measured yet, so the
+  difference may be mostly that.
