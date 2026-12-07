@@ -121,18 +121,20 @@ final class MHDDisc {
         F[4 + ax] = pm; F[7] = ch * ch * Bm;
     }
     // For the picture: each ring's mean density over φ and z (discRowMean), then each column's density averaged over z, over that mean
-    // (discMap), into a map n_r wide and 2π/wedge × n_φ round (the wedge repeated)
+    // (discMap; and the speed round the orbit likewise, as a fraction off the mean), into a map n_r wide and 2π/wedge × n_φ round (the wedge repeated)
     kernel void discRowMean(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device float *mean [[buffer(4)]], uint i [[thread_position_in_grid]]) {
         int4 n = p.n; if (int(i) >= n.x) return;
-        float s = 0.0; for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) s += U[idx(int(i), j, k, n)].d;
-        mean[i] = s / float(n.y * n.z);
+        float s = 0.0, v = 0.0;
+        for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) { C c = U[idx(int(i), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); }
+        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / float(n.y * n.z);
     }
     kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
                         texture2d<float, access::write> out [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
         int4 n = p.n; if (int(id.x) >= n.x || id.y >= out.get_height()) return;
-        int j = int(id.y) % n.y; float s = 0.0;
-        for (int k = 0; k < n.z; k++) s += U[idx(int(id.x), j, k, n)].d;
-        out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6)), id);
+        int j = int(id.y) % n.y; float s = 0.0, v = 0.0;
+        for (int k = 0; k < n.z; k++) { C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); }
+        float vm = mean[n.x + int(id.x)];   // (y: the speed round the orbit, over its ring's mean, less 1: the node's ε)
+        out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6), v / float(n.z) / vm - 1.0, 0.0, 0.0), id);
     }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
@@ -239,7 +241,7 @@ final class MHDDisc {
         rateK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRate")!)
         rowMeanK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRowMean")!)
         mapK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discMap")!)
-        means = dev.makeBuffer(length: n.0 * 4, options: .storageModePrivate)!
+        means = dev.makeBuffer(length: n.0 * 8, options: .storageModePrivate)!
         best = dev.makeBuffer(length: 4, options: .storageModeShared)!
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }

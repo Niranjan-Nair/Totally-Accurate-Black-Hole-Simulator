@@ -252,6 +252,11 @@ final class Renderer {
     let starCount: Int
     private var gas, light: MTLTexture, far = false
     let flow: FlowGrid, flowNoise: MTLTexture, flowRows: MTLBuffer   // the gas dynamics, the noise that stirs it, each ring's mean
+    lazy var blank2D: MTLTexture = {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 1, height: 1, mipmapped: false); d.storageMode = .private
+        return dev.makeTexture(descriptor: d)!
+    }()
+    var deepOrBlank: MTLTexture { cfg.deep ? deepMap ?? blank2D : blank2D }
     var deep: MHDDisc?, deepMap: MTLTexture?   // the 3-D gas (Settings.deep) and its density map: n_r × 4 n_φ, density over its ring's mean
     // The eddy census (Diagnostics.swift), made about once a second off the main thread, and the largest eddies, to ring in the gas
     struct Marker { var rc: Float = 0, phic: Float = 0, dr: Float = 0, dphi: Float = 0, t: Float = 0, p0: Float = 0, p1: Float = 0, p2: Float = 0 }
@@ -654,7 +659,7 @@ final class Renderer {
             if deep == nil || !(deep!.t.isFinite) { deep = MHDDisc.forApp(dev: dev) }
             if let deep {
                 if deepMap == nil {
-                    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
+                    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
                     d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; deepMap = dev.makeTexture(descriptor: d)
                 }
                 deepMoved = deep.tick(budget: 0.004, map: deepMap)
@@ -717,6 +722,7 @@ final class Renderer {
         var room = c.room
         let e = cb.makeComputeCommandEncoder()!
         e.setComputePipelineState(stage[cfg.hot ? "traceHot" : "traceRays"]!)
+        e.setTexture(deepOrBlank, index: 6)   // (the 3-D gas's map: read only with DEEP)
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         if c.dirs == nil { c.dirs = dev.makeBuffer(length: c.capacity * 16, options: .storageModePrivate)! }
         e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)
@@ -752,7 +758,7 @@ final class Renderer {
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)
         e.setBuffer(radial, offset: 0, index: 3); e.setBuffer(colour, offset: 0, index: 4)
-        e.setBuffer(c.pool, offset: 0, index: 5)
+        e.setBuffer(c.pool, offset: 0, index: 5); e.setTexture(deepOrBlank, index: 6)
         run(stage["shade"]!, c.w, c.h, [gas, fresh, fine, light])
         if newSky {
             e.setBuffer(starlight, offset: 0, index: 4)

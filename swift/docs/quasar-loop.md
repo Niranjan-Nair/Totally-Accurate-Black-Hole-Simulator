@@ -697,3 +697,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   3-D gas mostly 1.3–5.8 ms (one 18 ms reading, at the same moment as an 8.7 ms 2-D gas reading: contention, not the sizing).
   `--mriticks`: 3.8 ms a frame, 8.6 M a second (3.3 orbits at r = 10 a minute; slower than step 15's 14 M a second because the
   batch now grows to the budget gradually).
+
+## 3-D gas, step 18 (feature): its orbital speeds in the disc's Doppler shift
+- The 3-D map gains a second channel: the speed round the orbit, averaged through the height, over its ring's mean, less 1 (ε).
+  Where the 3-D gas is laid over the disc, each emission node's shift g = 1/|u^t (p_t + Ω L)| is recomputed with the gas turning at
+  Ω(1 + ε): both the Doppler term and u^t change, u^t for both rates from the same formula (`hotUt`), so its approximations cancel in
+  the ratio. The map is threaded into the tracer and the shader as texture 6 (a 1 × 1 stand-in when off; read only with DEEP).
+- Result: with the switch off the picture is bit-identical to before. On, against step 16's density-only version: at most 5/255,
+  mean 0.0075/255 (bright quasar from 45 M). That is the physics, not a bug: the turbulent speeds are ~3% of the orbital speed
+  (δv ~ 0.3 c_s, c_s = 0.1 v_K), averaging through the height cancels most of it, and what's left shifts g by ~0.1–0.2%, below a
+  display step. Kept: it's right, and costs only a texture read per node when on.

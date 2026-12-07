@@ -1109,14 +1109,27 @@ static inline Pieces of(thread const Rec &rec, device const Piece *pool) {
     return q;
 }
 struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil, when; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
-static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad) {
+static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad, texture2d<float> deep) {
     float3 x = c.at(t), p = c.dir(t); Node n;
     float r = rKS(x), H = hr(r) * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
     float3 g = gas(x, r, p, pt, rad); n.dil = g.z;
     // Light-travel delay: the gas map holds the disc now; this light left it a time T < 0 ago, when the gas now at φ − Ω T was at φ
     // (Cunningham & Bardeen 1973). The clumps, the eddies and the corona's shadows all turn with it.
     float when = c.ta + c.td * t, om = kep(max(r, RIN)).x;
-    n.back = om * when; n.when = when; n.q = float3(atan2(x.y, x.x) + u.view.w - n.back, r, z); n.g = max(g.x, 1e-3); n.T = g.x * g.y;
+    n.back = om * when; n.when = when; n.q = float3(atan2(x.y, x.x) + u.view.w - n.back, r, z);
+    if (DEEP > 0.0 && r > RIN && g.x > 0.0) {
+        // The 3-D gas's orbits: its speed round the orbit, averaged through the height, differs from its ring's mean by a fraction ε;
+        // the gas there turns at Ω(1 + ε). Its shift, g = 1/|u^t (p_t + Ω L)|, then changes in both u^t and the Doppler term; u^t for
+        // both rates from the same formula (hotUt), so its approximations cancel in the ratio. Laid over the disc as in deepFactor
+        float R = 6.0 * r / RIN, w = smoothstep(6.6, 7.6, R) * (1.0 - smoothstep(16.0, 17.0, R));
+        if (w > 0.0) {
+            constexpr sampler ds(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+            float ep = w * deep.sample(ds, float2((R - 6.0) / 12.0, n.q.x / (2.0 * M_PI_F))).y, om1 = om * (1.0 + ep), ct = x.z / r, L = p.y * x.x - p.x * x.y;
+            float e0 = abs(hotUt(r, ct, 0.0, om) * (pt + om * L)), e1 = abs(hotUt(r, ct, 0.0, om1) * (pt + om1 * L));
+            if (e1 > 1e-6 && e0 > 1e-6) g.x *= e0 / e1;
+        }
+    }
+    n.g = max(g.x, 1e-3); n.T = g.x * g.y;
     n.thick = r < ROUT && g.x > 0.0 ? whole * layer(az, e) * funnel(x, r) / H : 0.0;
     n.heat = up * (1.0 - up / max(whole, 1e-3)) + 2.0 / 3.0;
     float foot = c.footAt(t);
@@ -1213,7 +1226,7 @@ static inline float seen(float tr) { return max(tr - 0.015, 0.0) / 0.985; }
 // gets through, so its clouds needn't be followed as finely (twice as far apart below 30%, four times below 10%)
 static inline float spacing(float tr) { return tr < 0.1 ? 4.0 : tr < 0.3 ? 2.0 : 1.0; }
 static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
-                  texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
+                  texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
     float S = 0.0, tau = 0.0, d = 1.0, T = 0.0, g = 1.0, Dl = 1.0, next = 0.0; bool have = false;   // Dl: the colour correction's dilution   // S: samples' worth of path so far
     float mk = 0.0;   // … and how much of it is marked
     float dc = 0.0; bool got = false;   // the last sample's density, times what the corona adds to its heating; whether there is one yet
@@ -1236,13 +1249,13 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
             next = floor(S) + jit; if (next < S) next += 1.0;
         }
         end = h.xb;
-        Node a = node(c, 0.0, pt, count, pixa, u, rad);
+        Node a = node(c, 0.0, pt, count, pixa, u, rad, deep);
         // Nodes: as many as the light's shift and the gas's heat need to be followed in straight lines between them, to well
         // within 1% in brightness. Ten nearly everywhere; near the horizons they can change many times faster, and too few would show
         // as steps wherever a ray's pieces are cut differently from its neighbour's. (Samples are for the clouds: the shift and the
         // heat are taken from the nodes for each bit of path, whatever stretch of it a sample stands for.)
         // (always even, so that the middle and the end, needed to choose, are nodes too, and aren't worked out twice)
-        Node last = node(c, 1.0, pt, count, pixa, u, rad), mid = node(c, 0.5, pt, count, pixa, u, rad);
+        Node last = node(c, 1.0, pt, count, pixa, u, rad, deep), mid = node(c, 0.5, pt, count, pixa, u, rad, deep);
         int M;
         {
             float lt = log(max(mid.T, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(last.T, 1.0))), lg = log(mid.g) - 0.5 * (log(a.g) + log(last.g));
@@ -1250,7 +1263,7 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
         }
         bool sharp = fine && WISP > 0.0;
         for (int i = 1; i <= M && tr > 0.015; i++) {
-            Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad);
+            Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep);
             float L = c.len / float(M), dS = max(0.5 * L * (a.rate + b.rate), 1e-6), f0 = 0.0;
             float turnBy = b.q.x - a.q.x; turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
             for (int guard = 0; guard < 2000 && next <= S + dS; guard++) {
@@ -1353,21 +1366,21 @@ static inline float spread(device const Rec &rec, constant Uniforms &u) {
     return max(sparse(u) * sk, WISP > 0.0 ? smoothstep(0.7, 1.4, c / (float(u.pace.x) / 16.0)) : 0.0);
 }
 static void flush(thread Rec &rec, thread Piece *buf, thread int &nb, thread int &chunks, thread bool &full, device Piece *pool, device atomic_uint &used, uint room,
-                  float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, thread float3 &em, thread float &tr) {
+                  float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, thread float3 &em, thread float &tr) {
     uint at0 = atomic_fetch_add_explicit(&used, uint(nb), memory_order_relaxed);
     if (!full && at0 + uint(nb) <= room) { for (int i = 0; i < nb; i++) pool[at0 + uint(i)] = buf[i]; rec.more[chunks++] = at0 * 16u + uint(nb); }
-    else { full = true; Pieces q = just(buf, nb); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, false, 1.0, em, tr); }
+    else { full = true; Pieces q = just(buf, nb); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, false, 1.0, em, tr); }
     nb = 0;
 }
 static void keep(Piece p, thread Rec &rec, thread int &n, thread Piece *buf, thread int &nb, thread int &chunks, thread bool &full, device Piece *pool, device atomic_uint &used, uint room,
-                 float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, thread float3 &em, thread float &tr) {
-    if (full || chunks == RUNS) { Pieces q = just(&p, 1); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, false, 1.0, em, tr); return; }
+                 float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, thread float3 &em, thread float &tr) {
+    if (full || chunks == RUNS) { Pieces q = just(&p, 1); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, false, 1.0, em, tr); return; }
     buf[nb++] = p; n++;
-    if (nb == CHUNK) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, em, tr);
+    if (nb == CHUNK) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
 }
 
 kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
-                      constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], texture3d<float> noise [[texture(0)]], texture3d<float> eddies [[texture(1)]], texture3d<float> light [[texture(2)]],
+                      constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], texture3d<float> noise [[texture(0)]], texture3d<float> eddies [[texture(1)]], texture3d<float> light [[texture(2)]], texture2d<float> deep [[texture(6)]],
                       device Piece *pool [[buffer(5)]], device atomic_uint &used [[buffer(6)]], constant uint &room [[buffer(7)]],
                       uint2 gid [[thread_position_in_grid]]) {
     uint2 px = gid + uint2(0, u.size.z);
@@ -1472,21 +1485,21 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
                 float fs = beamOf(mix(ex1, dx1, sc), mix(ex2, dx2, sc), vs, xs, u.C.xyz, pixa);
                 float ts = mix(T, T1, sc);
                 Path q = h; q.xb = xs; q.pb = ps; q.fb = fs; q.tb = ts; q.len = h.len - (tb - sc) * dt;
-                if (q.len >= 1e-3) keep(pack(q), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, em, tr);
+                if (q.len >= 1e-3) keep(pack(q), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
                 if (tau > 20.0 || tr < 0.005) { open = false; break; }
                 h.xa = xs; h.pa = ps; h.fa = fs; h.ta = ts; vo = vs; h.len = (tb - sc) * dt;
             }
         }
         // close the piece when it leaves the gas (or, in one long step, has got too long again)
         if (open && (!in || tb < 1.0 || tooLong(h.xa, h.pa, vo, h.xb, h.pb, mix(g.v, g1.v, tb), mix(r, g1.r, tb), fall))) {
-            if (h.len >= 1e-3) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, em, tr);
+            if (h.len >= 1e-3) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
             open = false;
             if (tau > 20.0 || tr < 0.005) break;   // (even a thin patch of cloud stops all the light by then)
         }
         x = x1; p = p1; g = g1; T = T1;
     }
-    if (open) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, em, tr);
-    if (nb > 0) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, em, tr);
+    if (open) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
+    if (nb > 0) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
     rec.spread = spreadOf(of(rec, pool), u);
     for (int i = 0; i < 3; i++) rec.em[i] = half(min(em[i], 6e4));
     rec.tr = half(tr);
@@ -1685,14 +1698,14 @@ kernel void haloMap(texture2d<float> src [[texture(0)]], texture2d<float, access
 // the sky direction's change to the neighbouring pixel on whichever side it is smoother
 
 kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]],
-                  texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]],
+                  texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]], texture2d<float> deep [[texture(6)]],
                   device const Piece *pool [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
     uint W = u.size.x, H = u.size.y;
     device const Rec &rec = recs[id.y * W + id.x];
     Pieces ps = of(rec, pool);
     float sp = saturate(2.0 * spread(rec, u) - 1.0), pixa = 2.0 * u.view.x / float(W), jit = mix(0.5, depthOf(id), sp), pt = startRay(float2(id) + 0.5, float2(W, H), u).w;
     float3 xyz = 0.0; float Tr = 1.0;
-    if (ps.K > 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
+    if (ps.K > 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, deep, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
     xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]) + jetFlicker(float(rec.pad), u) * float3(rec.jet[0], rec.jet[1], rec.jet[2]); Tr *= float(rec.tr);
     float3 rgb = min(max(XYZ2RGB * (xyz * u.film.x), 0.0), 6e4);
     if (HOT > 0.0) { out.write(float4(float3(rec.em[0], rec.em[1], rec.em[2]), 0.0), id); return; }   // (Stokes I, Q, U, 10⁹ K)

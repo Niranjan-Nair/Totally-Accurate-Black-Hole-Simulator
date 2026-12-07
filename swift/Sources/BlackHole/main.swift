@@ -122,7 +122,7 @@ func renderStill(_ path: String) -> Never {
         if let disc = MHDDisc.forApp(dev: renderer.dev) {
             let orbits = num("--deep", 4), t0 = Date()
             disc.advance(by: orbits * 2 * Double.pi / MHDDisc.omega(10))
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
             d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
             renderer.deepMap = renderer.dev.makeTexture(descriptor: d)
             disc.tick(budget: 0, map: renderer.deepMap)
