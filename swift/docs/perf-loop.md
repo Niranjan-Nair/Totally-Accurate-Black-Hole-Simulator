@@ -51,3 +51,18 @@ pipeline's thread limits (register pressure). The process footprint is from `foo
 - Not kept: reusing a piece's last node as the next one's first (no faster; the nodes differ, as each uses its piece's start velocity
   for its sample rate); keeping `eddy` or `node` out of line (slower).
 - App, camera still: GPU 147 ms a frame (was 165–180), 7 fps.
+
+## Iteration 4 (speed, small): choosing how many nodes a piece gets
+- That needs only the light's shift and the gas's temperature at the piece's middle and end; it worked out whole nodes there (the
+  depth, the beam, the sample rate, the turn since the light left…). `shiftAt` works out just those two: shade 122 → 120 ms; the
+  picture is the same (≤ 1/255).
+- Where the rest goes (bench, your look): the eddies ~59 ms of 120 (their texture reads ~36 ms, and it is the 3-D filtering's own
+  cost, not cache misses: reading a level that fits in the cache is barely faster), the nodes and the loop ~60 ms.
+- Tried, not kept:
+  - Taking every ray's samples together (each ray goes on alone only to its next sample): neighbouring rays sample at different
+    depths on purpose (the 3 × 3 strata), so in a group of 32 a sample is run wherever any of them needs one; giving them all the
+    same depth is 21% faster, which shows the cost. Run apart from the nodes, though, the nodes became the divergent part: 286 ms.
+    The same picture either way; the nodes and samples come at unrelated rates, so no order aligns both.
+  - Half-precision reads of the eddy field; skipping the level choice's hash for samples that return early: no faster.
+  - `malloc_zone_pressure_relief` in the app: the ~75 MB of freed heap (empty large and small regions) stays; next, avoid making
+    those big temporaries (the 25 MB star grid at start-up, the noise caches' copies, a 3.9 MB copy of the flow every second).

@@ -966,6 +966,11 @@ static bool nextPiece(thread const Pieces &ps, thread int2 &k, thread Piece &out
     }
     return false;
 }
+// the light's shift g and the gas's temperature at t along a piece, as node has them: all that choosing how many nodes needs
+static inline float2 shiftAt(thread const Curve &c, float t, float pt, constant float *rad) {
+    float3 x = c.at(t); float3 g = gas(x, rKS(x), c.dir(t), pt, rad);
+    return float2(max(g.x, 1e-3), g.x * g.y);
+}
 struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
 static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad) {
     float3 x = c.at(t), p = c.dir(t); Node n;
@@ -1066,10 +1071,10 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
         // as steps wherever a ray's pieces are cut differently from its neighbour's. (Samples are for the clouds: the shift and the
         // heat are taken from the nodes for each bit of path, whatever stretch of it a sample stands for.)
         // (always even, so that the middle and the end, needed to choose, are nodes too, and aren't worked out twice)
-        Node last = node(c, 1.0, pt, count, pixa, u, rad), mid = node(c, 0.5, pt, count, pixa, u, rad);
         int M;
         {
-            float lt = log(max(mid.T, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(last.T, 1.0))), lg = log(mid.g) - 0.5 * (log(a.g) + log(last.g));
+            float2 last = shiftAt(c, 1.0, pt, rad), mid = shiftAt(c, 0.5, pt, rad);
+            float lt = log(max(mid.y, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(last.y, 1.0))), lg = log(mid.x) - 0.5 * (log(a.g) + log(last.x));
             M = 2 * clamp(int(ceil(40.0 * sqrt(abs(lt) + abs(lg)))), 5, 48);
         }
         bool sharp = fine && WISP > 0.0;
