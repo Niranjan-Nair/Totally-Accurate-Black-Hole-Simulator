@@ -29,6 +29,7 @@ if isWallpaper { let s = Saved.load(); cfg = s.wallpaper.look.sane; prefs = s.wa
 let shader = resource("Shaders", "metal").path
 if args.contains("--mriturb") { MHDBox.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: num("--orbits", 30)); exit(0) }
 if args.contains("--mribench") { MHDBox.bench(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
+if args.contains("--mridisc") { MHDDisc.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
 if args.contains("--mritest") { MHDBox.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }   // (the 3-D gas's check: MHD3D.swift)
 let renderer: Renderer
 do { renderer = try Renderer(shaderPath: shader) } catch { fputs("Could not start the renderer: \(error)\n", stderr); exit(1) }

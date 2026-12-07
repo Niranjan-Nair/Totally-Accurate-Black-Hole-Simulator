@@ -1,0 +1,196 @@
+// A 3-D magnetised gas, step 4: a global ring of the inner disc, in cylinders (r, φ, z), around the hole (Paczyński–Wiita gravity,
+// Φ = −M/(r − 2M), whose orbits have the Kerr a = 0 ISCO at 6 M). Unstratified (z periodic, no vertical gravity) and isothermal, the
+// standard global set-up for the MRI (Hawley 2001; Sorathia et al. 2012). Opt-in, a test (--mridisc) for now.
+//
+// The same scheme as MHDBox (MC-limited finite volumes, Rusanov fluxes, Heun's steps, mixed GLM cleaning, the magnetisation floor), in
+// cylinders. The fluxes through r faces are weighted by the faces' areas: r for ρ, ρv_r, ρv_z, B_z and ψ; r² for ρv_φ, so angular
+// momentum is kept to rounding; 1 for B_r (ψ's gradient) and B_φ (∂E_z/∂r has no r in it). Sources: the radial momentum's
+// (ρv_φ² − B_φ² + P)/r and gravity. Units: G = M = c = 1.
+import Foundation
+import Metal
+
+final class MHDDisc {
+    struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, pad0: Float, pad1: Float }
+    let queue: MTLCommandQueue, step: MTLComputePipelineState
+    let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
+    var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0
+
+    static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct D { int4 n; float4 g; float dt, cs, ch, alpha; int stage; float va2, pad0, pad1; };
+    struct C { float d, mr, mp, mz, br, bp, bz, psi; };
+    struct W { float4 a, b; };
+    static inline int idx(int i, int j, int k, int4 n) { return (k * n.y + j) * n.x + i; }
+    // r: the edge cells repeated (gas leaves freely); φ (a wedge) and z: periodic
+    static inline C at(device const C *U, int i, int j, int k, constant D &p) {
+        int4 n = p.n; i = clamp(i, 0, n.x - 1); j = (j % n.y + n.y) % n.y; k = (k % n.z + n.z) % n.z;
+        return U[idx(i, j, k, n)];
+    }
+    static inline W prim(C c) { W w; float d = max(c.d, 1e-6); w.a = float4(d, c.mr / d, c.mp / d, c.mz / d); w.b = float4(c.br, c.bp, c.bz, c.psi); return w; }
+    static inline float4 mc(float4 l, float4 m, float4 r) {
+        float4 a = m - l, b = r - m, s = min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b));
+        return select(float4(0.0), sign(a) * s, a * b > 0.0);
+    }
+    static void flux(W L, W R, int ax, float cs, float ch, thread float *F) {
+        float cs2 = cs * cs, FL[8], FR[8], UL[8], UR[8], smax = 0.0;
+        for (int s = 0; s < 2; s++) {
+            W w = s == 0 ? L : R; float d = w.a.x; float3 v = w.a.yzw, B = w.b.xyz;
+            float vn = v[ax], Bn = B[ax], B2 = dot(B, B), pt = cs2 * d + 0.5 * B2;
+            float a2 = cs2, b2 = B2 / d, cf = sqrt(0.5 * (a2 + b2 + sqrt(max((a2 + b2) * (a2 + b2) - 4.0 * a2 * Bn * Bn / d, 0.0))));
+            smax = max(smax, abs(vn) + cf);
+            thread float *f = s == 0 ? FL : FR; thread float *u = s == 0 ? UL : UR;
+            f[0] = d * vn;
+            for (int c = 0; c < 3; c++) f[1 + c] = d * v[c] * vn - B[c] * Bn + (c == ax ? pt : 0.0);
+            for (int c = 0; c < 3; c++) f[4 + c] = c == ax ? 0.0 : vn * B[c] - Bn * v[c];
+            f[7] = 0.0;
+            u[0] = d; u[1] = d * v.x; u[2] = d * v.y; u[3] = d * v.z; u[4] = B.x; u[5] = B.y; u[6] = B.z; u[7] = w.b.w;
+        }
+        for (int c = 0; c < 8; c++) F[c] = 0.5 * (FL[c] + FR[c]) - 0.5 * smax * (UR[c] - UL[c]);
+        float bl = L.b[ax], br = R.b[ax], pl = L.b.w, pr = R.b.w;
+        F[4 + ax] = 0.5 * (pl + pr) - 0.5 * ch * (br - bl);
+        F[7] = ch * ch * (0.5 * (bl + br)) - 0.5 * ch * (pr - pl);
+    }
+    kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
+                         uint3 id [[thread_position_in_grid]]) {
+        int4 n = p.n; int i = int(id.x), j = int(id.y), k = int(id.z);
+        if (i >= n.x || j >= n.y || k >= n.z) return;
+        float dr = p.g.y, dphi = p.g.z, dz = p.g.w, rc = p.g.x + (float(i) + 0.5) * dr;
+        float dU[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        for (int ax = 0; ax < 3; ax++) {
+            int3 e = int3(ax == 0, ax == 1, ax == 2);
+            W w[5];
+            for (int o = -2; o <= 2; o++) w[o + 2] = prim(at(U, i + o * e.x, j + o * e.y, k + o * e.z, p));
+            for (int side = 0; side < 2; side++) {
+                int c0 = side == 0 ? 1 : 2;
+                float4 sa = mc(w[c0 - 1].a, w[c0].a, w[c0 + 1].a), sb = mc(w[c0 - 1].b, w[c0].b, w[c0 + 1].b);
+                float4 ta = mc(w[c0].a, w[c0 + 1].a, w[c0 + 2].a), tb = mc(w[c0].b, w[c0 + 1].b, w[c0 + 2].b);
+                W L, R; L.a = w[c0].a + 0.5 * sa; L.b = w[c0].b + 0.5 * sb; R.a = w[c0 + 1].a - 0.5 * ta; R.b = w[c0 + 1].b - 0.5 * tb;
+                L.a.x = max(L.a.x, 1e-6); R.a.x = max(R.a.x, 1e-6);
+                float F[8]; flux(L, R, ax, p.cs, p.ch, F);
+                float sg = side == 0 ? 1.0 : -1.0;
+                if (ax == 0) {
+                    float rf = rc + (side == 0 ? -0.5 : 0.5) * dr, a1 = rf / rc, a2 = a1 * a1;
+                    dU[0] += sg * F[0] * a1 / dr; dU[1] += sg * F[1] * a1 / dr; dU[2] += sg * F[2] * a2 / dr; dU[3] += sg * F[3] * a1 / dr;
+                    dU[4] += sg * F[4] / dr;      dU[5] += sg * F[5] / dr;      dU[6] += sg * F[6] * a1 / dr; dU[7] += sg * F[7] * a1 / dr;
+                } else {
+                    float h = ax == 1 ? rc * dphi : dz;
+                    for (int c = 0; c < 8; c++) dU[c] += sg * F[c] / h;
+                }
+            }
+        }
+        C u = U[idx(i, j, k, n)];
+        float d = max(u.d, 1e-6), vp = u.mp / d, pt = p.cs * p.cs * d + 0.5 * (u.br * u.br + u.bp * u.bp + u.bz * u.bz);
+        dU[1] += (u.mp * vp - u.bp * u.bp + pt) / rc - d / ((rc - 2.0) * (rc - 2.0));   // (Paczyński–Wiita: g = M/(r − 2M)²)
+        float uu[8] = {u.d, u.mr, u.mp, u.mz, u.br, u.bp, u.bz, u.psi}, o[8];
+        for (int c = 0; c < 8; c++) o[c] = uu[c] + p.dt * dU[c];
+        if (p.stage == 1) {
+            C b = base[idx(i, j, k, n)];
+            float bb[8] = {b.d, b.mr, b.mp, b.mz, b.br, b.bp, b.bz, b.psi};
+            for (int c = 0; c < 8; c++) o[c] = 0.5 * (bb[c] + o[c]);
+            o[7] *= exp(-p.alpha * p.ch * p.dt / min(dr, min(p.g.x * dphi, dz)));
+            float b2 = o[4] * o[4] + o[5] * o[5] + o[6] * o[6], dmin = b2 / p.va2;
+            if (o[0] < dmin) { float kk = dmin / max(o[0], 1e-6); o[0] = dmin; o[1] *= kk; o[2] *= kk; o[3] *= kk; }
+        }
+        C r; r.d = max(o[0], 1e-6); r.mr = o[1]; r.mp = o[2]; r.mz = o[3]; r.br = o[4]; r.bp = o[5]; r.bz = o[6]; r.psi = o[7];
+        out[idx(i, j, k, n)] = r;
+    }
+    """
+
+    init(dev: MTLDevice, n: (Int, Int, Int), r: (Double, Double), wedge: Double, Lz: Double, cs: Double) throws {
+        queue = dev.makeCommandQueue()!; self.n = n; self.cs = cs
+        r0 = r.0; dr = (r.1 - r.0) / Double(n.0); dphi = wedge / Double(n.1); dz = Lz / Double(n.2)
+        let lib = try dev.makeLibrary(source: MHDDisc.source, options: nil)
+        step = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discStep")!)
+        buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
+    }
+    var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
+    func r(_ i: Int) -> Double { r0 + (Double(i) + 0.5) * dr }
+    static func omega(_ r: Double) -> Double { 1 / (r.squareRoot() * (r - 2)) }   // (Paczyński–Wiita: v_φ² = r/(r − 2)²)
+
+    /// the fastest signal crossing a cell, per unit time, over the grid
+    func maxRate() -> Double {
+        var m = 0.0; let u = cells
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            let c = u[(k * n.1 + j) * n.0 + i], d = Double(max(c[0], 1e-6))
+            let b2: Double = Double(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]) / d, f = (cs * cs + b2).squareRoot()
+            let a: Double = (abs(Double(c[1])) / d + f) / dr, b: Double = (abs(Double(c[2])) / d + f) / (r(i) * dphi), e: Double = (abs(Double(c[3])) / d + f) / dz
+            m = max(m, a, b, e)
+        } } }
+        return m
+    }
+    func advance(by span: Double, cfl: Double = 0.3) {
+        let end = t + span, hmin = min(dr, r0 * dphi, dz)
+        while t < end - 1e-9 {
+            let dt0 = cfl / maxRate(), left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
+            let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
+            e.setComputePipelineState(step)
+            var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
+                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), pad0: 0, pad1: 0)
+            let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
+            for _ in 0..<min(k, 50) {
+                let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
+                p.stage = 0
+                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[a], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[b], offset: 0, index: 3)
+                e.dispatchThreads(g, threadsPerThreadgroup: tg)
+                p.stage = 1
+                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[b], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[c], offset: 0, index: 3)
+                e.dispatchThreads(g, threadsPerThreadgroup: tg)
+                cur = c; t += dt; steps += 1
+            }
+            e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        }
+    }
+    /// rms of component c over the cells with r in [a, b]
+    func rms(_ c: Int, _ a: Double, _ b: Double) -> Double {
+        var s = 0.0, m = 0; let u = cells
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 where r(i) >= a && r(i) <= b { let v = Double(u[(k * n.1 + j) * n.0 + i][c]); s += v * v; m += 1 } } }
+        return (s / Double(max(m, 1))).squareRoot()
+    }
+
+    /// --mridisc: r 6–18 M, a quarter of the orbit, 1 H high at r = 10 (h = H/r = 0.1), 96 × 64 × 32; uniform density on circular
+    /// orbits (an exact equilibrium: no pressure gradient), a uniform vertical field (v_A = 0.158 c_s: the fastest mode at r = 10 spans
+    /// the height, 32 cells), velocity noise of 10⁻⁶ c_s. The MRI's growth in
+    /// B_r at r = 10 against Balbus & Hawley's rate for this gravity's shear, q = −dlnΩ/dlnr = 1/2 + r/(r − 2) = 1.75 there
+    static func test(dev: MTLDevice) {
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = ProcessInfo.processInfo.environment["BH_DISCVA"].flatMap(Double.init).map { $0 * cs } ?? 0.158 * cs, q = 0.5 + rT / (rT - 2)
+        let n = (96, 64, 32)
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { print("mridisc: could not build"); return }
+        var seed: UInt64 = 99
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let u = disc.cells, eps = Float(1e-4 * cs)   // (well above float32's rounding of B_z, ~10⁻⁷ of it)
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            let r = disc.r(i)
+            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)), eps * rnd(), 0, 0, Float(vA), 0)
+        } } }
+        let orbit = 2 * Double.pi / om; _ = q
+        let rs = [7.0, 8.5, 10.0], clock = Date()
+        var ts: [Double] = [], bs: [[Double]] = []
+        while disc.t < 2.5 * orbit {
+            disc.advance(by: 0.0625 * orbit)
+            let b = ([5.5] + rs).map { disc.rms(4, $0 - 0.2, $0 + 0.2) }
+            if !b[3].isFinite { print("mridisc: blew up"); return }
+            ts.append(disc.t); bs.append(b)
+        }
+        // each radius in its own linear stage: from 30× its first value to 5% of B_z, and before the turbulence from further in
+        // (B_r > 10% of B_z one band inside) reaches it
+        for (n, r) in rs.enumerated() {
+            let o = omega(r), qr = 0.5 + r / (r - 2)
+            var want = 0.0
+            for m in 1...8 { want = max(want, MHDBox.growth(kvA: 2 * Double.pi * Double(m) / Lz * vA / o, q: qr)) }
+            var xs: [Double] = [], ys: [Double] = []
+            for (t, b) in zip(ts, bs) {
+                if b[n] > 0.1 * vA { break }
+                if b[n + 1] > 30 * bs[0][n + 1] && b[n + 1] < 0.05 * vA { xs.append(t); ys.append(log(b[n + 1])) }
+            }
+            guard xs.count >= 3 else { print(String(format: "mridisc: r = %.1f: no clean linear stage", r)); continue }
+            let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
+            var sxy = 0.0, sxx = 0.0
+            for (x, y) in zip(xs, ys) { let a: Double = x - mx, c: Double = y - my; sxy += a * c; sxx += a * a }
+            let got = sxy / sxx / o
+            print(String(format: "mridisc: r = %4.1f (q %.2f): B_r grows at %.3f Ω over %d points; Balbus & Hawley's fastest the box holds: %.3f Ω (%+.1f%%)",
+                         r, qr, got, xs.count, want, 100 * (got / want - 1)))
+        }
+        print(String(format: "mridisc: %d steps, %.1f s", disc.steps, Date().timeIntervalSince(clock)))
+    }
+}

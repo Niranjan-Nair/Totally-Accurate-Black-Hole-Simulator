@@ -484,3 +484,20 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - 30 orbits: 99,000 steps, 28 s of GPU (was 248 s). Mean over orbits 10–30: α 0.41 (was 0.42), Maxwell/Reynolds 2.9 (2.8),
   α_mag 0.64 (0.58) — within the run-to-run scatter. The floor added 6.6% to the box's mass over 30 orbits, all during the bursts.
   `--mritest` unchanged (the floor never acts there).
+
+## 3-D gas, step 4 (feature, opt-in, test only): a global 3-D disc ring, the MRI growing inside-out
+- MHDDisc.swift, `--mridisc`: cylinders (r, φ, z), r 6–18 M, a quarter of the orbit, 1 H high at r = 10 (H/r = 0.1), 96 × 64 × 32.
+  Paczyński–Wiita gravity (ISCO at 6 M), unstratified and isothermal, a uniform vertical field: the standard global MRI set-up
+  (Hawley 2001; Sorathia et al. 2012). The step 1 scheme, with face-area weights so angular momentum is conserved to rounding.
+  Uniform density on circular orbits is an exact equilibrium of the discrete equations.
+- The MRI grows from 10⁻⁴ c_s noise, inside-out (Ω is larger further in): r = 7 saturates by 1.4 orbits (of r = 10), r = 10 by
+  1.8, r = 12 by 2.3, r = 15 by 2.8, each band then stirred by the turbulence arriving from inside.
+- Each radius's growth, fitted only in its own linear stage, against Balbus & Hawley's fastest rate for the local shear of this
+  gravity (q = ½ + r/(r − 2), steeper than Keplerian's 1.5), fastest mode spanning the height:
+  - r = 7 (q 1.90): 0.932 Ω against 0.949 Ω (−1.8%), 8 points;
+  - r = 8.5 (q 1.81): 0.788 against 0.869 (−9%), 4 points; r = 10 (q 1.75): 0.684 against 0.875 (−22%), 5 points.
+  Further out the clean stage is short before the turbulence from inside arrives, so the fits include the slower modes the noise
+  also seeds: low, as that predicts. With the fastest mode at 8 cells a wavelength instead of 32 the growth falls ~45% short:
+  the scheme needs ≥ 16 cells across the fastest wavelength.
+- Cost: 2.5 orbits at r = 10 (400 M), 9,400 steps, 4 s.
+- Next (performance): orbital advection (FARGO) for the global ring: the step is set by v_φ crossing the inner cells.
