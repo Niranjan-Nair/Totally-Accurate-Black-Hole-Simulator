@@ -318,3 +318,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - The app gives the gas a fixed share of each frame, so the picture's frame rate doesn't change, but the gas would evolve 2.5× slower.
   `epicycles` is now off by default (the gas back at full speed) and stays a setting, for runs where the inner disc's waves and
   vortices are the point (iteration 27's vortex test used it).
+
+## Iteration 29 (feature, not kept): slim discs thicker than 0.15
+- Fed past Eddington's limit a disc turns slim, H/R ≈ 0.3 (Abramowicz et al. 1988); Accretion.thickness asks for that, but the app caps
+  it at 0.15. Tried raising the cap to 0.3: rendered from 60° above a 10⁸-Sun hole fed 30 Suns a year, the 0.3 disc shows radial
+  spokes round the centre that are not there at 0.15 (shots/23-slim-disc-0.15-vs-0.3.png). The gas map's vertical model (±4 H in 64
+  heights, clumps sized for a thin disc) was not built for that, so the cap stays at 0.15 until it is.
+- Also found: stills (--render) don't apply the settings' physics step that sets the thickness, light and edge from the gas supply
+  (`sane`); the app does. Renders with --look must set those themselves.
+- Also added (unverified): BH_FPSLOG prints the app's frame rate every 2 s. Launched from here the app printed nothing in 40 s,
+  probably because its window wasn't being drawn.

@@ -373,6 +373,7 @@ final class Renderer {
     private(set) var mapTime: Float = 0
     static var columns = !CommandLine.arguments.contains("--nocolumns")   // bakeGasCol: a thread a column of the gas map
     static let verbose = ProcessInfo.processInfo.environment["BH_STATS"] != nil
+    static let fpsLog = ProcessInfo.processInfo.environment["BH_FPSLOG"] != nil
     /// Keep the fine turbulence's field block-compressed (BC4: 4 bits a texel, half of r8). Reading it was most of the shading's time,
     /// and that time is in fetching it from memory: half the bytes, half the misses. The field is noise, and BC4's eight levels per
     /// 4 × 4 block leave an error of ~1/30 of its range, below what a sample of it adds to a pixel.
@@ -738,6 +739,7 @@ final class Renderer {
 /// The interactive view. While the camera moves, rays are traced every frame at whatever resolution fits the time budget.
 /// When it stops, a full-resolution set is traced a strip at a time and then only re-lit.
 final class Viewport: NSObject, MTKViewDelegate {
+    private var lastLog = 0.0
     let r: Renderer
     var flight = Flight(), input: () -> Input = { Input() }, onFrame: (Cam, Flight, String) -> Void = { _, _, _ in }
     var paused = false
@@ -863,6 +865,9 @@ final class Viewport: NSObject, MTKViewDelegate {
         let pace = wallpaper || prefs.fps <= 30 ? prefs.fps : gpuMs > 15.5 ? 30 : gpuMs < 12 ? prefs.fps : view.preferredFramesPerSecond
         if pace != view.preferredFramesPerSecond { view.preferredFramesPerSecond = pace }
         fps += 0.05 * (1 / max(dt, 1e-3) - fps)
+        if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
+            lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f)  %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h)); fflush(stdout)
+        }
         onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f)   %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) : ""))
     }
 }
