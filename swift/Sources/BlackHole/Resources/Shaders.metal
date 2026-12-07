@@ -367,6 +367,14 @@ static inline float2 kep(float r) {   // Ω, u^t of the circular orbit
     float den = 1.0 - m + 2.0 * A * m * om - (r2 + A * A + A * A * m) * om * om;
     return float2(om, rsqrt(max(den, 1e-6)));
 }
+// Scale height over radius at r. Set by hand: the same everywhere. Fed by a gas supply: held up by the light's pressure,
+// H = (3/2)(Ṁc²/L_Edd) J(r) r_g (Shakura & Sunyaev 1973), so H/R ∝ J(r)/r, thick near the hole and thin further out, down to a floor
+// where gas pressure holds it up; HPEAK is the greatest it gets, at 9/4 r_in with no torque, and HR, the most the renderer allows.
+static inline float hr(float r) {
+    if (HPROF == 0.0) return HR;
+    float j = max(1.0 - (1.0 - HJ) * sqrt(RTR / max(r, RTR)), 0.0);
+    return clamp(HPEAK * j / r * (3.0 * 2.25 * RTR), HFLOOR, HR);
+}
 // Vertical structure, ζ = z/H: Gaussian, then falling off more slowly, as magnetic pressure takes over above ~2 H
 // (arXiv:1907.08995). Both per unit of its integral, 2.528.
 static inline float fall(float z) { return exp(z < 2.0 ? -0.5 * z * z : 2.0 - 2.0 * z) / 2.528; }   // z ≥ 0
@@ -864,8 +872,8 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
     for (int x = 0; x < W; x++) {
         float next = 1.0;
         if (live) {
-            float r = exp(RLO + (float(x) + 0.5) * dl), down = min(dl * LAMP / (HR * r) / dz, 8.0), full = r > RIN ? 0.5 * depth(r) / (HR * r) * dl : 0.0;
-            float at = float(k) - down, z = 4.0 - (float(k) + 0.5) * dz, h = LAMP - z * HR * r; int a = int(floor(at));
+            float r = exp(RLO + (float(x) + 0.5) * dl), down = min(dl * LAMP / (hr(r) * r) / dz, 8.0), full = r > RIN ? 0.5 * depth(r) / (hr(r) * r) * dl : 0.0;
+            float at = float(k) - down, z = 4.0 - (float(k) + 0.5) * dz, h = LAMP - z * hr(r) * r; int a = int(floor(at));
             float from = mix(a < 0 ? 1.0 : L[a], a + 1 < 0 ? 1.0 : L[a + 1], at - float(a));
             uint3 c = uint3(x, row, side == 0 ? D - 1 - k : k);
             float n = 0.5 * gasMap.read(c, level).x + 0.25 * (gasMap.read(uint3(x, (row + 1) % H, c.z), level).x + gasMap.read(uint3(x, (row + H - 1) % H, c.z), level).x), pass = full > 0.0 ? exp(-full * layer(z) * n * sqrt(r * r + h * h)) : 1.0;
@@ -944,7 +952,7 @@ static inline Pieces of(thread const Rec &rec, device const Piece *pool) {
 struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
 static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad) {
     float3 x = c.at(t), p = c.dir(t); Node n;
-    float r = rKS(x), H = HR * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
+    float r = rKS(x), H = hr(r) * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
     float3 g = gas(x, r, p, pt, rad); n.dil = g.z;
     // Light-travel delay: the gas map holds the disc now; this light left it a time T < 0 ago, when the gas now at φ − Ω T was at φ
     // (Cunningham & Bardeen 1973). The clumps, the eddies and the corona's shadows all turn with it.
@@ -954,7 +962,7 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
     n.heat = up * (1.0 - up / max(whole, 1e-3)) + 2.0 / 3.0;
     float foot = c.footAt(t);
     n.foot = pixa * length(x - u.C.xyz) * foot;
-    n.rate = fine * BASE * length(c.v) / (c.len * HR * sqrt(r * r + 9.0) * max(foot, 1.0));
+    n.rate = fine * BASE * length(c.v) / (c.len * max(hr(r), 0.25 * HR) * sqrt(r * r + 9.0) * max(foot, 1.0));
     return n;
 }
 // how long the finest eddies are along direction w (x, y, z), at q: they are 0.61 × 0.125 × 0.065 H round, out and up
@@ -1123,7 +1131,7 @@ static inline float skims(thread const Pieces &ps, constant Uniforms &u) {
         Piece s = ps[k]; float3 a = float3(s.a[0], s.a[1], s.a[2]) / POS, b = float3(s.b[0], s.b[1], s.b[2]) / POS;
         l = max(l, distance(a, b) / max(abs(a.z - b.z), 1e-3));
         // … and 1 for gas so near that its finest detail (0.4 % of r) spans many pixels: sharing costs no sharpness there
-        float za = a.z / (HR * length(a)), zb = b.z / (HR * length(b)), low = za * zb < 0.0 ? 0.0 : min(abs(za), abs(zb));
+        float za = a.z / (hr(length(a)) * length(a)), zb = b.z / (hr(length(b)) * length(b)), low = za * zb < 0.0 ? 0.0 : min(abs(za), abs(zb));
         near = max(near, smoothstep(3.2, 2.4, low) * smoothstep(NEAR0, NEAR1, 0.004 * length(a) * float(u.size.x) / (2.0 * u.view.x * max(distance(0.5 * (a + b), u.C.xyz), 0.01))));
         if (k == 0 && distance(a, b) < 2.0 * HR * length(a)) l = 0.0;
     }
@@ -1138,7 +1146,7 @@ static inline uint spreadOf(thread const Pieces &ps, constant Uniforms &u) {
     float c = 0.0;
     if (WISP > 0.0) for (int k = 0; k < min(ps.K, 3); k++) {
         Piece s = ps[k]; float3 a = float3(s.a[0], s.a[1], s.a[2]) / POS, b = float3(s.b[0], s.b[1], s.b[2]) / POS, m = 0.5 * (a + b);
-        float r = length(m), zeta = m.z / (HR * r);
+        float r = length(m), zeta = m.z / (hr(r) * r);
         if (abs(zeta) > 3.0 || r < 1.0 || r > ROUT) continue;
         float gap = HR * sqrt(r * r + 9.0) * max(exp(0.5 * (unpackFoot(s.foot & 255u) + unpackFoot(s.foot >> 8))), 1.0) / BASE;   // M between samples, at one an M
         c = max(c, gap / along(float3(atan2(m.y, m.x) + u.view.w, r, zeta), normalize(b - a), u));
@@ -1233,7 +1241,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
         }
 
         // the part of this step, ta to tb, within 4 H of the midplane
-        float ba = 4.0 * HR * r, bz = 4.0 * HR * g1.r, qa = abs(x.z) - ba, qb = abs(x1.z) - bz, ta = 0.0, tb = 1.0;
+        float ba = 4.0 * hr(r) * r, bz = 4.0 * hr(g1.r) * g1.r, qa = abs(x.z) - ba, qb = abs(x1.z) - bz, ta = 0.0, tb = 1.0;
         bool crossed = x.z * x1.z < 0.0, in = !far && (qa < 0.0 || qb < 0.0 || crossed) && min(r, g1.r) < ROUT;
         if (in) {
             if (qa > 0.0) ta = qa / (qa - (sign(x.z) * x1.z - bz));
@@ -1251,7 +1259,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
             h.xb = x + tb * (dt * g.v + tb * (c2 + tb * c3)); h.pb = p + tb * (dt * g.a + tb * (e2 + tb * e3));
             h.fb = beamOf(mix(ex1, dx1, tb), mix(ex2, dx2, tb), mix(g.v, g1.v, tb), h.xb, u.C.xyz, pixa); h.tb = mix(T, T1, tb);
             float3 m = 0.5 * (h.xa + h.xb); float rm = max(length(m), 0.5);
-            tau += depth(rm) * layer(0.5 * (x.z + x1.z) / (HR * rm)) / (HR * rm) * min((tb - ta) * dt, 4.0 * HR * rm);
+            float hm = hr(rm) * rm; tau += depth(rm) * layer(0.5 * (x.z + x1.z) / hm) / hm * min((tb - ta) * dt, 4.0 * hm);
             // Too long now: end the piece exactly where it got too long (found by halving), and go on with a new one from there. Ended at
             // the end of the step instead, the next pixel's ray, a step's length different, would be cut into pieces somewhere else,
             // and the small errors of the cubics change where that changes: sharp-edged arcs across the gas, fixed on the screen.

@@ -88,3 +88,12 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - `bakeGasCol`: a thread a column of the gas map, with what is the same at every height worked out once: 8–12% off the bake (11.7 → 10.9 ms
   at detail 3, 2.6 → 2.3 ms at detail 1); identical maps (≤ 1/255). `--nocolumns` for the old kernel.
 - The GPU's clocks make single timings vary by up to ±40%; comparisons are now alternated and repeated.
+
+### Iteration 9 (feature): thickness that varies with radius
+- Fed by a supply with a thin disc, H/R(r) = H_peak J(r)/r × (27/4 r_in), J = 1 − (1 − j)√(r_in/r): constant H in the radiation-pressure
+  zone (Shakura & Sunyaev 1973), so H/R falls as 1/r outward, down to a 0.005 gas-pressure floor, and is capped at the renderer's 0.15.
+  It is zero-thickness at a zero-torque inner edge, as J is.
+- Used wherever the shader finds where the gas is (the trace's gas slab, the optical depth, nodes, the corona's light sweep); the
+  clumps' horizontal sizes still use the peak H. Sample rates use max(H/R, H_peak/4), so a thin outer disc costs at most 4× the samples.
+- 0.5 M☉/yr onto 10⁸ M☉, from 150 M, 9° above the plane (shots/15-thickness-profile.png): the inner disc bulges, the outer disc lies flat.
+- Bench (1788 × 1118, 8 samples): gas 3.3, trace 9.1, shade 12.1 ms (within the GPU's clock noise of before).
