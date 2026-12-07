@@ -27,6 +27,7 @@ let isWallpaper = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" &&
 if isWallpaper { let s = Saved.load(); cfg = s.wallpaper.look.sane; prefs = s.wall }
 
 let shader = resource("Shaders", "metal").path
+if args.contains("--mritest") { MHDBox.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }   // (the 3-D gas's check: MHD3D.swift)
 let renderer: Renderer
 do { renderer = try Renderer(shaderPath: shader) } catch { fputs("Could not start the renderer: \(error)\n", stderr); exit(1) }
 

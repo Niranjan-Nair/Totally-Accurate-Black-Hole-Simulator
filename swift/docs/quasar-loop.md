@@ -446,3 +446,17 @@ Iterations alternate between performance and features; each is pushed to the `ex
   it isn't would be wrong (iteration 9).
 - What is worth drawing is the view from outside: a ball at T_ph, with the hole seen only down the funnel, pole-on. That needs a
   distant-view mode (camera beyond r_ph, the disc and hole as a small source inside it). Left for later; the readout states it.
+
+## 3-D gas, step 1 (feature, opt-in, test only): a shearing-box MHD solver that grows the MRI by itself
+- MHD3D.swift (Metal source inside it, compiled on its own; not in the app's picture yet): isothermal ideal MHD in the frame turning
+  with the orbit, Coriolis and tide, so the shear −qΩx ŷ is an exact steady state (Hawley, Gammie & Balbus 1995); MC-limited finite
+  volumes with Rusanov fluxes and Heun steps; ∇·B held down by mixed GLM cleaning (Dedner et al. 2002; Mignone & Tzeferacos 2010);
+  shearing-periodic in x, periodic in y and z.
+- `--mritest`: one mode of a vertical field, seeded at 10⁻⁴, its growth fitted from the rms of B_x against Balbus & Hawley's (1991)
+  dispersion relation:
+  - fastest mode (ω_A² = 15/16 Ω²), 64 cells a wavelength: 0.746 Ω against 0.750 Ω (−0.5%);
+  - v_A = 0.10: 0.680 Ω against 0.677 Ω (+0.5%);
+  - fastest mode, 32 cells a wavelength: 0.740 Ω (−1.3%).
+  |∇·B| dx/|B| stays ~10⁻⁷.
+- Next: a 3-D box left to go nonlinear (net vertical flux, and zero net flux), its saturated stress α against Hawley et al. 1995 and
+  later work; then a global inner-disc grid to feed the renderer, behind a switch that is off by default.
