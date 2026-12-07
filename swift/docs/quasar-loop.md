@@ -108,3 +108,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   still 30 fps at GPU 20.5 ms (27 ms without); turning every frame 30 fps at GPU 22–24 ms. Before iterations 6–10, still: 22–26 fps at 41–50 ms.
 - While turning, the app holds the live view at 640 × 400, because the user's 11 ms budget is below what the frame takes; with the
   default 28 ms it would spend the headroom on resolution.
+
+### Iteration 11 (feature): the disc's outer edge from self-gravity
+- `Accretion.ring` solves a thin disc's local structure from first principles (viscous Σ, radiative diffusion, gas + radiation pressure,
+  electron scattering + Kramers opacity; Shakura & Sunyaev 1973, conventions of Frank, King & Raine 2002) and gives Toomre's Q.
+  `selfGravityRadius`: where Q first drops below 1 (Paczyński 1978; Goodman 2003). Fed by a supply, the disc ends there if that is nearer
+  than its size setting; the HUD says where.
+- Tests: in the radiation-pressure zone it reproduces H = 3κṀJ/8πc exactly (to 3%); in the Kramers zone Σ ∝ R^−3/4 and H/R ∝ R^1/8.
+  At 0.3 L_Edd: Q = 1 at 59,000 M for 10⁷ M☉, 6,050 M for 10⁸ M☉, 1,200 M for 10⁹ M☉, 571 M for 10¹⁰ M☉ (Goodman: 10³–10⁴ r_g for
+  quasars); a 10 M☉ hole's disc never turns self-gravitating.
+- So only the heaviest holes' discs end inside the renderer's 1000 M (shots/16-self-gravity-edge.png: 10¹⁰ M☉, 60 M☉/yr).
+- Known limit: with a supply on, the panel's Size is lowered to this edge and stays there if the supply is turned off.
+- I first checked against coefficients recalled from Frank, King & Raine's eq. 5.49; they weren't self-consistent (wrong from memory), so
+  the tests check exact limits instead.

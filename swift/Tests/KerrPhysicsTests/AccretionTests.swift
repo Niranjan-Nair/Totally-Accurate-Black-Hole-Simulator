@@ -74,4 +74,28 @@ final class AccretionTests: XCTestCase {
         XCTAssertEqual(Accretion.state(supply: 10 * sup, mSun: 1e8, a: 0.5).eddington, 1 + log(10.0), accuracy: 1e-9)
         XCTAssertEqual(Accretion.state(supply: 0.5 * sup, mSun: 1e8, a: 0.5).eddington, 0.5, accuracy: 1e-9)   // below: untouched
     }
+
+    func testRingStructure() {
+        // Where radiation pressure and electron scattering rule (inner quasar disc), the solution must give H = 3κṀJ / 8πc exactly
+        // (Shakura & Sunyaev 1973 zone A), whatever α
+        let m = 1e8, sup = Accretion.supply(forEddington: 0.5, mSun: m, a: 0), rin = 6.0, r = 30.0
+        let s = Accretion.ring(r: r, supply: sup, mSun: m, rIn: rin, alpha: 0.1)!
+        let mdot = sup * 1.989e33 / 3.156e7, rg = 6.674e-8 * 1.989e33 * m / 8.988e20
+        let H = 3 * 0.4 * mdot * (1 - (rin / r).squareRoot()) / (8 * Double.pi * 2.998e10)
+        XCTAssertEqual(s.hr * r * rg / H, 1, accuracy: 0.03)
+        // Far out, gas pressure and Kramers opacity (zone C): Σ ∝ R^−3/4 and H/R ∝ R^1/8 (Shakura & Sunyaev 1973)
+        let a = Accretion.ring(r: 1e5, supply: 1e-9, mSun: 1, rIn: 6, alpha: 0.1)!, b = Accretion.ring(r: 1e6, supply: 1e-9, mSun: 1, rIn: 6, alpha: 0.1)!
+        XCTAssertEqual(log10(b.sigma / a.sigma), -0.75, accuracy: 0.05)
+        XCTAssertEqual(log10(b.hr / a.hr), 0.125, accuracy: 0.03)
+    }
+
+    func testQuasarDiscsTurnSelfGravitating() {
+        // Goodman 2003: around 10⁸ M☉ at a good fraction of Eddington, Q = 1 at ~10³–10⁴ r_g; in r_g, nearer for heavier holes
+        let r8 = Accretion.selfGravityRadius(supply: Accretion.supply(forEddington: 0.3, mSun: 1e8, a: 0.5), mSun: 1e8, a: 0.5)
+        XCTAssert(r8 > 300 && r8 < 3e4, "\(r8)")
+        let r9 = Accretion.selfGravityRadius(supply: Accretion.supply(forEddington: 0.3, mSun: 1e9, a: 0.5), mSun: 1e9, a: 0.5)
+        XCTAssertLessThan(r9, r8)
+        // a stellar-mass hole's disc never does, within 10⁷ M
+        XCTAssertEqual(Accretion.selfGravityRadius(supply: Accretion.supply(forEddington: 0.3, mSun: 10, a: 0.5), mSun: 10, a: 0.5), .infinity)
+    }
 }

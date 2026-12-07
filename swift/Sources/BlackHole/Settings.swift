@@ -67,6 +67,12 @@ struct Settings: Codable, Equatable {
     var fov = 77.32               // degrees across
 
     static let maxSpin = 0.998
+    private static var sgCache: (key: [Double], r: Double)?
+    static func selfGravity(_ supply: Double, _ mass: Double, _ a: Double, _ q: Double) -> Double {   // (a tenth of a second: kept)
+        let key = [supply, mass, a, q]
+        if let c = sgCache, c.key == key { return c.r }
+        let r = Accretion.selfGravityRadius(supply: supply, mSun: mass, a: a, q: q); sgCache = (key, r); return r
+    }
     /// the same, with nothing the physics can't cope with
     var sane: Settings {
         var s = self
@@ -78,6 +84,8 @@ struct Settings: Codable, Equatable {
             // the hot flow, if there is one, as dense as the gas falling in makes it: the renderer's profile goes as r^−1.1 (as GRMHD fits
             // do), so it is matched to the self-similar ADAF's at 10 M
             s.hotMass = mass; s.ne0 = Accretion.hotDensity(mdot: st.mdot, mSun: mass, r: 10) * pow(10, 1.1)
+            // the disc ends where its own gravity takes over (Toomre Q < 1) and it breaks up into stars, if that is nearer than its edge
+            if st.thinDisc { s.edge = min(edge, max(Settings.selfGravity(supply, mass, s.spin, s.charge), 12)) }
         }
         s.edge = min(max(edge, 12), 1000); s.height = min(max(height, 0.005), 0.15); s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s

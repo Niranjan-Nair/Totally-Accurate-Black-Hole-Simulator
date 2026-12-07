@@ -82,6 +82,52 @@ public enum Accretion {
         6.3e19 / (alpha * 0.5 * 0.3.squareRoot()) / m * mdot * pow(r / 2, -1.5)
     }
 
+    /// The thin disc's local structure at r (M; Newtonian, so meant for r ≫ r_in), solved from first principles (Shakura & Sunyaev 1973;
+    /// Frank, King & Raine 2002, §5.6): viscosity ν = α c_s H carries Ṁ in, νΣ = Ṁ J / 3π; the heat it makes, D = 3GMṀJ / 8πR³ a face,
+    /// diffuses out through optical depth τ = κΣ, T_c⁴ = 3τD / 4σ, with ρ = Σ/H (their conventions); gas and radiation pressure hold it up, ρ c_s² = ρkT/μm_p + aT⁴/3,
+    /// H = c_s/Ω; opacity κ = κ_es + 5×10²⁴ ρ T^−7/2 (Kramers). Returns (Σ g/cm², T_c K, H/R, Toomre Q = c_s Ω / πGΣ).
+    public static func ring(r: Double, supply: Double, mSun m: Double, rIn: Double, alpha: Double = 0.1)
+        -> (sigma: Double, tc: Double, hr: Double, q: Double)? {
+        let M = m * mSun, rg = G * M / (c * c), R = r * rg, om = (G * M / (R * R * R)).squareRoot()
+        let mdot = supply * mSun / year, J = max(1 - (rIn / r).squareRoot(), 1e-6)
+        let K = mdot * J * om / (3 * .pi * alpha)              // Σ c_s² (from νΣ)
+        let D = 3 * G * M * mdot * J / (8 * .pi * R * R * R), sb = 5.6704e-5, arad = 7.5657e-15, kmu = 1.380649e-16 / (0.615 * 1.6726e-24)
+        func temp(_ sig: Double, _ rho: Double) -> Double {   // T_c⁴ = 3κΣD/4σ, κ depends on T: bisection in ln T
+            var lo = log(10.0), hi = log(1e9)
+            for _ in 0..<60 {
+                let t = exp(0.5 * (lo + hi)), kap = kappaES + 5e24 * rho * pow(t, -3.5)
+                if pow(t, 4) > 3 * kap * sig * D / (4 * sb) { hi = 0.5 * (lo + hi) } else { lo = 0.5 * (lo + hi) }
+            }
+            return exp(0.5 * (lo + hi))
+        }
+        func residual(_ lnSig: Double) -> (Double, Double, Double, Double) {
+            let sig = exp(lnSig), cs2 = K / sig, H = cs2.squareRoot() / om, rho = sig / H, t = temp(sig, rho)
+            return (rho * cs2 - (rho * kmu * t + arad * pow(t, 4) / 3), t, H, cs2)
+        }
+        // more Σ, less c_s² from the viscosity but hotter and denser: the pressure needed and the pressure there cross once
+        var lo = log(1e-3), hi = log(1e9)
+        guard residual(lo).0 > 0, residual(hi).0 < 0 else { return nil }
+        for _ in 0..<80 { let mid = 0.5 * (lo + hi); if residual(mid).0 > 0 { lo = mid } else { hi = mid } }
+        let (_, t, H, cs2) = residual(0.5 * (lo + hi)), sig = exp(0.5 * (lo + hi))
+        return (sig, t, H / R, cs2.squareRoot() * om / (.pi * G * sig))
+    }
+
+    /// Where the thin disc turns self-gravitating, Toomre Q < 1 (M): beyond it the disc can't stay a smooth, steady flow, and breaks
+    /// up into clumps and stars (Paczyński 1978; Goodman 2003, who finds this at ~10³–10⁴ r_g around quasars). ∞ if not within 10⁷ M.
+    public static func selfGravityRadius(supply: Double, mSun m: Double, a: Double, q: Double = 0, alpha: Double = 0.1) -> Double {
+        let rin = Kerr.isco(a: a, q: q)
+        var r = 20.0
+        while r < 1e7 {
+            if let s = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha), s.q < 1 {
+                var lo = r / 1.05, hi = r   // (to 0.1%)
+                for _ in 0..<20 { let mid = (lo * hi).squareRoot(); if let t = ring(r: mid, supply: supply, mSun: m, rIn: rin, alpha: alpha), t.q < 1 { hi = mid } else { lo = mid } }
+                return hi
+            }
+            r *= 1.05
+        }
+        return .infinity
+    }
+
     /// The supply that gives a thin disc reaching the ISCO the luminosity `eddington` L_Edd (to set the gas from a measured luminosity)
     public static func supply(forEddington f: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0) -> Double {
         f * eddingtonLuminosity(mSun: m) / (Kerr.efficiency(a: a, q: q, j: j) * c * c) * year / mSun
