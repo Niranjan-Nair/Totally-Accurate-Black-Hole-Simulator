@@ -73,7 +73,7 @@ struct Settings: Codable, Equatable {
         s.spin = min(max(spin, -Settings.maxSpin), Settings.maxSpin); s.charge = min(max(charge, 0), 0.999 * sqrt(1 - s.spin * s.spin))   // (negative spin: the hole turns against the disc)
         if supply > 0 {   // the light follows from how much gas arrives (Ṁ = light · L_Edd / η c², as Kerr.diskPeakTemperature takes it)
             let st = Accretion.state(supply: supply, mSun: mass, a: s.spin, q: s.charge, j: torque, rOut: edge)
-            s.light = min(st.mdot * Kerr.efficiency(a: s.spin, q: s.charge, j: torque) / 0.1, 10)
+            s.light = min(st.mdot * Kerr.efficiency(a: s.spin, q: s.charge, j: torque) / 0.1, st.hotFlow ? 10 : st.eddington)   // (past Eddington: as bright as it gets)
             s.height = Accretion.thickness(st, a: s.spin, q: s.charge, cap: 0.15)   // (0.15: the most the renderer allows)
             // the hot flow, if there is one, as dense as the gas falling in makes it: the renderer's profile goes as r^−1.1 (as GRMHD fits
             // do), so it is matched to the self-similar ADAF's at 10 M

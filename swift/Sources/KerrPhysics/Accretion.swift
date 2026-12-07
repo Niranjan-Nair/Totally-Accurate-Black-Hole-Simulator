@@ -52,9 +52,15 @@ public enum Accretion {
         }
         let thin = rtr.isFinite ? (rtr <= rin * 1.0001 ? Kerr.efficiency(a: a, q: q, j: j) : 1 - Kerr.circularEL(rtr, a: a, q: q).e) : 0
         let inner = Kerr.efficiency(a: a, q: q, j: 0) - thin   // what the hot flow inside is given
-        let eff = thin + max(inner, 0) * min(1, mdot / crit)
-        let mdotCgs = max(supply, 0) * mSun / year, L = eff * mdotCgs * c * c
-        return State(mdot: mdot, truncation: rtr, efficiency: eff, luminosity: L, eddington: L / eddingtonLuminosity(mSun: m), isco: rin)
+        var eff = thin + max(inner, 0) * min(1, mdot / crit)
+        let mdotCgs = max(supply, 0) * mSun / year, LE = eddingtonLuminosity(mSun: m)
+        // Fed faster than its own light lets it shine, a disc can't: inside the radius where its luminosity would pass Eddington's, the
+        // light's pressure blows part of the gas off and the rest carries its heat in with it, so L = L_Edd (1 + ln(L₀/L_Edd)) for the
+        // luminosity L₀ it would have had (Shakura & Sunyaev 1973; Poutanen et al. 2007)
+        let L0 = eff * mdotCgs * c * c
+        if L0 > LE { eff *= LE * (1 + log(L0 / LE)) / L0 }
+        let L = eff * mdotCgs * c * c
+        return State(mdot: mdot, truncation: rtr, efficiency: eff, luminosity: L, eddington: L / LE, isco: rin)
     }
 
     /// The thin disc's scale height over radius where it is thickest, from the radiation pressure that holds up its inner part

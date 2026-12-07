@@ -67,4 +67,11 @@ final class AccretionTests: XCTestCase {
             XCTAssert(adaf / fit > 0.1 && adaf / fit < 10, "M = \(m): ADAF \(adaf), fit \(fit)")
         }
     }
+
+    func testEddingtonLimited() {
+        // ten times the supply a Novikov–Thorne disc needs to shine at L_Edd gives 1 + ln 10 = 3.3 L_Edd, not 10
+        let sup = Accretion.supply(forEddington: 1, mSun: 1e8, a: 0.5)
+        XCTAssertEqual(Accretion.state(supply: 10 * sup, mSun: 1e8, a: 0.5).eddington, 1 + log(10.0), accuracy: 1e-9)
+        XCTAssertEqual(Accretion.state(supply: 0.5 * sup, mSun: 1e8, a: 0.5).eddington, 0.5, accuracy: 1e-9)   // below: untouched
+    }
 }

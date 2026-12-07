@@ -73,3 +73,7 @@ Iterations alternate between performance and features; each is pushed to the `ex
   Its reads were most of the shading's time and are bound by memory traffic.
 - Shade at 1788 × 1118, 8 samples, quasar look, 3 runs each: 10.5–11.3 ms against 13.3–15.0 ms (≈ −21%). Pictures: ≤ 2/255 apart.
 - `--nobc4` keeps the old 8-bit texture, for comparison.
+
+### Iteration 7 (feature): the Eddington limit
+- Fed past what its light allows, L = L_Edd (1 + ln(L₀/L_Edd)) (Shakura & Sunyaev 1973; Poutanen et al. 2007): ten times the supply
+  gives 3.3 L_Edd, not 10. Test added. The disc's temperature follows the limited luminosity.
