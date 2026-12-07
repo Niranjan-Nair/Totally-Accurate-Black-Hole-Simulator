@@ -74,6 +74,7 @@ struct Settings: Codable, Equatable {
         if supply > 0 {   // the light follows from how much gas arrives (Ṁ = light · L_Edd / η c², as Kerr.diskPeakTemperature takes it)
             let st = Accretion.state(supply: supply, mSun: mass, a: s.spin, q: s.charge, j: torque, rOut: edge)
             s.light = min(st.mdot * Kerr.efficiency(a: s.spin, q: s.charge, j: torque) / 0.1, 10)
+            s.height = Accretion.thickness(st, a: s.spin, q: s.charge, cap: 0.15)   // (0.15: the most the renderer allows)
         }
         s.edge = min(max(edge, 12), 1000); s.height = min(max(height, 0.005), 0.15); s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s

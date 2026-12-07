@@ -45,4 +45,15 @@ final class AccretionTests: XCTestCase {
         let sup = Accretion.supply(forEddington: 0.3, mSun: 1e9, a: 0.7)
         XCTAssertEqual(Accretion.state(supply: sup, mSun: 1e9, a: 0.7).eddington, 0.3, accuracy: 1e-9)
     }
+
+    func testThickness() {
+        // radiation pressure: H = 1.5 (Ṁc²/L_Edd) J r_g, so at ṁ = 0.1 (Ṁc² = L_Edd) around a = 0 (r_in = 6) H/R peaks at 1.5/3/13.5 = 0.037
+        let s = Accretion.state(supply: 0.1 * Accretion.eddingtonRate(mSun: 1e8), mSun: 1e8, a: 0)
+        XCTAssertEqual(Accretion.thickness(s, a: 0), 1.5 / 3 / 13.5, accuracy: 1e-9)
+        // independent of the mass; thicker as it is fed faster; a floor when faint, a cap near Eddington
+        let t = Accretion.state(supply: 0.1 * Accretion.eddingtonRate(mSun: 10), mSun: 10, a: 0)
+        XCTAssertEqual(Accretion.thickness(t, a: 0), Accretion.thickness(s, a: 0), accuracy: 1e-12)
+        XCTAssertEqual(Accretion.thickness(Accretion.state(supply: 1e-4, mSun: 1e8, a: 0), a: 0), 0.005)
+        XCTAssertEqual(Accretion.thickness(Accretion.state(supply: 100, mSun: 1e8, a: 0), a: 0), 0.3)
+    }
 }

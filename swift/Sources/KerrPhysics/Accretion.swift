@@ -57,6 +57,18 @@ public enum Accretion {
         return State(mdot: mdot, truncation: rtr, efficiency: eff, luminosity: L, eddington: L / eddingtonLuminosity(mSun: m), isco: rin)
     }
 
+    /// The thin disc's scale height over radius where it is thickest, from the radiation pressure that holds up its inner part
+    /// (Shakura & Sunyaev 1973, zone A): H = (3/2) (Ṁc²/L_Edd) J(r) r_g, J = 1 − √(r_in/r), independent of the mass and of α. Outside
+    /// that zone gas pressure holds it up, H/R ≈ 10⁻³–10⁻²; `floor` stands for that. Above ṁ ≈ 1 the disc turns slim and advective
+    /// (Abramowicz et al. 1988) and H/R saturates near 0.3–0.5; this caps it at `cap`.
+    public static func thickness(_ s: State, a: Double, q: Double = 0, floor: Double = 0.005, cap: Double = 0.3) -> Double {
+        guard s.thinDisc else { return floor }
+        let rin = s.truncation, mE = s.mdot / 0.1   // Ṁc²/L_Edd = ṁ / 0.1 (ṁ is in units of L_Edd / 0.1c²)
+        // J(r)/r is greatest at r = 9/4 r_in, where J = 1/3
+        let hr = 1.5 * mE * (1.0 / 3.0) / (2.25 * rin)
+        return min(max(hr, floor), cap)
+    }
+
     /// The supply that gives a thin disc reaching the ISCO the luminosity `eddington` L_Edd (to set the gas from a measured luminosity)
     public static func supply(forEddington f: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0) -> Double {
         f * eddingtonLuminosity(mSun: m) / (Kerr.efficiency(a: a, q: q, j: j) * c * c) * year / mSun

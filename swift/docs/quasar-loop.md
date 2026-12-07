@@ -40,3 +40,12 @@ Iterations alternate between performance and features; each is pushed to the `ex
   Unbiased; the pictures differ by ≤ 1/255 at the 99th percentile. Shade 15.7 → 13.5 ms (quasar look), 12.5 → 11.4 ms (default look).
 - The app's frame budget is 28 ms (30 fps): the time saved goes into samples and resolution.
 - Next performance targets: the trace (17.9 ms at full resolution, every frame while the camera moves), and the field's cache misses.
+
+### Iteration 3 (feature): thickness from radiation pressure
+- `Accretion.thickness`: H = (3/2)(Ṁc²/L_Edd) J(r) r_g (Shakura & Sunyaev 1973 zone A), taken where H/R is greatest (r = 9/4 r_in);
+  floor 0.005 (gas pressure), cap 0.3 (slim discs, Abramowicz et al. 1988), and the renderer's own cap 0.15. Test: 0.037 at ṁ = 0.1, a = 0;
+  mass-independent.
+- With a supply set, the panel shows the thickness instead of a slider. At 0.5 M☉/yr onto 10⁸ M☉ (0.39 L_Edd) it saturates at 0.15.
+- Known limit: the renderer has one H/R for the whole disc; real zone-A discs have constant H, so H/R falls outward as 1/r.
+- Known limit: with ṁ_crit flat inside 10³ R_S, the thin disc's edge jumps from the ISCO to ≳ 2000 M as ṁ falls through ṁ_crit
+  (evaporation models jump too, to ~ 300 R_S: Meyer, Liu & Meyer-Hofmeister 2000; observed hard states show 10–100 r_g).
