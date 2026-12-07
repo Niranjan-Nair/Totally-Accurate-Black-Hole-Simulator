@@ -12,7 +12,7 @@ import Metal
 final class MHDDisc {
     struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
     let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
-    var lastRate = 0.0, wall = 0.0, gpu = 0.0
+    var lastRate = 0.0, wall = 0.0, gpu = 0.0, stepTime = 0.0, inFlight = false
     static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
@@ -242,6 +242,60 @@ final class MHDDisc {
         } } }
         return m
     }
+    /// count steps of dt, then (unless BH_CPURATE) the GPU's scan for the next step's rate into `best`
+    func encode(_ e: MTLComputeCommandEncoder, count: Int, dt: Double, cfl: Double, hmin: Double) {
+        e.setComputePipelineState(step)
+        var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
+                  ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0)
+        let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
+        for _ in 0..<count {
+            let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
+            p.stage = 0
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[a], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[b], offset: 0, index: 3)
+            e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            p.stage = 1
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[b], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[c], offset: 0, index: 3)
+            e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            cur = c
+            if fargo {   // (into a, free now: it was only the stages' base)
+                e.setComputePipelineState(shift)
+                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[c], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 3)
+                e.dispatchThreads(g, threadsPerThreadgroup: tg)
+                e.setComputePipelineState(step)
+                cur = a
+            }
+            t += dt; steps += 1
+        }
+        if !MHDDisc.cpuRate {   // (the next chunk's rate, worked out on the GPU as this one's last pass)
+            best.contents().storeBytes(of: UInt32(0), as: UInt32.self)
+            e.setComputePipelineState(rateK)
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(best, offset: 0, index: 4)
+            e.dispatchThreads(g, threadsPerThreadgroup: tg)
+        }
+    }
+    /// For the app: queue one batch of steps without waiting, sized to about `budget` seconds of GPU time from the last finished
+    /// batch's own time per step (10 steps the first time), the step from the last finished batch's rate scan. Returns false while the
+    /// previous batch is still running (nothing queued: the gas then runs slower, the frame isn't held)
+    @discardableResult func tick(budget: Double, cfl: Double = 0.3) -> Bool {
+        guard !inFlight, t.isFinite else { return false }
+        let rate = lastRate == 0 ? maxRate() : lastRate
+        guard rate.isFinite, rate > 0 else { t = .infinity; return false }
+        let k = stepTime > 0 ? min(max(Int(budget / stepTime), 1), 64) : 10, dt = cfl / rate
+        let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
+        encode(e, count: k, dt: dt, cfl: cfl, hmin: min(dr, r0 * dphi, dz))
+        e.endEncoding()
+        inFlight = true
+        cb.addCompletedHandler { [self] cb in
+            let g = cb.gpuEndTime - cb.gpuStartTime
+            DispatchQueue.main.async { [self] in
+                stepTime = g / Double(k); gpu += g
+                lastRate = Double(Float(bitPattern: best.contents().load(as: UInt32.self)))
+                inFlight = false
+            }
+        }
+        cb.commit()
+        return true
+    }
     func advance(by span: Double, cfl: Double = 0.3) {
         let end = t + span, hmin = min(dr, r0 * dphi, dz)
         while t < end - 1e-9 {
@@ -256,34 +310,7 @@ final class MHDDisc {
             guard rate.isFinite, rate > 0 else { print(String(format: "mridisc: the gas went bad at t = %.1f (after %d steps)", t, steps)); t = .infinity; return }
             let dt0 = cfl / rate, left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
-            e.setComputePipelineState(step)
-            var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
-                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0)
-            let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
-            for _ in 0..<min(k, ProcessInfo.processInfo.environment["BH_CHUNK"].flatMap(Int.init) ?? 10) {   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
-                let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
-                p.stage = 0
-                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[a], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[b], offset: 0, index: 3)
-                e.dispatchThreads(g, threadsPerThreadgroup: tg)
-                p.stage = 1
-                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[b], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[c], offset: 0, index: 3)
-                e.dispatchThreads(g, threadsPerThreadgroup: tg)
-                cur = c
-                if fargo {   // (into a, free now: it was only the stages' base)
-                    e.setComputePipelineState(shift)
-                    e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[c], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 3)
-                    e.dispatchThreads(g, threadsPerThreadgroup: tg)
-                    e.setComputePipelineState(step)
-                    cur = a
-                }
-                t += dt; steps += 1
-            }
-            if !MHDDisc.cpuRate {   // (the next chunk's rate, worked out on the GPU as this one's last pass)
-                best.contents().storeBytes(of: UInt32(0), as: UInt32.self)
-                e.setComputePipelineState(rateK)
-                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(best, offset: 0, index: 4)
-                e.dispatchThreads(g, threadsPerThreadgroup: tg)
-            }
+            encode(e, count: min(k, ProcessInfo.processInfo.environment["BH_CHUNK"].flatMap(Int.init) ?? 10), dt: dt, cfl: cfl, hmin: hmin)   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
             let w0 = Date()
             e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
             wall += Date().timeIntervalSince(w0)
@@ -421,5 +448,33 @@ final class MHDDisc {
         for _ in 0..<5 { let g0 = disc.gpu; let t0 = disc.t; disc.advance(by: 0.05 * 100); _ = t0; ts.append((disc.gpu - g0)) }
         ts.sort()
         print(String(format: "mridiscbench: %.3f ms of GPU an M of simulated time (median of 5), %d steps in all", ts[2] / 5 * 1e3, disc.steps))
+    }
+
+    /// --mriticks: the app's way, 60 frames a second, each queuing about 4 ms of GPU (BH_BUDGET ms) without waiting: simulated M per
+    /// second of wall time and GPU per frame, on the turbulent ring (3 orbits in first, the blocking way)
+    static func ticks(dev: MTLDevice) {
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs, n = (96, 64, 32)
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
+        disc.bz0 = vA
+        var seed: UInt64 = 5
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let u = disc.cells
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(1e-3 * cs) * rnd(), Float(r * omega(r)) + Float(1e-3 * cs) * rnd(), Float(1e-3 * cs) * rnd(), 0, 0, Float(vA), 0)
+        } } }
+        disc.advance(by: 3 * 2 * Double.pi / om)
+        let budget = (ProcessInfo.processInfo.environment["BH_BUDGET"].flatMap(Double.init) ?? 4) / 1000
+        let t0 = disc.t, g0 = disc.gpu, w0 = Date(); var frames = 0, queued = 0
+        while Date().timeIntervalSince(w0) < 10 {
+            if disc.tick(budget: budget) { queued += 1 }
+            frames += 1
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.0 / 60))
+        }
+        while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        let wall = Date().timeIntervalSince(w0)
+        guard disc.t.isFinite else { print("mriticks: went bad"); return }
+        print(String(format: "mriticks: %.1f M a second (%.2f orbits at r = 10 a minute), %.2f ms of GPU a frame, %d of %d frames queued a batch, %.0f steps a batch",
+                     (disc.t - t0) / wall, (disc.t - t0) / wall * 60 / (2 * Double.pi / om), (disc.gpu - g0) / Double(frames) * 1e3, queued, frames,
+                     disc.stepTime > 0 ? budget / disc.stepTime : 0))
     }
 }

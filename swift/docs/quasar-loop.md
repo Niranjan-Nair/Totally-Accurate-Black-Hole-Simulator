@@ -657,3 +657,17 @@ Iterations alternate between performance and features; each is pushed to the `ex
   What's left is the setup itself: a strong net vertical field (β = 80) with no vertical gravity drives channel flows whose radial
   streams carry their own momentum flux, and global runs report lower ratios than boxes (~2–3, arXiv:1309.6916). I'm taking the
   ratio as a property of this setup, not a bug, and moving on to feeding the 3-D gas into the picture (opt-in), which is the point.
+
+## 3-D gas, step 15 (performance): stepping it without waiting, for the app
+- `advance()` waits on the GPU after every batch: fine for tests, not for a frame loop. New `tick(budget:)` queues one batch sized
+  to a GPU-time budget from the last finished batch's own time per step, takes the step from that batch's GPU rate scan, and returns
+  straight away; if the previous batch is still running it queues nothing (the gas runs slower, the frame isn't held). Batch encoding
+  is now one function shared with `advance()`; `--mridisc` unchanged (r = 10: −7.2%).
+- `--mriticks` (60 frames a second for 10 s, turbulent ring, 96 × 64 × 32, another project sharing the GPU):
+
+  | budget | simulated | GPU a frame | steps a batch |
+  |---|---|---|---|
+  | 4 ms | 14.1 M a second (5.3 orbits at r = 10 a minute) | 3.9 ms | 8 |
+  | 2 ms | 5.2 M a second (2.0 orbits a minute) | 2.0 ms | 3 |
+
+  Every frame queued a batch: nothing waited. At 4 ms the turbulence grows in ~1 minute of viewing and turns over every ~10 s.
