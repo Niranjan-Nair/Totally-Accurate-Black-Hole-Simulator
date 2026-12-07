@@ -864,3 +864,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   From orbit 5: α 0.041–0.056, α_mag 0.28–0.36 (8/H: 0.18–0.32), Maxwell/Reynolds 1.6–2.8 (8/H: 1.7–3.4). 535 s (shared GPU).
 - So vertical resolution nudges α_mag towards ~0.4 but doesn't move the ratio. The coarsest direction is round the orbit:
   r Δφ ≈ 0.25 M at r = 10, ~4 cells per H (radially 8, vertically 8–16). Next: the same with twice the cells round the orbit.
+
+## 3-D gas, step 29 (measurement): resolution round the orbit, and the Reynolds stress's definition; conclusion
+- As steps 27–28 at 96 × 128 × 32 (twice the cells round the orbit: ~8 per H): from orbit 5, Maxwell/Reynolds 2.2, 1.7, 1.7
+  (block averages 1.0–4.2), α_mag 0.23–0.32, α 0.035–0.057. Unchanged.
+- The Reynolds stress with both means taken out, ⟨ρ δv_r δv_φ⟩, against ⟨ρ v_r δv_φ⟩ (8/H, 30 orbits): identical to the
+  digit (3.4, 1.7, 1.9). The mean radial flow doesn't inflate it.
+- **Conclusion.** The stratified ring's sustained Maxwell/Reynolds is ~2 (1.5–3 by band, seed and block), unmoved by doubling
+  the cells in any direction, by the solver (step 12), the wedge (14) or the definition. That is the range global simulations
+  with a net vertical field report (~3:1 and ~2:1, arXiv:1309.6916), not the ~4–5 of shearing boxes, which this isn't. α_mag
+  0.2–0.36 against ~0.4: a little low. Taken as this setup's answer; the investigation is closed.

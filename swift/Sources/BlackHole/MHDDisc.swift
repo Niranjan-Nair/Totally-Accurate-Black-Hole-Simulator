@@ -459,6 +459,7 @@ final class MHDDisc {
             let r = disc.r(i), z = zc(k), d = strat ? exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs)) : 1
             u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)
         } } }
+        var strictSum = [0.0, 0.0, 0.0]
         var midB = 0.0, midP = 0.0, topB = 0.0, topP = 0.0   // (stratified: magnetic against gas pressure, |z| < H and |z| > 1.5H, r 9.5–12)
         let bands: [(Double, Double)] = [(7.5, 9.5), (9.5, 12), (12, 15.5)], orbit = 2 * Double.pi / om
         var sums = [[Double]](repeating: [0, 0, 0, 0], count: 3), samples = 0, clock = Date()
@@ -466,16 +467,17 @@ final class MHDDisc {
         while disc.t < orbits * orbit {
             disc.advance(by: orbit / 8)
             if disc.t > 1e300 { print("mridiscturb: went bad"); return }
-            let c = disc.cells; var now = [[Double]](repeating: [0, 0, 0, 0], count: 3)
+            let c = disc.cells; var now = [[Double]](repeating: [0, 0, 0, 0], count: 3), strict = [0.0, 0.0, 0.0]
             for i in 0..<n.0 {
                 let r = disc.r(i); guard let b = bands.firstIndex(where: { r >= $0.0 && r < $0.1 }) else { continue }
                 for k in 0..<n.2 {
-                    var mv = 0.0
-                    for j in 0..<n.1 { let x = c[(k * n.1 + j) * n.0 + i]; mv += Double(x[2] / x[0]) }
-                    mv /= Double(n.1)
+                    var mv = 0.0, mr = 0.0
+                    for j in 0..<n.1 { let x = c[(k * n.1 + j) * n.0 + i]; mv += Double(x[2] / x[0]); mr += Double(x[1] / x[0]) }
+                    mv /= Double(n.1); mr /= Double(n.1)
                     for j in 0..<n.1 {
                         let x = c[(k * n.1 + j) * n.0 + i], d = Double(x[0]), br = Double(x[4]), bp = Double(x[5]), bz = Double(x[6])
                         now[b][0] -= br * bp; now[b][1] += d * Double(x[1]) / d * (Double(x[2]) / d - mv)
+                        strict[b] += d * (Double(x[1]) / d - mr) * (Double(x[2]) / d - mv)   // (ρ δv_r δv_φ: both means taken out)
                         now[b][2] += cs * cs * d; now[b][3] += 0.5 * (br * br + bp * bp + bz * bz)
                         if strat && b == 1 && disc.t / orbit > 3 { let z = abs(zc(k)) * om / cs; if z < 1 { midB += 0.5 * (br * br + bp * bp + bz * bz); midP += cs * cs * d } else if z > 1.5 { topB += 0.5 * (br * br + bp * bp + bz * bz); topP += cs * cs * d } }
                     }
@@ -486,9 +488,10 @@ final class MHDDisc {
                 print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
                              now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2]))
             }
-            if o > ProcessInfo.processInfo.environment["BH_AVGFROM"].flatMap(Double.init) ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] } }; samples += 1 }
+            if o > ProcessInfo.processInfo.environment["BH_AVGFROM"].flatMap(Double.init) ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] }; strictSum[b] += strict[b] }; samples += 1 }
         }
         guard samples > 0 else { return }
+        print("mridiscturb: Maxwell/Reynolds with ρ δv_r δv_φ (both means out):", (0..<3).map { String(format: "%.1f", sums[$0][0] / max(strictSum[$0], 1e-30)) }.joined(separator: ", "))
         if strat && midB > 0 && topB > 0 { print(String(format: "mridiscturb: β (gas over magnetic pressure), r 9.5–12, orbits 3+: |z| < H %.1f, |z| > 1.5H %.2f", midP / midB, topP / topB)) }
         for (b, band) in bands.enumerated() {
             let m = sums[b][0] / sums[b][2], r = sums[b][1] / sums[b][2]
