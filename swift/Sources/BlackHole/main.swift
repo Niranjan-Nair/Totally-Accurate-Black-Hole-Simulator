@@ -24,6 +24,13 @@ let renderer: Renderer
 do { renderer = try Renderer(shaderPath: shader) } catch { fputs("Could not start the renderer: \(error)\n", stderr); exit(1) }
 
 // ── stills: BlackHole --render out.png [--size 3024x1964] [--ss 2] [--dist 22] [--tilt 0.2] [--time 0] [--fall seconds] [--speed 0.5] [--slingshot seconds] [--look JSON] [--gas 0–3] [--yaw r] [--pitch r] [--wall NAME] [--evolve M] ──
+/// The disc's absolute blue magnitude (KerrPhysics DiscSpectrum), worked out once for each set of what it depends on
+private var mbCache: (key: [Double], value: Double)?
+func blueMagnitude(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j: Double) -> Double {
+    let key = [supply, m, a, q, j]
+    if let c = mbCache, c.key == key { return c.value }
+    let v = Accretion.absoluteMagnitude(supply: supply, mSun: m, a: a, q: q, j: j); mbCache = (key, v); return v
+}
 /// What the tides would do to a person 2 m tall, and the hole's Hawking temperature (KerrPhysics Observer and Kerr)
 func tides(_ c: Cam, _ disc: Disc) -> String? {
     guard c.dist > disc.RH * 1.01 else { return nil }
@@ -41,6 +48,8 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
         s += st.thinDisc ? (st.hotFlow ? String(format: "   thin disc from %.0f M, hot flow inside", st.truncation) : "   thin disc to the innermost stable orbit") : "   hot flow only, no thin disc"
         let sg = Settings.selfGravity(cfg.supply, cfg.mass, cfg.spin, cfg.charge)
         if st.thinDisc && sg.isFinite { s += String(format: "; self-gravitating (Toomre Q < 1) beyond %.0f M", sg) }
+        let mb = blueMagnitude(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)
+        if st.thinDisc && mb < 0 { s += String(format: "\nIts disc alone, seen from 10 parsecs: absolute magnitude %.1f at 4400 Å (AB)", mb) }
         let pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.flux)
         if pj > 0 { s += String(format: "\nJets %.3g×10⁴⁵ erg/s (%.0f%% of Ṁc², %.2g× the disc's light)%@", pj / 1e45, 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: cfg.flux), pj / st.luminosity, cfg.flux > Jet.madFlux ? ": the hole holds no more flux" : "") }
         else if cfg.flux > 0.5 && abs(cfg.spin) < 1e-3 { s += "\nNo jets: the hole doesn't spin" }

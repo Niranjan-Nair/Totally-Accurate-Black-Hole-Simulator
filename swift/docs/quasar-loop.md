@@ -269,3 +269,22 @@ Iterations alternate between performance and features; each is pushed to the `ex
   for each pair of samples (~10% faster, but the picture changes by up to 7/255: not worth it).
 - Benchmark noise between runs is ±15–40% on this machine, which hides gains under ~10%. Next: a steadier benchmark (many frames,
   median) before more of these.
+
+## Iteration 25 (feature): the disc's spectrum, and how bright it would look
+- New KerrPhysics DiscSpectrum: L_ν as the sum of the thin disc's rings, each a black body at the temperature its flux gives (Page &
+  Thorne 1974 reaching the ISCO, with the inner edge's torque; the Newtonian thin disc from a hot flow's edge; scaled down past
+  Eddington's limit as the state is), out to where it turns self-gravitating. From it, the absolute AB magnitude at 4400 Å (B band).
+- Tests: the spectrum integrates back to the rings' light (to 1%); between the inner and outer peaks it rises as ν^⅓ (Lynden-Bell
+  1969; Shakura & Sunyaev 1973); more gas, brighter; none, no disc.
+- The readout shows it. The simulation isn't told where any line is drawn; for comparison, optical surveys long called a nucleus a
+  quasar if brighter than M_B ≈ −23 (Schmidt & Green 1983; their cosmology and filter differ a little). What comes out, spin 0.9:
+
+  | Hole (Suns) | Gas (Suns a year) | M_4400 (AB) |
+  |---|---|---|
+  | 10⁸ | 0.05 | disc truncated far out: no blue light to speak of |
+  | 10⁸ | 0.5 | −22.2 |
+  | 10⁸ | 2 | −23.2 |
+  | 10⁷ | 0.05 | −19.0 (a Seyfert nucleus's range) |
+  | 10⁹ | 5 | −25.5 |
+
+  The disc alone, with no colour correction and averaged over directions, as thin-disc fits to quasars use (Laor & Netzer 1989).
