@@ -521,13 +521,18 @@ final class Renderer {
     /// The inflow at `back` M before the flow's present, next to its mean over the last 600 M (1 without enough of it)
     var inflowMean: Double {
         guard inflow.count > 16, let now = inflow.last?.t else { return 0 }
-        let recent = inflow.filter { $0.t > now - 600 }
-        return recent.map(\.mdot).reduce(0, +) / Double(recent.count)
+        var sum = 0.0, n = 0
+        for e in inflow.reversed() { if e.t <= now - 600 { break }; sum += e.mdot; n += 1 }
+        return n > 0 ? sum / Double(n) : 0
     }
     func inflowAt(_ back: Double, mean: Double) -> Double {
         guard mean > 0, let now = inflow.last?.t else { return 1 }
         let t = now - back
-        guard let k = inflow.lastIndex(where: { $0.t <= t }) else { return 1 }
+        // (the last at or before t, by halving: the record is in time order, and this runs 512 times a frame)
+        guard let first = inflow.first, first.t <= t else { return 1 }
+        var lo = 0, hi = inflow.count - 1
+        while lo < hi { let m = (lo + hi + 1) / 2; if inflow[m].t <= t { lo = m } else { hi = m - 1 } }
+        let k = lo
         let a = inflow[k], b = inflow[min(k + 1, inflow.count - 1)], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
         return min(max((a.mdot + (b.mdot - a.mdot) * f) / mean, 0.1), 4)
     }

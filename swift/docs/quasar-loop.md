@@ -211,3 +211,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
   over its width (2.2 × the disc's size / 63 apart).
 - In the picture it is subtle (~1/255 between frames 6 M apart; 0.07/255 with no corona), as it should be: reprocessed optical
   variability is far smaller than the X-rays'. shots/20-reverberation.png: a frame, and the change over 6 M ×4, showing the echo rings.
+
+## Iteration 20 (performance): the corona's history by halving
+- Iteration 19's echo table looked up the inflow record 512 times a frame by a linear search from the end (up to 8192 entries), and
+  averaged the last 600 M with a filter each time: 0.90 ms of CPU a frame, measured. Now a binary search (the record is in time
+  order) and one backwards sum a frame: 0.022 ms. Same results (checked on the same 8192-entry record).
+- Also measured where the highest-detail gas map's ~18 ms goes, by leaving each part out: almost all of it is the column bake itself;
+  the mipmaps and the light map are each within noise. (These timings are rough: another program was using the GPU at the time.)
+  That is the next performance target.
