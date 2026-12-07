@@ -37,7 +37,7 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
     let tide = g < 1e-6 ? String(format: "tides %.1e g head to foot", g) : g < 1000 ? String(format: "tides %.3g g head to foot", g) : String(format: "tides %.2g g: spaghettified", g)
     var s = tide + String(format: "   Hawking temperature %.1e K", th)
     if let st = disc.state {   // what the gas supply has made of the flow (KerrPhysics Accretion)
-        s += String(format: "\nFed %.2g Suns a year (%.2g of Eddington's rate): shines %.2g× the Eddington limit, %.3g×10⁴⁵ erg/s, %.1f%% efficient", cfg.supply, st.mdot, st.eddington, st.luminosity / 1e45, 100 * st.efficiency)
+        s += String(format: "\nFed %.2g Suns a year (%.2g of Eddington's rate): shines %.2g× the Eddington limit, %.3g×10⁴⁵ erg/s, %.2g%% efficient", cfg.supply, st.mdot, st.eddington, st.luminosity / 1e45, 100 * st.efficiency)
         s += st.thinDisc ? (st.hotFlow ? String(format: "   thin disc from %.0f M, hot flow inside", st.truncation) : "   thin disc to the innermost stable orbit") : "   hot flow only, no thin disc"
     }
     return s

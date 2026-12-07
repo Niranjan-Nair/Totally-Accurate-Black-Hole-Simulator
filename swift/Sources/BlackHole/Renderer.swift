@@ -391,7 +391,7 @@ final class Renderer {
             "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
             "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
-            "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
+            "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
     }

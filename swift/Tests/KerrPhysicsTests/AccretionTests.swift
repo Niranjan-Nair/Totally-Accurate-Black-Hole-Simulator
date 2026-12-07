@@ -56,4 +56,15 @@ final class AccretionTests: XCTestCase {
         XCTAssertEqual(Accretion.thickness(Accretion.state(supply: 1e-4, mSun: 1e8, a: 0), a: 0), 0.005)
         XCTAssertEqual(Accretion.thickness(Accretion.state(supply: 100, mSun: 1e8, a: 0), a: 0), 0.3)
     }
+
+    func testHotDensityMatchesEHTFits() {
+        // The density at 10 M the EHT presets use (from GRMHD fits to the images) against what the self-similar ADAF gives for the
+        // accretion rates measured for them, M87* ~ 3×10⁻⁴ M☉/yr (EHT 2019 paper V: 10⁻⁴–10⁻³), Sgr A* ~ 10⁻⁸ M☉/yr (EHT 2022 paper V:
+        // 5×10⁻⁹–2×10⁻⁸): within a factor of 10 (the fits' ne0 sets n at 1 M, as r^−1.1)
+        for (m, supply, ne0) in [(6.5e9, 3e-4, 1e6), (4.0e6, 1e-8, 3e7)] {
+            let mdot = supply / Accretion.eddingtonRate(mSun: m)
+            let fit = ne0 * pow(10, -1.1), adaf = Accretion.hotDensity(mdot: mdot, mSun: m, r: 10)
+            XCTAssert(adaf / fit > 0.1 && adaf / fit < 10, "M = \(m): ADAF \(adaf), fit \(fit)")
+        }
+    }
 }

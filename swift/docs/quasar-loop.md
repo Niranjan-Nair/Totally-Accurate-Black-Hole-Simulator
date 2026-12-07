@@ -55,3 +55,15 @@ Iterations alternate between performance and features; each is pushed to the `ex
   bending there is slight, and the gas pieces are still cut where they get too long (by bisection on the step's cubic), as before.
 - Trace at 1788 × 1118: 17.7 → 8.4 ms (quasar look, 22 M out, 1000 M disc); 53.8 → 14.3 ms (60 M out, 5° above the plane).
   Pictures: 99.9th-percentile difference ≤ 1/255 (one pixel off by 13/255 in the grazing view). 108 tests pass.
+
+### Iteration 5 (feature): the hot flow's density from the supply
+- `Accretion.hotDensity`: self-similar ADAF, n_e = 6.3×10¹⁹ α⁻¹ c₁⁻¹ c₃^−½ m⁻¹ ṁ (r/R_S)^−3/2 (Narayan & Yi 1995; Mahadevan 1997).
+  With a supply set, the radio view's mass is the hole's and its density is this (matched at 10 M to the renderer's r^−1.1 profile);
+  the hot flow fills only the region inside the thin disc's edge.
+- Test: from the measured accretion rates (M87* ~ 3×10⁻⁴ M☉/yr, Sgr A* ~ 10⁻⁸ M☉/yr) it gives the EHT fits' densities within ×4.
+- At 6.5×10⁹ M☉, a = 0.9, 230 GHz (shots/14-radio-supply.png): 3×10⁻⁶ M☉/yr is too faint to see; 3×10⁻⁴ M☉/yr shows a bright ring
+  round the shadow, as the EHT saw; 30 M☉/yr (0.21 ṁ_Edd) has a thin disc to the ISCO, no hot flow, nothing at 230 GHz.
+- Jets: with no hot flow, none (thin discs hold little magnetic flux on the hole: Lubow, Papaloizou & Pringle 1994), so a fast-fed hole comes
+  out radio-quiet, as ~90% of quasars are. The radio-loud 10% would need the flux carried in; not modelled yet.
+- Known limit: the hot flow's efficiency, η ṁ/ṁ_crit, is the classic ADAF scaling; with direct electron heating it is higher at very low ṁ
+  (Xie & Yuan 2012), so the HUD's luminosity for M87*-like holes is too low.

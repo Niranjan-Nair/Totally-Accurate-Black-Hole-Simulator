@@ -69,6 +69,13 @@ public enum Accretion {
         return min(max(hr, floor), cap)
     }
 
+    /// Electron density of a hot flow, cm⁻³, at r (M), from the self-similar ADAF (Narayan & Yi 1995; Mahadevan 1997):
+    /// n_e = 6.3×10¹⁹ α⁻¹ c₁⁻¹ c₃^−½ m⁻¹ ṁ (r/R_S)^−3/2, with c₁ ≈ 0.5, c₃ ≈ 0.3 (their values for a hot flow with little cooling).
+    /// The mass falls in at a share of the free-fall speed, so the density is set by ṁ and the hole alone.
+    public static func hotDensity(mdot: Double, mSun m: Double, r: Double, alpha: Double = alphaHot) -> Double {
+        6.3e19 / (alpha * 0.5 * 0.3.squareRoot()) / m * mdot * pow(r / 2, -1.5)
+    }
+
     /// The supply that gives a thin disc reaching the ISCO the luminosity `eddington` L_Edd (to set the gas from a measured luminosity)
     public static func supply(forEddington f: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0) -> Double {
         f * eddingtonLuminosity(mSun: m) / (Kerr.efficiency(a: a, q: q, j: j) * c * c) * year / mSun

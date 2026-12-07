@@ -741,6 +741,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     {   // the flow: Keplerian on shells outside the ISCO, plunging inside. The funnel inside the jet's wall is nearly empty
         float Rw = 1.6 * RH * sqrt(1.0 + abs(x.z) / RH);
         float n = NE0 * pow(r, -1.1) * exp(-0.5 * s * s) * clump * smoothstep(0.8 * Rw, 1.2 * Rw, sqrt(max(r * r - x.z * x.z, 0.0)));
+        n *= smoothstep(1.2 * HOTOUT, 0.8 * HOTOUT, r);   // (fed by a supply: only inside the thin disc, if it has one; none if the thin disc reaches the ISCO)
         float beta = max(BETA0 * exp(-s * s), min(0.3, BETA0)), thp = HOTH * HOTH / r;
         float R = (RHIGH * beta * beta + RLOW) / (1.0 + beta * beta), the = thp * MP_ME / R;
         // Hotspot: a blob of heated, denser plasma on a Keplerian orbit (the flares of Sgr A*, GRAVITY Collaboration 2018, 2020),
@@ -780,6 +781,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     if (JET > 0.0 && abs(x.z) > RH) {
         float Rc = length(x.xy), Rw = 1.6 * RH * sqrt(1.0 + abs(x.z) / RH), w = (Rc - Rw) / (0.3 * Rw);
         float n = JET * 0.02 * NE0 * pow(r, -2.0) * exp(-0.5 * w * w) * clump;
+        if (HOTOUT <= RIN) n = 0.0;   // (fed by a supply, a thin disc all the way in has no hot flow to hold the field on the hole that launches it)
         if (n > 0.0) {
             float beta = 0.1, thp = HOTH * HOTH / r, R = (RHIGH * beta * beta + RLOW) / (1.0 + beta * beta), the = thp * MP_ME / R;
             float B = sqrt(25.1327412 * n * ME_G * MP_ME * C_CGS * C_CGS * thp * (1.0 + 1.0 / R) / beta);
