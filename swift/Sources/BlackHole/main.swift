@@ -41,6 +41,9 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
         s += st.thinDisc ? (st.hotFlow ? String(format: "   thin disc from %.0f M, hot flow inside", st.truncation) : "   thin disc to the innermost stable orbit") : "   hot flow only, no thin disc"
         let sg = Settings.selfGravity(cfg.supply, cfg.mass, cfg.spin, cfg.charge)
         if st.thinDisc && sg.isFinite { s += String(format: "; self-gravitating (Toomre Q < 1) beyond %.0f M", sg) }
+        let pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.flux)
+        if pj > 0 { s += String(format: "\nJets %.3g×10⁴⁵ erg/s (%.0f%% of Ṁc², %.2g× the disc's light)%@", pj / 1e45, 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: cfg.flux), pj / st.luminosity, cfg.flux > Jet.madFlux ? ": the hole holds no more flux" : "") }
+        else if cfg.flux > 0.5 && abs(cfg.spin) < 1e-3 { s += "\nNo jets: the hole doesn't spin" }
     }
     return s
 }

@@ -138,14 +138,22 @@ struct Disc {
     // tables for the GPU: (colour temperature, dilution f⁻⁴) against radius, and ln XYZ against ln T
     var radialTable: [Float] { (0..<Disc.N).flatMap { i -> [Float] in let T = teff(radius(i)), f = fcol(T); return [Float(f * T), Float(pow(f, -4))] } }
     /// CIE 1931 XYZ of a blackbody (Planck's law × colour matching functions at 10 wavelengths)
+    static let lam = [0.395, 0.427, 0.459, 0.491, 0.523, 0.555, 0.587, 0.619, 0.651, 0.683]   // µm
+    static let cmfW: [D3] = [D3(0.00015, 0.00003, 0.00112), D3(0.00746, 0.00027, 0.03741), D3(0.00925, 0.00170, 0.05410),
+                             D3(0.00086, 0.00709, 0.01412), D3(0.00299, 0.02445, 0.00225), D3(0.01655, 0.03194, 0.00018),
+                             D3(0.03191, 0.02555, 0.00001), D3(0.02789, 0.01235, 0.0), D3(0.00864, 0.00335, 0.0), D3(0.00092, 0.00049, 0.0)]
     static func blackbody(_ T: Double) -> D3 {
-        let lam = [0.395, 0.427, 0.459, 0.491, 0.523, 0.555, 0.587, 0.619, 0.651, 0.683]
-        let w: [D3] = [D3(0.00015, 0.00003, 0.00112), D3(0.00746, 0.00027, 0.03741), D3(0.00925, 0.00170, 0.05410),
-                       D3(0.00086, 0.00709, 0.01412), D3(0.00299, 0.02445, 0.00225), D3(0.01655, 0.03194, 0.00018),
-                       D3(0.03191, 0.02555, 0.00001), D3(0.02789, 0.01235, 0.0), D3(0.00864, 0.00335, 0.0), D3(0.00092, 0.00049, 0.0)]
         var s = D3()
-        for i in 0..<10 { let l: Double = lam[i], l5: Double = l * l * l * l * l, e: Double = exp(min(14387.77 / (l * T), 80)) - 1; s += w[i] / (l5 * e) }
+        for i in 0..<10 { let l: Double = lam[i], l5: Double = l * l * l * l * l, e: Double = exp(min(14387.77 / (l * T), 80)) - 1; s += cmfW[i] / (l5 * e) }
         return s
+    }
+    /// The same units for light with I_λ = 1/λ (cgs, λ in cm), as a jet's is (KerrPhysics Jet): blackbody() is B_λ / 2hc² with λ in µm,
+    /// 2hc² = 1.191×10⁻⁵ erg cm² s⁻¹, so B_λ (cgs) = 1.191×10¹⁵ blackbody(). In a band k times the visible's frequency, a ν^−1
+    /// spectrum shown as the blackbodies are (I(kν)/k³) is k⁴ fainter.
+    var perInverseLambda: D3 {
+        var s = D3()
+        for i in 0..<10 { s += Disc.cmfW[i] * (1e4 / Disc.lam[i]) }
+        return s / (1.191e15 * refY * pow(cfg.band, 4))
     }
 
     // tint: above some 5000 K everything looks blue-white. Then the hottest gas is shown as 7500 K would look, and cooler gas

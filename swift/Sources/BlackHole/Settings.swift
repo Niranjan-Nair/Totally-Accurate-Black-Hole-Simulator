@@ -12,6 +12,7 @@ struct Settings: Codable, Equatable {
     var mass = 1e8                // M☉ (Gargantua: 100 million Suns)
     var light = 2.5e-6            // luminosity / Eddington (with the mass, this sets the disc's temperature: here a warm golden white)
     var supply = 0.0              // gas reaching the hole, M☉ per year: with it, KerrPhysics Accretion sets the brightness and the flow; 0: set by hand
+    var flux = 0.0                // magnetic flux that gas carries onto the hole, φ = Φ/√(Ṁ r_g² c): with spin, KerrPhysics Jet sets the jets
     // the disc
     var edge = 30.0               // outer edge, M (the most the model allows)
     var height = 0.02             // scale height / radius of the gas (as thin as the model allows)

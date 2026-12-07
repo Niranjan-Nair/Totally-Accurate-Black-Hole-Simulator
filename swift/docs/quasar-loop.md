@@ -140,3 +140,18 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - 112 tests pass.
 - Not modelled: radiation-driven winds (Proga, Stone & Kallman 2000), the broad-line region and the dusty torus (both far outside the
   renderer's 1000 M), jets from magnetic flux carried in with the gas (the radio-loud ~10%), the corona's share of the power.
+
+## Iteration 13 (feature): jets from spin and magnetic flux
+- New input next to the gas supply: the magnetic flux the gas carries onto the hole, φ = Φ/√(Ṁ r_g² c), saturating at the
+  magnetically arrested value 47 (Tchekhovskoy, Narayan & McKinney 2011). KerrPhysics Jet: Blandford–Znajek power
+  η = (κ/4π) φ² Ω_H² f(Ω_H) (Tchekhovskoy et al. 2010), 140% of Ṁc² at a = 0.99 as their simulations give; none without spin or flux.
+- The jets' light in the normal view: synchrotron from a paraboloidal funnel on the horizon, flow accelerating as Γ ≈ Ω_F R
+  (Komissarov et al. 2007) to Γ = 10; 10% of the jet's power radiated (Ghisellini et al. 2014), evenly in ln z from 10 to 10⁴ M
+  (Ghisellini & Tavecchio 2009); fast-cooled reconnection electrons, p ≈ 2 (Sironi & Spitkovsky 2014), so L'_ν ∝ ν^−1 up to the
+  ~160 MeV synchrotron limit; brightness ∝ g³ from the flow's velocity and each ray's momentum. A test integrates the emissivity
+  back over the jets and recovers the 10%.
+- At 0.5 M☉/yr onto 10⁸ M☉, a = 0.9, φ = 47: jets of 2.6×10⁴⁶ erg/s, 5× the disc's light. From 20° above the disc the jet's base
+  is about as bright as the inner disc; looking down the axis its beamed light swamps the disc: a blazar, which nothing named.
+  φ = 0 leaves the same quasar radio-quiet. (shots/17-jets.png)
+- Not yet: the radio view's jet still follows its old rule; no knots or variability; no inverse-Compton light.
+- Cost: within benchmark noise (compiled out with no flux). 118 tests pass.

@@ -190,7 +190,7 @@ final class Renderer {
     static var zone: Double { max(0.45, log(cfg.edge) / 6.66) }   // eight of these, in ln r, have to reach the outer edge
     let dev: MTLDevice, queue: MTLCommandQueue
     private(set) var disc = Disc()
-    static let recordSize = 24, pieceSize = 32, gasMaps = [(512, 384, 32), (768, 512, 48), (1024, 768, 64), (1536, 1024, 64)], mapW = 48, mapH = 30
+    static let recordSize = 32, pieceSize = 32, gasMaps = [(512, 384, 32), (768, 512, 48), (1024, 768, 64), (1536, 1024, 64)], mapW = 48, mapH = 30
     private let lib: MTLLibrary, variance: [Double], presentPSO: MTLRenderPipelineState
     private var stage: [String: MTLComputePipelineState], constants: [String: Double]   // the stages, and the constants compiled into them
     private var radial, colour: MTLBuffer
@@ -473,6 +473,9 @@ final class Renderer {
     }
     /// What the shader compiler gets to know, so it can fold it all.
     private static func constants(_ d: Disc) -> [String: Double] {
+        // the jets' light (KerrPhysics Jet): only with a gas supply, whose Ṁ sets their power with the flux and the spin
+        let P = cfg.supply > 0 && !cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.flux) : 0
+        let jet = P > 0 ? Jet.intensityScale(power: P, rH: d.RH, omegaF: Jet.fieldOmega(a: cfg.spin, q: cfg.charge), mSun: cfg.mass) * d.perInverseLambda : D3()
         func around(_ n: Double) -> Double { max(1, (n * 0.05 / cfg.height).rounded()) }   // (a whole number, as patterns have to meet up with themselves)
         return ["A": cfg.spin, "Q2": cfg.charge * cfg.charge, "ROUT": cfg.edge, "TAU": cfg.depth, "HR": cfg.height, "STALESIGN": Renderer.staleSign, "HPROF": d.state?.thinDisc == true ? 1 : 0, "HJ": cfg.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: cfg.spin, q: cfg.charge, cap: 10) } ?? cfg.height, "SIGMA": cfg.contrast, "ZONE": zone,
             "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
@@ -480,6 +483,7 @@ final class Renderer {
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
             "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
+            "JETON": jet.x > 0 ? 1 : 0, "JETX": jet.x, "JETY": jet.y, "JETZ": jet.z, "OMF": Jet.fieldOmega(a: cfg.spin, q: cfg.charge), "GMAX": Jet.gammaMax, "JZ0": Jet.zFrom, "JZ1": Jet.zTo,
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
     }
 

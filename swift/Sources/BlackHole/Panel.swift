@@ -184,6 +184,7 @@ struct PanelView: View {
             Toggle("Fed by a gas supply", isOn: Binding(get: { m.look.supply > 0 }, set: { m.look.supply = $0 ? 1 : 0 })).toggleStyle(.switch).controlSize(.small).help("Set how much gas reaches the hole; the physics of accretion then decides how bright it is and what kind of flow forms")
             if m.look.supply > 0 {
                 slider("Gas falling in", log($m.look.supply), -9...2, "Mass reaching the hole each year. Accretion physics sets the rest: brightness, temperature, thin disc or hot flow") { String(format: "%.2g Suns a year", pow(10, $0)) }
+                slider("Magnetic flux it brings", $m.look.flux, 0...50, "Field the gas carries onto the hole, as φ = Φ/√(Ṁ r_g² c). With spin it powers jets (Blandford–Znajek); past 47 the hole can't hold more") { $0 < 0.5 ? "none" : String(format: "φ = %.0f", $0) }
             } else {
                 slider("Brightness of the disc", log($m.look.light), -6...0, "Compared with the most it could shine (the Eddington limit). Brighter is hotter and bluer") { String(format: "%.2g%% of the limit", pow(10, $0 + 2)) }
             }

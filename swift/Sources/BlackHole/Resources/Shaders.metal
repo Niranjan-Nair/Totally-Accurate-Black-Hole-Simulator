@@ -33,7 +33,7 @@ struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field,
 // see beam), and the light of whatever lies beyond them. The pieces are kept together for all the rays, as many as each has (most of a
 // picture can have none or one: room for a few in every pixel's record would mostly go unused).
 struct Piece { short a[3], b[3]; half pa[3], pb[3]; half len; ushort foot; half ta, tb; };   // ta, tb: coordinate time at either end, M (< 0: before now)
-struct Rec { half em[3]; half tr; uint more[3]; uint spread; };   // spread: see spreadOf   // more: where its pieces are, in up to three runs of up to CHUNK (start × 16 + how many)
+struct Rec { half em[3]; half tr; uint more[3]; uint spread; half jet[3]; half pad; };   // jet: the jets' light in front of the disc (XYZ)   // spread: see spreadOf   // more: where its pieces are, in up to three runs of up to CHUNK (start × 16 + how many)
 constant int CHUNK = 9, RUNS = 3;   // (27 at most, as many as a pool of EXTRA_PIECES a pixel can hold for a fall through a see-through disc)
 #define POS (32000.0 / (ROUT + 6.0))   // position units per M
 
@@ -887,6 +887,42 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
     }
 }
 
+// ─────────────────────────── the jets ───────────────────────────
+// (KerrPhysics Jet) Synchrotron light from the flow inside the paraboloid of field lines anchored on the horizon, when the gas has
+// brought flux onto a spinning hole. The flow runs out along the field lines, its Lorentz factor growing as Ω_F R until GMAX; it
+// radiates a share of the jet's power evenly in ln z from JZ0 to JZ1, spread over its width, isotropically in its own frame with
+// L'_ν ∝ ν^−1, so what a ray picks up over ds is k g³ ds / (z R² Γ) times that spectrum's colour (JETX…: k included). Only the
+// Doppler factor g, from the flow's velocity and the ray's momentum here, depends on the direction: that is all of the beaming.
+static inline float jetWall(float z) { return 1.6 * RH * sqrt(1.0 + z / RH); }
+static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt) {
+    float za = abs(x0.z), zb = abs(x1.z), zlo = min(za, zb), zhi = max(za, zb);
+    bool across = x0.z * x1.z < 0.0;   // (through the midplane: no jet there)
+    if ((!across && zhi < 0.5 * JZ0) || zlo > JZ1) return 0.0;
+    float3 d = x1 - x0; float len = length(d), dd = dot(d.xy, d.xy);
+    float t = dd > 1e-12 ? saturate(-dot(x0.xy, d.xy) / dd) : 0.0;
+    if (length(x0.xy + t * d.xy) > 1.15 * jetWall(zhi)) return 0.0;   // (never comes near the axis)
+    int n = clamp(int(ceil(len / (0.3 * jetWall(max(across ? 0.0 : zlo, 0.5 * JZ0))))), 1, 48);
+    float3 sum = 0.0;
+    for (int k = 0; k < n; k++) {
+        float s = (float(k) + 0.5) / float(n); float3 x = x0 + s * d, p = mix(p0, p1, s);
+        float z = abs(x.z), Rc = length(x.xy), Rw = jetWall(z);
+        float w = smoothstep(1.1 * Rw, 0.9 * Rw, Rc) * smoothstep(0.5 * JZ0, JZ0, z) * smoothstep(JZ1, 0.8 * JZ1, z);
+        if (w <= 0.0) continue;
+        float G = min(sqrt(1.0 + OMF * OMF * Rc * Rc), GMAX), beta = sqrt(max(1.0 - 1.0 / (G * G), 0.0));
+        float2 out = Rc > 1e-4 ? x.xy / Rc : float2(0.0);
+        float3 along = normalize(float3(out * (Rc / (2.0 * (z + RH))), sign(x.z)));   // (the paraboloid R² ∝ z + r₊ through here)
+        float4 u = float4(G, G * beta * along);
+        float r = rKS(x), nn = -dot(lowerChart(x, u, r), u);   // (made a unit timelike vector in this metric)
+        if (nn <= 1e-6) continue;
+        u *= rsqrt(nn);
+        float E = abs(pt * u.x + dot(p, u.yzw));
+        if (E < 1e-4) continue;
+        float g = 1.0 / E;
+        sum += w * g * g * g / (z * Rw * Rw * G);
+    }
+    return sum * (len / float(n)) * float3(JETX, JETY, JETZ);
+}
+
 struct Path { float3 xa, xb, pa, pb; float len, fa, fb, ta, tb; };   // fa, fb: ln of the beam's width at either end, next to what it would be in flat space
 // (8 bits each, in steps of 5%: the same at the end of one piece and the start of the next, as both are the same number)
 static inline uint packFoot(float f) { return uint(clamp((f + 4.0) * (255.0 / 12.0) + 0.5, 0.0, 255.0)); }
@@ -1196,6 +1232,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
     for (int c = 0; c < RUNS; c++) rec.more[c] = 0;
     Path h; bool open = false; int n = 0; float3 vo = 0.0;   // vo: the velocity where the piece began
     float tau = 0.0, rPrev = 0.0, T = 0.0;   // T: coordinate time since the camera's moment (negative: earlier)
+    float3 jet = 0.0;
     bool esc = false, fall = u.film.z > 0.5;
     Geo g = geo(x, p, pt);
     // Rays winding round a fast-spinning hole only get faster. By this speed the gas they pass is too redshifted to see; any
@@ -1233,6 +1270,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
         float3 x1 = x + dt / 6.0 * (g.v + 2.0 * (g2.v + g3.v) + g4.v), p1 = p + dt / 6.0 * (g.a + 2.0 * (g2.a + g3.a) + g4.a);
         Geo g1 = geo(x1, p1, pt);
         float T1 = T + dt / 6.0 * (g.dt + 2.0 * (g2.dt + g3.dt) + g4.dt);
+        if (JETON > 0.0) jet += exp(-min(tau, 30.0)) * jetLight(x, x1, p, p1, pt);   // (dimmed by the gas the ray has gone through)
         float3 ex1 = dx1, ex2 = dx2;   // (the beam where the step began)
         {   // (all the way out: where it ends up in the sky, too, depends on it)
             float3 ax, ap, bx, bp;
@@ -1294,6 +1332,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
     rec.spread = spreadOf(of(rec, pool), u);
     for (int i = 0; i < 3; i++) rec.em[i] = half(min(em[i], 6e4));
     rec.tr = half(tr);
+    for (int i = 0; i < 3; i++) rec.jet[i] = half(min(jet[i], 6e4)); rec.pad = 0;
     recs[at] = rec;
     if (esc) {
         // the direction, and how it changes a pixel across and down: exact, from the beam (where the neighbours' rays end up says
@@ -1366,7 +1405,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
     for (int c = 0; c < RUNS; c++) rec.more[c] = 0;
     rec.spread = 0;
     for (int c = 0; c < 3; c++) rec.em[c] = half(clamp(I[c], -6e4, 6e4));
-    rec.tr = half(0.0);
+    rec.tr = half(0.0); rec.jet[0] = rec.jet[1] = rec.jet[2] = rec.pad = 0;
     recs[at] = rec;
     dirs[at] = float4(9.0, 0.0, 0.0, 0.0);
 }
@@ -1464,7 +1503,7 @@ kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[b
     float sp = saturate(2.0 * spread(rec, u) - 1.0), pixa = 2.0 * u.view.x / float(W), jit = mix(0.5, depthOf(id), sp), pt = startRay(float2(id) + 0.5, float2(W, H), u).w;
     float3 xyz = 0.0; float Tr = 1.0;
     if (ps.K > 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
-    xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]); Tr *= float(rec.tr);
+    xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]) + float3(rec.jet[0], rec.jet[1], rec.jet[2]); Tr *= float(rec.tr);
     float3 rgb = min(max(XYZ2RGB * (xyz * u.film.x), 0.0), 6e4);
     if (HOT > 0.0) { out.write(float4(float3(rec.em[0], rec.em[1], rec.em[2]), 0.0), id); return; }   // (Stokes I, Q, U, 10⁹ K)
     out.write(bad(rgb.r + rgb.g + rgb.b + Tr) ? float4(0) : float4(rgb, Tr), id);
