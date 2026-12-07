@@ -134,19 +134,26 @@ final class MHDDisc {
         int4 n = p.n; if (int(i) >= n.x) return;
         float s = 0.0, v = 0.0, b2 = 0.0;
         for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) {
-            C c = U[idx(int(i), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); b2 += c.br * c.br + c.bp * c.bp + c.bz * c.bz;
+            C c = U[idx(int(i), j, k, n)]; s += c.d; v += c.mp; b2 += c.br * c.br + c.bp * c.bp + c.bz * c.bz;
         }
-        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / float(n.y * n.z); mean[2 * n.x + int(i)] = sqrt(b2 / float(n.y * n.z));
+        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / max(s, 1e-6);   // (density-weighted: the thin layers above count for their mass) mean[2 * n.x + int(i)] = sqrt(b2 / float(n.y * n.z));
     }
     kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
                         texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> fieldOut [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
         int4 n = p.n; if (int(id.x) >= n.x || id.y >= out.get_height()) return;
-        int j = int(id.y) % n.y; float s = 0.0, v = 0.0; float3 b = 0.0;
-        for (int k = 0; k < n.z; k++) { C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp / max(c.d, 1e-6); b += float3(c.br, c.bp, c.bz); }
-        // the field averaged through the height (r, φ, z), over the ring's rms strength: its direction, and how strong it is there
-        fieldOut.write(float4(b / float(n.z) / max(mean[2 * n.x + int(id.x)], 1e-12), 0.0), id);
+        int j = int(id.y) % n.y; float s = 0.0, v = 0.0; float3 bl = 0.0, bu = 0.0;
+        for (int k = 0; k < n.z; k++) {
+            C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp;
+            if (2 * k < n.z) bl += float3(c.br, c.bp, c.bz); else bu += float3(c.br, c.bp, c.bz);
+        }
+        // the field averaged through each half of the height (r, φ, z) over the ring's rms strength, the lower half in the left
+        // n_r columns, the upper in the right: a stratified disc's toroidal field reverses across the midplane (the MRI dynamo), and
+        // averaged through the whole height would mostly cancel; each half of the flow above and below takes its own side's
+        float rms = max(mean[2 * n.x + int(id.x)], 1e-12), hz = float(n.z / 2);
+        fieldOut.write(float4(bl / hz / rms, 0.0), id);
+        fieldOut.write(float4(bu / hz / rms, 0.0), uint2(id.x + uint(n.x), id.y));
         float vm = mean[n.x + int(id.x)];   // (y: the speed round the orbit, over its ring's mean, less 1: the node's ε)
-        out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6), v / float(n.z) / vm - 1.0, 0.0, 0.0), id);
+        out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6), v / max(s, 1e-6) / vm - 1.0, 0.0, 0.0), id);
     }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
@@ -534,14 +541,18 @@ final class MHDDisc {
     /// The app's 3-D gas (Settings.deep): the turbulent ring of --mridiscturb (r 6–18 M in Paczyński–Wiita gravity, a quarter of the
     /// orbit, h = 0.1, β = 80), started from weak noise (1% of c_s): turbulent by ~2 orbits at r = 10
     static func forApp(dev: MTLDevice) -> MHDDisc? {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = (2.0 / 80).squareRoot() * cs, n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? 16)   // (16 heights, not the tests' 32: 4.5× less work, the stresses 10–28% lower, their ratios the same)
+        // stratified (vertical gravity, ±2H, 32 heights: 8 per H; step 25), unless BH_DEEPFLAT: the unstratified slab, 16 heights
+        let flat = ProcessInfo.processInfo.environment["BH_DEEPFLAT"] != nil
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = (flat ? 1 : 4) * cs / om, vA = (2.0 / 80).squareRoot() * cs
+        let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : 32))
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
-        disc.bz0 = vA
+        disc.bz0 = vA; disc.strat = !flat
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-2) * cs)   // (1% of c_s: still linear; the MRI starts ~half an orbit sooner than from 0.1%)
+        let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-2) * cs)   // (1% of c_s: still linear)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)) + eps * rnd(), eps * rnd(), 0, 0, Float(vA), 0)
+            let r = disc.r(i), z = (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz, d = flat ? 1 : exp(-0.5 * z * z * omega(r) * omega(r) / (cs * cs))
+            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)
         } } }
         return disc
     }

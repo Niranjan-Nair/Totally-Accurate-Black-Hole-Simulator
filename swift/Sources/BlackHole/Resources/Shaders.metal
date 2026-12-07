@@ -865,13 +865,16 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     }
     // with the 3-D gas: its field there instead, all three components (the MRI's tangling, and a vertical share of its own in place of
     // VERT), averaged through its height, laid over the flow as in deepFactor (R = 6 R_cyl / r_isco) and faded in over its edges.
-    // (The 3-D ring is a thin disc, h = 0.1; the flow here is thick: its field is taken as the same at every height, as the 2-D one is)
+    // (The 3-D ring is a thin disc, h = 0.1; the flow here is thick: above the midplane it takes the field of the disc's upper half,
+    // below, the lower's, the same at every height on its side)
     if (DEEP > 0.0) {
         float Rc = length(x.xy), Rm = 6.0 * Rc / RIN, w = smoothstep(6.6, 7.6, Rm) * (1.0 - smoothstep(16.0, 17.0, Rm));
         if (w > 0.0) {
             constexpr sampler ds(filter::linear, s_address::clamp_to_edge, t_address::repeat);
             float phiF = az + view - kep(max(Rc, RIN)).x * T;
-            float3 b = deepB.sample(ds, float2((Rm - 6.0) / 12.0, phiF / (2.0 * M_PI_F))).xyz;
+            // (the map: the disc's lower half's field in its left half, the upper's in its right; kept half a texel from the seam)
+            float W2 = float(deepB.get_width()), u0 = clamp((Rm - 6.0) / 12.0, 0.5 / (0.5 * W2), 1.0 - 0.5 / (0.5 * W2));
+            float3 b = deepB.sample(ds, float2(0.5 * u0 + (x.z > 0.0 ? 0.5 : 0.0), phiF / (2.0 * M_PI_F))).xyz;
             float bl = length(b);
             if (bl > 1e-3) {
                 float3 d0 = normalize(float3(bBL.y, bBL.w * r * max(sin(th0), 0.05), -bBL.z * r)), d = normalize(mix(d0, b / bl, w));   // (r, φ, z)

@@ -804,3 +804,24 @@ Iterations alternate between performance and features; each is pushed to the `ex
   and net flux, longer runs are needed for a steady state. β is low throughout (≈ 2.3 at |z| < H, 1.5 at |z| > 1.5H): the
   corona more magnetised than the midplane, as stratified simulations find (Miller & Stone 2000), but the midplane more strongly
   magnetised than typical zero-net-flux runs (β ~ 10–100). The app's 3-D gas is still unstratified; next: whether to switch it.
+
+## 3-D gas, step 25 (performance + a correction): the app's 3-D gas stratified; step 22's EHT match doesn't hold up
+- Stratified at 8 heights per H (96 × 64 × 32 over ±2H), 8 orbits: Maxwell/Reynolds 3.1, 3.2, 4.9, α_mag 0.37–0.52 (16 per H,
+  step 24: 4.3–4.6, 0.42–0.44; published ~3–5, ~0.4); α 0.11–0.17 (lower, the usual resolution dependence). Same work as the
+  original 32-height slab, ~2.25× step 21's 16-height slab: at a fixed 4 ms a frame the gas evolves ~2.25× more slowly. The app's
+  3-D gas is now this (Gaussian start, 1% seed); `BH_DEEPFLAT` gives step 21's slab. Its velocity through the height is now
+  density-weighted (the thin layers above count for their mass).
+- **The correction.** A stratified disc's toroidal field reverses across the midplane, so averaged through the whole height it
+  mostly cancels: M87* then gave net 0.1–0.3%, ⟨|m|⟩₂₀ 1.3–1.4%. The sounder reduction gives the flow above the midplane the field
+  of the disc's upper half and below it the lower's (the field map now holds both). With that, M87* at orbits 5–7:
+
+  | 3-D gas | net |m| | ⟨|m|⟩ at 20 µas |
+  |---|---|---|
+  | stratified, by hemisphere (now the default) | 0.1–0.3% | 0.7–1.9% |
+  | slab, by hemisphere | 0.3–0.5% | 2.2% |
+  | slab, whole height (step 22) | 1.7 ± 0.2% | 9.0 ± 1.6% |
+  | EHT 2017 M87* | 1–3.7% | 5.7–10.7% |
+
+  So step 22's match came from one choice of how to lay a thin disc's field over a thick flow; an equally defensible choice gives
+  values 4–5× lower. **The match is not robust and shouldn't be claimed.** The weak link is that mapping: the right test needs a
+  3-D simulation of the thick radio-emitting flow itself (a torus in the hot-flow regime), not a thin ring. Flux unchanged (0.506 Jy).

@@ -125,7 +125,7 @@ func renderStill(_ path: String) -> Never {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
             d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
             renderer.deepMap = renderer.dev.makeTexture(descriptor: d)
-            d.pixelFormat = .rgba16Float; renderer.deepField = renderer.dev.makeTexture(descriptor: d)
+            d.pixelFormat = .rgba16Float; d.width = 2 * disc.n.0; renderer.deepField = renderer.dev.makeTexture(descriptor: d)
             disc.tick(budget: 0, map: renderer.deepMap, fieldMap: renderer.deepField)
             while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
             disc.inFlight = true   // (held: the picture keeps this map, no more steps)

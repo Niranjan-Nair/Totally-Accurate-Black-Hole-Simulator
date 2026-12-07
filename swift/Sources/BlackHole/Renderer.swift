@@ -667,7 +667,7 @@ final class Renderer {
                 if deepMap == nil {
                     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
                     d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; deepMap = dev.makeTexture(descriptor: d)
-                    d.pixelFormat = .rgba16Float; deepField = dev.makeTexture(descriptor: d)
+                    d.pixelFormat = .rgba16Float; d.width = 2 * deep.n.0; deepField = dev.makeTexture(descriptor: d)   // (lower half, upper half)
                 }
                 deepMoved = deep.tick(budget: deep.warm ? 0.004 : 0.008, map: deepMap, fieldMap: deepField)   // (twice while the turbulence grows: ~25 s rather than ~50)
             }
