@@ -901,7 +901,7 @@ final class Viewport: NSObject, MTKViewDelegate {
             self?.inFlight.signal()
             DispatchQueue.main.async {
                 guard let s = self else { return }
-                let t = to - max(from, s.gpuDone) + s.r.flow.lastMs / 1e3; s.gpuDone = to   // (frames overlap on the GPU: count only this one's share; and the gas's, in its own buffer)
+                let t = to - max(from, s.gpuDone) + (s.r.flow.lastMs + (s.r.deep?.lastMs ?? 0)) / 1e3; s.gpuDone = to   // (frames overlap on the GPU: count only this one's share; and the gas's, 2-D and 3-D, in their own buffers)
                 if let w = wanted, let c = cache {   // too little room for the gas the rays pass through: make more, and trace them again
                     let n = w.contents().load(as: UInt32.self)
                     if c === s.live { s.liveWanted = n }
@@ -924,8 +924,8 @@ final class Viewport: NSObject, MTKViewDelegate {
         if pace != view.preferredFramesPerSecond { view.preferredFramesPerSecond = pace }
         fps += 0.05 * (1 / max(dt, 1e-3) - fps)
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
-            lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f)  %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h)); fflush(stdout)
+            lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, r.flow.lastMs, r.deep?.lastMs ?? 0, src.w, src.h)); fflush(stdout)
         }
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f)   %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) : ""))
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, r.flow.lastMs) + (r.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) : ""))
     }
 }

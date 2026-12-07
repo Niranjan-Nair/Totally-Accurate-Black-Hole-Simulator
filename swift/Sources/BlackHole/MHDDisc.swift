@@ -12,7 +12,7 @@ import Metal
 final class MHDDisc {
     struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
     let queue: MTLCommandQueue, rowMeanK: MTLComputePipelineState, mapK: MTLComputePipelineState, means: MTLBuffer, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
-    var lastRate = 0.0, wall = 0.0, gpu = 0.0, stepTime = 0.0, inFlight = false
+    var lastRate = 0.0, wall = 0.0, gpu = 0.0, stepTime = 0.0, inFlight = false, lastMs = 0.0, lastK = 10   // lastMs: the latest batch's GPU time (the app's frame budget counts it)
     static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
@@ -306,7 +306,10 @@ final class MHDDisc {
         }
         let rate = lastRate == 0 ? maxRate() : lastRate
         guard rate.isFinite, rate > 0 else { t = .infinity; return false }
-        let k = stepTime > 0 ? min(max(Int(budget / stepTime), 1), 64) : 10, dt = cfl / rate
+        // (the time a step smoothed over batches, and a batch at most twice the last: the GPU is shared, and one batch that ran
+        // unusually fast would otherwise size the next far past the budget)
+        let k = stepTime > 0 ? min(max(Int(budget / stepTime), 1), 64, 2 * lastK) : 10, dt = cfl / rate
+        lastK = k
         let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
         encode(e, count: k, dt: dt, cfl: cfl, hmin: min(dr, r0 * dphi, dz))
         e.endEncoding()
@@ -314,7 +317,7 @@ final class MHDDisc {
         cb.addCompletedHandler { [self] cb in
             let g = cb.gpuEndTime - cb.gpuStartTime
             DispatchQueue.main.async { [self] in
-                stepTime = g / Double(k); gpu += g
+                stepTime = stepTime > 0 ? 0.7 * stepTime + 0.3 * g / Double(k) : g / Double(k); gpu += g; lastMs = g * 1e3
                 lastRate = Double(Float(bitPattern: best.contents().load(as: UInt32.self)))
                 inFlight = false
             }

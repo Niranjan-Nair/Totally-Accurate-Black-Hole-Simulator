@@ -686,3 +686,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   2-D flow (top) against 3-D (bottom). Finer, sharper arcs near the hole; subtle, because this disc is opaque and thick, so density
   structure barely changes its brightness.
 - Only density is used: the 3-D velocities and field don't yet reach the Doppler colours or the radio polarisation.
+
+## 3-D gas, step 17 (performance): its real cost in the app, and counting it in the frame budget
+- The app's frame budget summed its own GPU time and the 2-D gas's, but not the 3-D gas's (its own queue), so with it on the app
+  thought it had more headroom than it did. Now each batch's GPU time is counted in, and shown: `GPU … ms (gas …, 3-D …)`.
+- Measured in the running app (bright quasar, 1788 × 1118, camera still, `BH_FPSLOG`, another project sharing the GPU):
+  off: 29–30 fps, GPU 25–35 ms. On, first version: 29–30 fps, GPU 34–42 ms, the 3-D gas 1.6–21 ms a frame, far past its 4 ms.
+- Cause: each batch was sized from the last batch's time per step; on a shared GPU that jumps, and one batch that ran fast sized the
+  next up to 64 steps. Now the time per step is smoothed over batches and a batch can at most double. Second run: 28–30 fps, the
+  3-D gas mostly 1.3–5.8 ms (one 18 ms reading, at the same moment as an 8.7 ms 2-D gas reading: contention, not the sizing).
+  `--mriticks`: 3.8 ms a frame, 8.6 M a second (3.3 orbits at r = 10 a minute; slower than step 15's 14 M a second because the
+  batch now grows to the budget gradually).
