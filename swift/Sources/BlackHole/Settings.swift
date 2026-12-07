@@ -33,7 +33,7 @@ struct Settings: Codable, Equatable {
     var fieldLines = false        // draw the field lines into the gas
     var markEddies = true         // ring the largest eddies in the gas (and count them all)
     var solver = 1.0              // the fluid's Riemann solver: 1 HLLC with the MC limiter; 0 Rusanov with minmod (the first version)
-    var epicycles = true          // the fluid's gravity gives Kerr's epicyclic frequencies and shear exactly (flowGrav); false: the older pseudo-Newtonian force
+    var epicycles = false         // true: the fluid's gravity gives Kerr's epicyclic frequencies and shear exactly (flowGrav), at the cost of steps up to 2.5× shorter round a fast-spinning hole
     var fargo = true              // orbital advection (Masset 2000): steps set by the gas's motion relative to its orbit, not by the orbit
     var plunge = false            // simulate the gas inside the innermost stable orbit too (its fast fall sets a step ~2.5× shorter)
     // the disc's temperature (from the Rust simulator)

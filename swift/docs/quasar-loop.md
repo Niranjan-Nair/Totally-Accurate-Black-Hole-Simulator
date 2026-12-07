@@ -310,3 +310,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
   still flickers by itself, 41% rms (was 44%). The emergent-vortex run (nothing stirred, no viscosity, no field): anticyclones form at the
   inner edge by 800 M (about 1000 M before), merge and drift to r ≈ 6; the oldest has lived 13.2 orbits of the flow's own Ω by 1600 M,
   which is ~9.4 orbits of Kerr's at that radius (the flow's orbits there run 1.41× fast).
+
+## Iteration 28 (performance): the old gravity back as the default, for the gas's speed
+- Measured after iteration 27: with the quasar settings (spin 0.9) the exact-epicycle gravity makes the gas's steps 2.5× shorter
+  (mean dt 0.0060 M against 0.0149 M; 200 M of flow in 226 s against 58 s). Its orbits near the hole run fast, and the step follows
+  the fastest signal there. At spin 0 the difference is 8% (0.0403 against 0.0438 M).
+- The app gives the gas a fixed share of each frame, so the picture's frame rate doesn't change, but the gas would evolve 2.5× slower.
+  `epicycles` is now off by default (the gas back at full speed) and stays a setting, for runs where the inner disc's waves and
+  vortices are the point (iteration 27's vortex test used it).
