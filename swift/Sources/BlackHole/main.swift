@@ -57,8 +57,9 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
         if st.thinDisc && sg.isFinite { s += String(format: "; self-gravitating (Toomre Q < 1) beyond %.0f M", sg) }
         let mb = blueMagnitude(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)
         if st.thinDisc && mb < 0 { s += String(format: "\nIts disc alone, seen from 10 parsecs: absolute magnitude %.1f at 4400 Å (AB)", mb) }
-        let pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.flux)
-        if pj > 0 { s += String(format: "\nJets %.3g×10⁴⁵ erg/s (%.0f%% of Ṁc², %.2g× the disc's light)%@", pj / 1e45, 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: cfg.flux), pj / st.luminosity, cfg.flux > Jet.madFlux ? ": the hole holds no more flux" : "") }
+        let hf = cfg.holeFlux, pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: hf)
+        if cfg.flux > 0.5 { s += String(format: "\nFlux on the hole φ = %.1f, of the %.0f the gas carries%@", hf, cfg.flux, hf >= Jet.madFlux ? ": as much as it can hold" : hf < 0.5 * cfg.flux ? " (a thin disc drags little in)" : "") }
+        if pj > 0 { s += String(format: "\nJets %.3g×10⁴⁵ erg/s (%.0f%% of Ṁc², %.2g× the disc's light)", pj / 1e45, 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: hf), pj / st.luminosity) }
         else if cfg.flux > 0.5 && abs(cfg.spin) < 1e-3 { s += "\nNo jets: the hole doesn't spin" }
     }
     return s

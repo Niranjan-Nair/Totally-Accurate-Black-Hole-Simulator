@@ -21,6 +21,18 @@ public enum Jet {
         let phi = min(max(flux, 0), madFlux), om = Kerr.horizonOmega(a: a, q: q), o2 = om * om
         return kappa / (4 * .pi) * phi * phi * o2 * max(1 + 1.38 * o2 - 9.2 * o2 * o2, 0)
     }
+    /// Turbulent magnetic Prandtl number, viscosity over resistivity: of order 1 in MHD turbulence (Guan & Gammie 2009; Lesur &
+    /// Longaretti 2009)
+    public static let prandtl = 1.0
+    /// How much of the flux the gas carries reaches the hole, as φ like `madFlux`. A thin, turbulent disc drags field lines in at
+    /// v_r ≈ α (H/R)² v_K while they slip back out through its resistivity η = α H² Ω / Pm, so they bend in only by
+    /// B_r/B_z ≈ v_r H / η = Pm H/R, and a thin disc brings in about that fraction of the flux it is given (Lubow, Papaloizou &
+    /// Pringle 1994). A thick, hot flow (H/R ~ 1) brings in all of it (Narayan, Igumenshchev & Abramowicz 2003), until the hole is
+    /// arrested. `thinHR`: the thin disc's H/R at its inner edge, if a thin disc reaches the hole; nil for a hot flow.
+    public static func holeFlux(carried: Double, thinHR: Double?) -> Double {
+        let carry = thinHR.map { min(prandtl * max($0, 0), 1) } ?? 1
+        return min(max(carried, 0) * carry, madFlux)
+    }
     /// Both jets' power, erg s⁻¹, when `supply` M☉ yr⁻¹ reaches the hole
     public static func power(supply: Double, a: Double, q: Double = 0, flux: Double) -> Double {
         efficiency(a: a, q: q, flux: flux) * supply * mSun / year * c * c

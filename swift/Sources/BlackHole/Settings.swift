@@ -95,6 +95,15 @@ struct Settings: Codable, Equatable {
         return (l.sane, Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180))
     }
 
+    /// The flux that reaches the hole, of what the gas carries (`flux`): a thin disc reaching the hole drags in only about H/R of it
+    /// (KerrPhysics Jet.holeFlux)
+    var holeFlux: Double {
+        guard supply > 0 else { return Jet.holeFlux(carried: flux, thinHR: nil) }
+        let st = Accretion.state(supply: supply, mSun: mass, a: spin, q: charge, j: torque, rOut: edge)
+        let reaches = st.thinDisc && st.truncation <= Kerr.isco(a: spin, q: charge) * 1.0001
+        return Jet.holeFlux(carried: flux, thinHR: reaches ? Accretion.thickness(st, a: spin, q: charge, cap: 1) : nil)
+    }
+
     var sane: Settings {
         var s = self
         s.spin = min(max(spin, -Settings.maxSpin), Settings.maxSpin); s.charge = min(max(charge, 0), 0.999 * sqrt(1 - s.spin * s.spin))   // (negative spin: the hole turns against the disc)

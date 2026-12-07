@@ -484,9 +484,9 @@ final class Renderer {
     /// What the shader compiler gets to know, so it can fold it all.
     private static func constants(_ d: Disc) -> [String: Double] {
         // the jets' light (KerrPhysics Jet): only with a gas supply, whose Ṁ sets their power with the flux and the spin
-        let P = cfg.supply > 0 && !cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.flux) : 0
+        let P = cfg.supply > 0 && !cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.holeFlux) : 0
         // … and in the radio view, the same jets at NU (instead of the sheath the hot flow's own model gives it)
-        let Pr = cfg.supply > 0 && cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.flux) : 0
+        let Pr = cfg.supply > 0 && cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.holeFlux) : 0
         let radio = Jet.radioScales(power: Pr, rH: d.RH, omegaF: Jet.fieldOmega(a: cfg.spin, q: cfg.charge), mSun: cfg.mass)
         let jet = P > 0 ? Jet.intensityScale(power: P, rH: d.RH, omegaF: Jet.fieldOmega(a: cfg.spin, q: cfg.charge), mSun: cfg.mass) * d.perInverseLambda : D3()
         func around(_ n: Double) -> Double { max(1, (n * 0.05 / cfg.height).rounded()) }   // (a whole number, as patterns have to meet up with themselves)

@@ -367,3 +367,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   needs n_e0 7×10⁹, and the whole flow turns opaque. That's the model's limit (its plasma β is fixed, where MAD flows have β ≲ 1 and
   R_high barely matters), so Sgr A* keeps R_high = 10, which paper V also allows.
 - Sgr A*'s glow is now a ring with fainter emission round it (shots/26-radio-flux-fitted.png), no longer a white blob.
+
+## Improvements, 5 (feature): the flux on the hole follows from the gas (item 1)
+- The slider is now the flux the infalling gas carries; how much of it reaches the hole is physics (KerrPhysics Jet.holeFlux). A thin,
+  turbulent disc drags field in at v_r ≈ α(H/R)²v_K while it slips out through η = αH²Ω/Pm, so the lines bend in by only
+  B_r/B_z ≈ Pm·H/R and it brings in about H/R of the flux (Lubow, Papaloizou & Pringle 1994; Pm ≈ 1: Guan & Gammie 2009). A hot,
+  thick flow brings in all of it (Narayan, Igumenshchev & Abramowicz 2003), up to the MAD limit, φ ≈ 47.
+- Given the most flux the gas could carry, spin 0.9: a quasar (10⁸ or 10⁹ Suns, ~10% Eddington, inner H/R 0.22) gets φ 10 on the
+  hole and jets of 4% of Ṁc², about a quarter of its disc's light; a starved hole (10⁸ Suns, 10⁻⁴ Suns a year, hot flow) gets φ 47
+  and jets of 90% of Ṁc². Radio loudness falling as the feeding rate rises is what's observed (Ho 2002; Sikora, Stawarz & Lasota
+  2007), and nothing in the code says so.
+- The readout shows the flux on the hole and what the gas carried. 123 tests (1 new).
+- Not modelled: a truncated disc (hot inside, thin outside) is treated as a hot flow, though its thin outer part would carry little
+  flux in; and flux that builds up on the hole over time (here it's the steady state).

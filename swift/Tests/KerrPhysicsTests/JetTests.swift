@@ -71,4 +71,20 @@ final class JetTests: XCTestCase {
         // and the emissivity matches the jet's spectrum: νj_ν doesn't depend on ν
         XCTAssertEqual(Jet.cj * 1 * 1 / 1e10 * 1e10, Jet.cj * 1 * 1 / 1e14 * 1e14, accuracy: 1e-30)
     }
+
+    // Flux transport (Lubow, Papaloizou & Pringle 1994): a thin disc brings in about H/R of the flux, a hot flow all of it, up to MAD
+    func testFluxTransport() {
+        XCTAssertEqual(Jet.holeFlux(carried: 30, thinHR: nil), 30, accuracy: 1e-12)
+        XCTAssertEqual(Jet.holeFlux(carried: 200, thinHR: nil), Jet.madFlux, accuracy: 1e-12)
+        XCTAssertEqual(Jet.holeFlux(carried: 40, thinHR: 0.05), 40 * 0.05 * Jet.prandtl, accuracy: 1e-12)
+        XCTAssertEqual(Jet.holeFlux(carried: 40, thinHR: 3), 40, accuracy: 1e-12)   // (a disc as thick as it is wide is no longer thin)
+        // what comes out: a quasar's thin disc and a starved hole's hot flow, both given the most the gas could carry
+        for (m, sup) in [(1e8, 0.5), (1e9, 5.0), (1e8, 1e-4)] {
+            let st = Accretion.state(supply: sup, mSun: m, a: 0.9)
+            let reaches = st.thinDisc && st.truncation <= Kerr.isco(a: 0.9) * 1.0001
+            let hr = reaches ? Accretion.thickness(st, a: 0.9, cap: 1) : nil
+            let f = Jet.holeFlux(carried: Jet.madFlux, thinHR: hr)
+            print(String(format: "flux transport: %.0e Suns, %.2g Suns/yr: H/R %@, φ on the hole %.1f, jets %.0f%% of Ṁc²", m, sup, hr.map { String(format: "%.3f", $0) } ?? "hot flow", f, 100 * Jet.efficiency(a: 0.9, flux: f)))
+        }
+    }
 }
