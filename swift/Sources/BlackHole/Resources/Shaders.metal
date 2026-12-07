@@ -876,6 +876,18 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                 float tb = exp(lnJ - lnA + 84.0733 - 2.0 * lnNu);   // j/α · c²/2kν² (ln c²/2k = 84.0733), K
                 float ww = al * g * tb * 1e-9;
                 aSum += al; sSum += ww;
+                if (POL > 0.0) {
+                    // The field: along the jet, wound into a helix by the turning field lines, B_φ / B_p = −Ω_F R (Blandford & Znajek
+                    // 1977; it trails the rotation). Electrons N(γ) ∝ γ^−3 give (s+1)/(s+7/3) = 75% where the jet is thin to its own
+                    // light, and ~10% at right angles to that where it is opaque (Pacholczyk 1970): here by its depth across its width.
+                    float Rc = length(x.xy); float2 out = Rc > 1e-4 ? x.xy / Rc : float2(1.0, 0.0);
+                    float3 along = normalize(float3(out * (Rc / (2.0 * (abs(x.z) + RH))), sign(x.z))), phi = float3(-out.y, out.x, 0.0);
+                    float4 bc = float4(0.0, along - OMF * Rc * sign(x.z) * phi);
+                    float2 ke = kappaWP(x, r, k4, epsilon3(lowerChart(x, uj, r), lowerChart(x, k4, r), lowerChart(x, bc, r)));
+                    float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
+                    float tw = exp(min(lnA, 30.0)) * info.y * RG, frac = mix(0.75, -0.10, 1.0 - exp(-tw));
+                    qu += ww * (frac / 0.7) * float2(cos(2.0 * chi), sin(2.0 * chi));   // (all of it is scaled by 0.7 below)
+                }
             }
         }
     }

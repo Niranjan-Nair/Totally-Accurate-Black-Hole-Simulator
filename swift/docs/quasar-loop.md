@@ -184,3 +184,12 @@ Iterations alternate between performance and features; each is pushed to the `ex
   T = 30%, four times below 10% (the standard trick of volume renderers).
 - Shade 33.0 → 26.6 ms (−19%, mean of 5 alternated runs each) at 1788 × 1118 with the quasar look. Pictures change by 0.07–0.22/255
   on average, 3/255 at most, from 9° above the disc to nearly face on.
+
+## Iteration 17 (feature): the jets' polarisation
+- In the radio view with polarisation on, the jets' synchrotron light now carries its polarisation, from the field the model already
+  implies: along the jet, wound into a helix by the turning field lines, B_φ/B_p = −Ω_F R (Blandford & Znajek 1977). Its direction at
+  the camera comes from the same Walker–Penrose transport as the hot flow's. Degree: (s+1)/(s+7/3) = 75% where a jet is thin to its own
+  light, ~10% at right angles where it is opaque (Pacholczyk 1970), blended by its optical depth across its width.
+- M87*-like (φ = 47): near the base, where Ω_F R < 1 and the field runs along the jet, the E-vectors lie across it, strongly polarised.
+  Quasar (φ = 47): opaque at 230 GHz, so short ticks. (shots/19-jet-polarisation.png)
+- Not yet: Faraday rotation and depolarisation by the gas in front; the blend between thin and thick is per sample, not solved.
