@@ -436,6 +436,17 @@ template <typename R> static float clumps(float phi, float zeta, R c, texture3d<
     return exp(SIGMA * s - c.mean);
 }
 
+// clumps' sum split by kind: the big ones (even slots) change slowly with height, the small eddies (odd) fast
+template <typename R> static float clumpSum(float phi, float zeta, R c, texture3d<float> noise, int first) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::repeat);
+    float s = 0.0;
+    for (int i = first; i < 8; i += 2) {
+        if (c.amount[i] == 0.0) continue;
+        float4 a = c.at[i]; float3 w = wave(i);
+        s += c.amount[i] * noise.sample(smp, a.xyz + float3(phi * w.x, zeta * w.yz), level(a.w)).x;
+    }
+    return s;
+}
 // The gas's density everywhere, for this moment: (ln r, φ, ζ). Worked out once a frame, so that rays can sample it cheaply.
 static inline float rim(float r) { float o = saturate((ROUT - r) / 5.0); return o * o * (3.0 - 2.0 * o); }   // thins out towards the outer edge
 // Structure far bigger than the clumps, which lasts for about an orbit: the disc swells and thins, and its rim is ragged.
@@ -542,10 +553,21 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
     }
     float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id).x : 0.0;
     Ring ring = rings[id.x];
+    // the big clumps change with height 5× more slowly than the small eddies (1/16 against 1/3.2 of the noise per H): looked up every
+    // BIGSTEP heights and interpolated between, which is the bulk of the lookups saved
+    const uint BIGSTEP = 4;
+    float zk = 8.0 / dim.z, bigA = 0.0, bigB = 0.0; uint knot = ~0u;
     for (uint k = 0; k < uint(dim.z); k++) {
         float z = 8.0 * (float(k) + 0.5) / dim.z - 4.0;
         if (abs(z) > 3.75) { out.write(float4(1.0), uint3(id, k)); continue; }
-        float d = clumps(phi, z, ring, noise) * min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0) * col;
+        uint kn = k / BIGSTEP * BIGSTEP;
+        if (kn != knot) {
+            float za = 8.0 * (float(kn) + 0.5) / dim.z - 4.0;
+            bigA = knot == kn - BIGSTEP ? bigB : clumpSum(phi, za, ring, noise, 0);
+            bigB = clumpSum(phi, za + float(BIGSTEP) * zk, ring, noise, 0); knot = kn;
+        }
+        float big = mix(bigA, bigB, float(k - kn) / float(BIGSTEP));
+        float d = exp(SIGMA * (big + clumpSum(phi, z, ring, noise, 1)) - ring.mean) * min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0) * col;
         out.write(float4(d, mk, 0.0, 0.0), uint3(id, k));
     }
 }

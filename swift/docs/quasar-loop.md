@@ -230,3 +230,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   frame with the camera still. A second, coarser history table (64 slots, 2000 M back: as far as the record goes) for the jets.
 - Between moments 60 M apart (M = 10⁸ Suns, flux 47): the jet's lower part brightens by 12–33% while its base is back to where it
   was. shots/21-jet-knots.png: the two moments and their ratio. Variations far up the jet (older than the record) are left at the mean.
+
+## Iteration 22 (performance): the big clumps looked up every 4th height
+- The highest-detail gas map (1536 × 1024 × 64) is made of up to 8 noise lookups a cell, each a blend of two blur levels. The big
+  clumps change with height five times more slowly than the small eddies (1/16 against 1/3.2 of the noise per H), so they are now
+  looked up every 4th height and interpolated between; the small eddies still at every height.
+- Gas map at 1788 × 1118, detail 3, quasar settings (3 alternated pairs; another program was using the GPU, so noisy):
+  medians 19.5 → 12.4 ms (−36%). Picture: mean change 0.06/255, 99th percentile 1/255, at most 2/255.
