@@ -415,3 +415,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   and from 17° (an opaque wall: edge-on, a slim disc hides the hole).
 - The bright quasar (10⁹ Suns, 5 Suns a year) now has its own thickness, 0.22, not the old cap's 0.15
   (shots/28-quasar-thickness-0.15-vs-0.22.png); the trace costs the same (3.5 ms against 3.6 ms at 900 × 560).
+
+## Improvements, 9 (feature, physics and readout only): winds past Eddington's rate (item 6)
+- New KerrPhysics Wind. Inside the spherization radius r_sph = ½ Ṁc²/L_Edd r_g (where the light given out would pass Eddington's limit)
+  the light lifts gas off each ring to keep it at the limit, so (r − r_in)/r_sph of the supply is lost by r (Shakura & Sunyaev 1973;
+  Poutanen et al. 2007). It leaves at about the escape speed from r_sph, through the band between the disc's surface (3H) and the empty
+  funnel (35° from the axis), as ionised hydrogen. A quasar (~10% of Eddington's luminosity) has none: r_sph is inside its ISCO.
+- Tried first: drawing it as a faint glow of disc light its electrons scatter (single scattering). Wrong: its Thomson depth beyond r_sph
+  is 40–140 for 10–100 Suns a year onto 10⁸ Suns, not ≲ 1. The wind is opaque, as Poutanen et al. find: its light comes out from a
+  photosphere at r_ph = τ(r_sph) r_sph ∝ ṁ^{3/2} (their scaling, from τ(r_sph) ∝ ṁ^½), hiding the disc but down the funnel. 10⁸ Suns
+  fed 100 Suns a year: 32,000 M at 4,200 K; 400 Suns a year: 250,000 M at 1,500 K.
+- The readout gives r_sph, r_ph and its temperature. Not drawn: an opaque wind dims everything behind it, the disc's light included,
+  which is shaded in a later pass from the stored ray pieces; that needs the pieces to carry the wind's depth. Next for this item.
+- 127 tests (3 new: r_sph, no wind for a quasar, Ṁ/M scaling, r_ph ∝ ṁ^{3/2}).

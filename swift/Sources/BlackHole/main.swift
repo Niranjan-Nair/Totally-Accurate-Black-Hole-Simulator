@@ -57,6 +57,9 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
         if st.thinDisc && sg.isFinite { s += String(format: "; self-gravitating (Toomre Q < 1) beyond %.0f M", sg) }
         let mb = blueMagnitude(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)
         if st.thinDisc && mb < 0 { s += String(format: "\nIts disc alone, seen from 10 parsecs: absolute magnitude %.1f at 4400 Å (AB)", mb) }
+        if let ph = Wind.photosphere(supply: cfg.supply, mSun: cfg.mass, rIn: Kerr.isco(a: cfg.spin, q: cfg.charge), hr: cfg.height, luminosity: st.luminosity) {
+            s += String(format: "\nPast Eddington's rate it blows a wind from inside %.0f M, opaque out to %.0f M: its photosphere, %.0f K, hides the disc but down the funnel (not drawn)", Wind.spherization(supply: cfg.supply, mSun: cfg.mass), ph.r, ph.T)
+        }
         let hf = cfg.holeFlux, pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: hf)
         if cfg.flux > 0.5 { s += String(format: "\nFlux on the hole φ = %.1f, of the %.0f the gas carries%@", hf, cfg.flux, hf >= Jet.madFlux ? ": as much as it can hold" : hf < 0.5 * cfg.flux ? " (a thin disc drags little in)" : "") }
         if pj > 0 { s += String(format: "\nJets %.3g×10⁴⁵ erg/s (%.0f%% of Ṁc², %.2g× the disc's light)", pj / 1e45, 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: hf), pj / st.luminosity) }
