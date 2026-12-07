@@ -23,7 +23,8 @@ struct Uniforms {
     float4 gen[16];        // turbulence, two generations in each of 8 zones of radius: texture offset (xy), weight, age
     float4 stale;          // x: how much older the gas map is than this moment, M of the disc's time (it is made every other frame)
     float4 echo[16];       // the corona's light, next to its mean, at 64 moments going back from now, ECHO.y apart (M)
-    float4 echoInfo;       // x: 1 if it varies; y: the spacing
+    float4 echoInfo;       // x: 1 if it varies; y: the spacing; z: the jets' table's spacing
+    float4 jecho[16];      // the same, longer ago and coarser: for the jets, whose plasma takes thousands of M to get far
 };
 
 // The fluid grid (stepFlow): its step, and where its cells are: radius rmin e^{(j+½) dl}, j up from 0
@@ -950,7 +951,7 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
 // radiates a share of the jet's power evenly in ln z from JZ0 to JZ1, spread over its width, isotropically in its own frame with
 // L'_ν ∝ ν^−1, so what a ray picks up over ds is k g³ ds / (z R² Γ) times that spectrum's colour (JETX…: k included). Only the
 // Doppler factor g, from the flow's velocity and the ray's momentum here, depends on the direction: that is all of the beaming.
-static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt) {
+static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt, float T0, float T1, thread float2 &age) {   // age: Σ w·(how long ago its plasma left the hole), Σ w
     float za = abs(x0.z), zb = abs(x1.z), zlo = min(za, zb), zhi = max(za, zb);
     bool across = x0.z * x1.z < 0.0;   // (through the midplane: no jet there)
     if ((!across && zhi < 0.5 * JZ0) || zlo > JZ1) return 0.0;
@@ -967,8 +968,11 @@ static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt) {
         if (info.z <= 0.0) continue;
         float E = abs(pt * u.x + dot(p, u.yzw));
         if (E < 1e-4) continue;
-        float g = 1.0 / E;
-        sum += info.z * g * g * g / (z * info.y * info.y * info.x);
+        float g = 1.0 / E, w = info.z * g * g * g / (z * info.y * info.y * info.x);
+        sum += w;
+        // the plasma here left the hole z/β before its light left it, and that light left −T ago: the jet's power then (P = η Ṁc²)
+        float beta = sqrt(max(1.0 - 1.0 / (info.x * info.x), 0.01));
+        age += float2(w * (-mix(T0, T1, s) + z / beta), w);
     }
     return sum * (len / float(n)) * float3(JETX, JETY, JETZ);
 }
@@ -1123,6 +1127,17 @@ static inline float corona(float3 q, float when, constant Uniforms &u) {
     t = clamp(t, 0.0, 63.0); int i = min(int(t), 62); float f = t - float(i);
     float a = u.echo[i >> 2][i & 3], b = u.echo[(i + 1) >> 2][(i + 1) & 3];
     return mix(a, b, f);
+}
+// The jets' power when the plasma whose light a pixel shows left the hole, `age` M ago, next to its mean: P = η Ṁc² with the flux
+// held, so the jet carries the simulated inflow's flicker outward as brighter and fainter stretches, moving at its speed, seen with
+// light's delays (the internal-shock picture of knots: Rees 1978; Spada et al. 2001). Before the record's start: the mean.
+static inline float jetFlicker(float age, constant Uniforms &u) {
+    if (u.echoInfo.x == 0.0 || age <= 0.0) return 1.0;
+    float t = age / u.echoInfo.z;
+    if (t >= 63.0) return 1.0;
+    int i = min(int(t), 62); float f = t - float(i);
+    float a = u.jecho[i >> 2][i & 3], b = u.jecho[(i + 1) >> 2][(i + 1) & 3];
+    return mix(mix(a, b, f), 1.0, smoothstep(48.0, 63.0, t));
 }
 // how much gets through: nearly blocked is blocked, as the gas behind can be very bright
 static inline float seen(float tr) { return max(tr - 0.015, 0.0) / 0.985; }
@@ -1305,6 +1320,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
     Piece buf[CHUNK]; int nb = 0, chunks = 0; bool full = false;   // the next run for the overflow buffer; no more room there
     for (int c = 0; c < RUNS; c++) rec.more[c] = 0;
     Path h; bool open = false; int n = 0; float3 vo = 0.0;   // vo: the velocity where the piece began
+    float2 jetAge = 0.0;   // (the jets' light's mean age: see jetFlicker)
     float tau = 0.0, rPrev = 0.0, T = 0.0;   // T: coordinate time since the camera's moment (negative: earlier)
     float3 jet = 0.0;
     bool esc = false, fall = u.film.z > 0.5;
@@ -1344,7 +1360,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
         float3 x1 = x + dt / 6.0 * (g.v + 2.0 * (g2.v + g3.v) + g4.v), p1 = p + dt / 6.0 * (g.a + 2.0 * (g2.a + g3.a) + g4.a);
         Geo g1 = geo(x1, p1, pt);
         float T1 = T + dt / 6.0 * (g.dt + 2.0 * (g2.dt + g3.dt) + g4.dt);
-        if (JETON > 0.0) jet += exp(-min(tau, 30.0)) * jetLight(x, x1, p, p1, pt);   // (dimmed by the gas the ray has gone through)
+        if (JETON > 0.0) { float dim = exp(-min(tau, 30.0)); float2 a = 0.0; jet += dim * jetLight(x, x1, p, p1, pt, T, T1, a); jetAge += dim * a; }   // (dimmed by the gas the ray has gone through)
         float3 ex1 = dx1, ex2 = dx2;   // (the beam where the step began)
         {   // (all the way out: where it ends up in the sky, too, depends on it)
             float3 ax, ap, bx, bp;
@@ -1406,7 +1422,8 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
     rec.spread = spreadOf(of(rec, pool), u);
     for (int i = 0; i < 3; i++) rec.em[i] = half(min(em[i], 6e4));
     rec.tr = half(tr);
-    for (int i = 0; i < 3; i++) rec.jet[i] = half(min(jet[i], 6e4)); rec.pad = 0;
+    for (int i = 0; i < 3; i++) rec.jet[i] = half(min(jet[i], 6e4));
+    rec.pad = half(jetAge.y > 0.0 ? min(jetAge.x / jetAge.y, 6e4) : 0.0);
     recs[at] = rec;
     if (esc) {
         // the direction, and how it changes a pixel across and down: exact, from the beam (where the neighbours' rays end up says
@@ -1602,7 +1619,7 @@ kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[b
     float sp = saturate(2.0 * spread(rec, u) - 1.0), pixa = 2.0 * u.view.x / float(W), jit = mix(0.5, depthOf(id), sp), pt = startRay(float2(id) + 0.5, float2(W, H), u).w;
     float3 xyz = 0.0; float Tr = 1.0;
     if (ps.K > 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
-    xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]) + float3(rec.jet[0], rec.jet[1], rec.jet[2]); Tr *= float(rec.tr);
+    xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]) + jetFlicker(float(rec.pad), u) * float3(rec.jet[0], rec.jet[1], rec.jet[2]); Tr *= float(rec.tr);
     float3 rgb = min(max(XYZ2RGB * (xyz * u.film.x), 0.0), 6e4);
     if (HOT > 0.0) { out.write(float4(float3(rec.em[0], rec.em[1], rec.em[2]), 0.0), id); return; }   // (Stokes I, Q, U, 10⁹ K)
     out.write(bad(rgb.r + rgb.g + rgb.b + Tr) ? float4(0) : float4(rgb, Tr), id);

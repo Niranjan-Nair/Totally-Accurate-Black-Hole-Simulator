@@ -154,6 +154,7 @@ struct Uniforms {
     var stale = SIMD4<Float>()
     var echo = (SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1))   // 64 moments
     var echoInfo = SIMD4<Float>()
+    var jecho = (SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1))
 }
 
 /// What the rays met, for a picture of w × h pixels. Tracing fills it; shading turns it into an image as often as you like.
@@ -559,16 +560,22 @@ final class Renderer {
         u.film = SIMD4(Float(cfg.exposure * 1.4 / (meter > 0 ? meter : 1)), Float(refWidth), c.fall ? 1 : 0, Float(time))   // (w: the disc's clock, for its finest eddies)
         noteInflow()   // (what the last frame measured)
         let mean = inflowMean
-        if cfg.shadows > 0 && mean > 0 {   // the corona's flicker, going back in time far enough to reach the far side of the disc
+        if mean > 0 {   // (lights the corona's echo on the disc, and the jets' knots)   // the corona's flicker, going back in time far enough to reach the far side of the disc
             // (each slot the mean over its width: a wide disc's table is coarser than the flicker, and point samples would alias it)
-            let sp = max(2, 2.2 * cfg.edge / 63)
-            var v = [Float](repeating: 1, count: 64)
-            for k in 0..<64 {
-                var sum = 0.0
-                for j in 0..<8 { let back: Double = (Double(k) + (Double(j) - 3.5) / 8) * sp; sum += inflowAt(back, mean: mean) }
-                v[k] = Float(sum / 8)
+            let sp = max(2, 2.2 * cfg.edge / 63), jsp = 2000.0 / 63   // (the jets: as far back as the record goes)
+            func table(_ sp: Double) -> [Float] {
+                var v = [Float](repeating: 1, count: 64)
+                for k in 0..<64 {
+                    var sum = 0.0
+                    for j in 0..<8 { let back: Double = (Double(k) + (Double(j) - 3.5) / 8) * sp; sum += inflowAt(back, mean: mean) }
+                    v[k] = Float(sum / 8)
+                }
+                return v
             }
-            u.echo = (SIMD16(v[0..<16]), SIMD16(v[16..<32]), SIMD16(v[32..<48]), SIMD16(v[48..<64])); u.echoInfo = SIMD4(1, Float(sp), 0, 0)
+            let v = table(sp), w = table(jsp)
+            u.echo = (SIMD16(v[0..<16]), SIMD16(v[16..<32]), SIMD16(v[32..<48]), SIMD16(v[48..<64]))
+            u.jecho = (SIMD16(w[0..<16]), SIMD16(w[16..<32]), SIMD16(w[32..<48]), SIMD16(w[48..<64]))
+            u.echoInfo = SIMD4(1, Float(sp), Float(jsp), 0)
         }
         return u
     }

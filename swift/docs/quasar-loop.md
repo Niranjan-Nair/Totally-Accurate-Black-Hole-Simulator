@@ -219,3 +219,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Also measured where the highest-detail gas map's ~18 ms goes, by leaving each part out: almost all of it is the column bake itself;
   the mipmaps and the light map are each within noise. (These timings are rough: another program was using the GPU at the time.)
   That is the next performance target.
+
+## Iteration 21 (feature): the jets carry the inflow's flicker outward
+- With the hole's flux held, the jets' power follows the gas reaching it (P = η Ṁc², Tchekhovskoy et al. 2011), so it varies with
+  the simulated inflow (~44% rms on ~10 M). The plasma at height z left the hole z/β before its light left it, and that light
+  left −T ago (the ray's own clock): so each bit of jet shines with the power the hole had when that plasma left. Brighter and fainter
+  stretches move up the jet at its speed, seen with light's delays: the internal-shock picture of jet knots (Rees 1978; Spada et al.
+  2001), from nothing but the flow and the delays.
+- Done at shading time (the traced rays keep the jets' light and its emission-weighted age, in Rec's spare half), so it changes every
+  frame with the camera still. A second, coarser history table (64 slots, 2000 M back: as far as the record goes) for the jets.
+- Between moments 60 M apart (M = 10⁸ Suns, flux 47): the jet's lower part brightens by 12–33% while its base is back to where it
+  was. shots/21-jet-knots.png: the two moments and their ratio. Variations far up the jet (older than the record) are left at the mean.
