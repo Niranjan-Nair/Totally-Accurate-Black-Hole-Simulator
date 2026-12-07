@@ -893,3 +893,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   orbits, faster than viscous spreading at α 0.03 (~130 orbits); likely radial exchange with the damping zones. Not yet tried
   longer. The app's thin ring still starts at β = 80 (its maps are relative to each radius's mean, so its mass loss doesn't
   show, but its first orbits are the burst).
+
+## 3-D gas, step 31: the app's ring starts at β = 400
+- At the app's grid (96 × 64 × 32, stratified, h = 0.1), 16 orbits, r 9.5–12:
+
+  | β at start | burst (peak α_Maxwell) | ⟨B_z⟩ after | mass at 16 orbits | α from orbit 5 | Maxwell/Reynolds | α_mag |
+  |---|---|---|---|---|---|---|
+  | 80 (before) | 0.65 | ~0 | 0.26 | 0.028–0.044 | 1.7–3.8 | 0.23–0.27 |
+  | 400 (now) | 0.12 | 0.2–0.3 | 0.27 | 0.037–0.061 | 2.6–4.4 | 0.27–0.36 |
+
+  β = 400 has no violent opening burst, keeps a quarter of its net flux, and comes closer to the published ratios. Weaker
+  can't be resolved here: at β = 1600 the fastest MRI wavelength, 2π v_A/Ω ≈ 0.22 H, is under 2 cells at 8 per H. The
+  MRI peaks an orbit later, so the app's double-budget warm-up runs 3.5 orbits, not 2.5. Render: `shots/29-deep-beta400.png`.
+- The gradual mass loss (to ~0.27 by 16 orbits) is the same either way; it is the open question from step 30.

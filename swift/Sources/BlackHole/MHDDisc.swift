@@ -272,7 +272,7 @@ final class MHDDisc {
     }
     var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
     func r(_ i: Int) -> Double { r0 + (Double(i) + 0.5) * dr }
-    static let warmOrbits = 2.5   // the app gives it twice the budget until it's this many orbits (at r = 10) in
+    static let warmOrbits = 3.5   // (β = 400: the MRI peaks an orbit later than at 80)   // the app gives it twice the budget until it's this many orbits (at r = 10) in
     var warm: Bool { t >= MHDDisc.warmOrbits * 2 * Double.pi / MHDDisc.omega(10) }
     static func omega(_ r: Double) -> Double { 1 / (r.squareRoot() * (r - 2)) }   // (Paczyński–Wiita: v_φ² = r/(r − 2)²)
 
@@ -555,7 +555,7 @@ final class MHDDisc {
     static func forApp(dev: MTLDevice) -> MHDDisc? {
         // stratified (vertical gravity, ±2H, 32 heights: 8 per H; step 25), unless BH_DEEPFLAT: the unstratified slab, 16 heights
         let flat = ProcessInfo.processInfo.environment["BH_DEEPFLAT"] != nil
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = (flat ? 1 : 4) * cs / om, vA = (2.0 / 80).squareRoot() * cs
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = (flat ? 1 : 4) * cs / om, vA = (2.0 / 400).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
         let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : 32))
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
         disc.bz0 = vA; disc.strat = !flat
