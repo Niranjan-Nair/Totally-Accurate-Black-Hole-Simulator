@@ -264,10 +264,11 @@ final class MHDDisc {
     /// unstratified net-flux runs give α_mag ≈ 0.4 once resolved and Maxwell/Reynolds ≈ 3–4 (Sorathia et al. 2012; Hawley, Guan &
     /// Krolik 2011)
     static func turbulence(dev: MTLDevice, orbits: Double) {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om
+        let beta = ProcessInfo.processInfo.environment["BH_BETA"].flatMap(Double.init) ?? 80, vA = (2 / beta).squareRoot() * cs   // (β = 2c_s²/v_A²; 80 by default)
         // (BH_GRID "nr,nφ,nz": the cells' shape; the default, 96 × 64 × 32, is H/8 × ~H/4 × H/32 at r = 10)
         let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? "96,64,32").split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1], g[2])
-        print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2)")
+        print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
         disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
@@ -301,7 +302,7 @@ final class MHDDisc {
                 print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
                              now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2]))
             }
-            if o > 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] } }; samples += 1 }
+            if o > ProcessInfo.processInfo.environment["BH_AVGFROM"].flatMap(Double.init) ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] } }; samples += 1 }
         }
         guard samples > 0 else { return }
         for (b, band) in bands.enumerated() {

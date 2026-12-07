@@ -587,3 +587,21 @@ Iterations alternate between performance and features; each is pushed to the `ex
   remaining disturbance, a longer average, a weaker net field (β = 80 here; the published runs are mostly weaker-field), and how
   δv_φ is measured (a mean over φ at each r and z).
 - No speed gain: the finer even grid costs 5.5× more. The default stays.
+
+## 3-D gas, step 10 (feature): the ring's stress against field strength, and what isn't driving its Reynolds stress
+- `BH_BETA` sets the net field (β = 2c_s²/v_A², 80 by default); `BH_AVGFROM` where the average starts.
+- 16 orbits, averaged over orbits 4–16:
+
+  | β | α (r 7.5–9.5, 9.5–12, 12–15.5) | Maxwell/Reynolds | α_mag |
+  |---|---|---|---|
+  | 80 | 0.28, 0.26, 0.20 | 1.2, 1.2, 1.9 | 0.62, 0.70, 0.78 |
+  | 400 | 0.13, 0.10, 0.09 | 1.4, 1.3, 1.9 | 0.50, 0.54, 0.64 |
+
+  The stress falls by 2.1–2.5× for 5× less magnetic pressure: as α ∝ β^−½ (√5 = 2.2) in net-flux runs (Hawley, Gammie & Balbus
+  1995; Sano et al. 2004). α_mag moves towards the published ~0.4 with the weaker field.
+- Maxwell/Reynolds stays ~1.2–1.9 either way, against ~3–4 published and 2.9 in our own shearing box (same scheme). Not the cause:
+  - resolution (step 9: twice the radial and azimuthal cells, same ratios);
+  - the inner edge (a damping zone 1.5 M wide, ending where the first band starts: 1.1, 1.4, 1.1, same within the ±0.2 scatter
+    between reruns).
+  Left to test: the scheme's dissipation in the global geometry (Rusanov, the most diffusive Riemann solver: an HLLD solver, Miyoshi
+  & Kusano 2005, is the standard better one), and the π/2 wedge, which allows only m = 4, 8, … in φ.
