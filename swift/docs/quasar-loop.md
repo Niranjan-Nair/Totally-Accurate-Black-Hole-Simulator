@@ -155,3 +155,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
   φ = 0 leaves the same quasar radio-quiet. (shots/17-jets.png)
 - Not yet: the radio view's jet still follows its old rule; no knots or variability; no inverse-Compton light.
 - Cost: within benchmark noise (compiled out with no flux). 118 tests pass.
+
+## Iteration 14 (performance): one eddy generation per sample
+- Shading at 1788 × 1118 with the quasar look: ~34 ms, of which the fine turbulence accounts for ~20 (fray off: ~12 ms).
+- Each sample summed 2–4 generations of eddies (2–4 reads of the 3-D field). Now it picks one, k with chance w_k²/Σw², scaled by √Σw²:
+  the same mean and variance, and the samples a pixel averages blend the generations as the sum did. Shade 35.4 → 33.2 ms (mean of
+  4 alternated runs each); images differ by 0.13/255 on average, 3/255 at most.
+- Where the rest goes: with the reads replaced by arithmetic noise, only ~3.5 ms more is saved. Most of the turbulence's cost is that
+  lumpier gas lets rays further in before it is opaque, so they take more samples: that is the look itself, so it stays.

@@ -1030,24 +1030,34 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
     constexpr sampler rep(filter::linear, mip_filter::nearest, address::repeat);
     float r = q.y, H = HR * r, lr = log(r), x = lr / HR, zeta = q.z;   // x: radial distance, in H (locally)
     float la = log2(max(size / (0.0163 * H), 1.0));   // blur, in mip levels (of the finest cells: 2.08 H / 128)
-    float pick = floor(la) + step(fract(sin(dot(q, float3(12.9898, 78.233, 37.719)) + 0.5 * back) * 43758.5453), fract(la));
+    float h1 = fract(sin(dot(q, float3(12.9898, 78.233, 37.719)) + 0.5 * back) * 43758.5453);
+    float pick = floor(la) + step(h1, fract(la));
     if (la >= 5.0 || r <= 1.0 || abs(zeta) > 4.5) return 0.0;   // (by then the blur leaves under 2% of them)
     float g0 = lr / ZONE, rk = max(r, RIN), sq = sqrt(rk - Q2), om = sq / (rk * rk + A * sq);   // (Ω, as kep)
     int j = clamp(int(g0), 0, 6); float f = saturate(5.0 * (g0 - float(j)) - 2.0) * 0.5 * M_PI_F;   // (zones blend over a fifth of their width, ~1 H)
     float cf, sf = sincos(f, cf);
-    float n = 0.0, ww = 0.0;
+    // The generations add as independent fields, Σ w_k F_k, of variance Σ w_k². Stochastically again: one of them, k with chance
+    // w_k² / Σ w², scaled by √(Σ w²), has the same mean (0) and variance, and the samples a pixel averages blend them as the sum did.
+    // One read instead of two to four.
+    float w4[4], ww = 0.0;
     for (int k = 0; k < 4; k++) {
-        float4 g = u.fine[(j + (k >> 1)) * 2 + (k & 1)]; float w = g.z * (k < 2 ? cf : sf);
+        float w = u.fine[(j + (k >> 1)) * 2 + (k & 1)].z * (k < 2 ? cf : sf);
         w *= smoothstep(0.05, 0.25, w);   // (the faintest left out, smoothly)
-        if (w <= 0.0) continue;
+        w4[k] = max(w, 0.0); ww += w4[k] * w4[k];
+    }
+    if (ww <= 0.0) return 0.0;
+    float h2 = fract(h1 * 97.31 + 0.137) * ww; int kk = 0;
+    for (int k = 0; k < 3; k++) { if (h2 < w4[k] * w4[k]) break; h2 -= w4[k] * w4[k]; kk = k + 1; }
+    while (kk > 0 && w4[kk] <= 0.0) kk--;   // (rounding past the last one)
+    float n;
+    {
+        float4 g = u.fine[(j + (kk >> 1)) * 2 + (kk & 1)];
         float turn = (q.x - om * g.w) / (2.0 * M_PI_F);   // round the orbit, in the eddies' own frame
         // in cells: the field is the same every way in them, so turning it there leaves the eddies' shape be, but means it repeats
         // straight up nowhere (only up and out together, where the shear has carried the copy elsewhere on the orbit)
         float3 t = float3(512.0 * turn, 32.0 * x, 61.54 * zeta) + float3(512.0 * g.y, 256.0 * g.x, 128.0 * (5.0 * g.x + 3.0 * g.y));
-        n += w * field.sample(rep, float3(t.x, 0.852 * t.y - 0.525 * t.z, 0.525 * t.y + 0.852 * t.z) * (1.0 / float3(512, 256, 128)), level(pick)).x;
-        ww += w * w;
+        n = sqrt(ww) * field.sample(rep, float3(t.x, 0.852 * t.y - 0.525 * t.z, 0.525 * t.y + 0.852 * t.z) * (1.0 / float3(512, 256, 128)), level(pick)).x;
     }
-    if (ww <= 0.0) return 0.0;
     float v = 0.21 * SIGMA * SIGMA * WISP / (1.0 + stretch.w / (2.0 * along(q + float3(back, 0, 0), stretch.xyz, u))) * (smoothstep(5.0, 4.0, la) * smoothstep(5.0, 4.0, la));   // 21% of the map's variance
     int l = min(int(la), 6);
     return float2(4.0 * sqrt(v / ww) * n, v * mix(FVARS[l], FVARS[l + 1], la - float(l)));   // (the texture holds ±4σ; independent generations, back to unit strength)
