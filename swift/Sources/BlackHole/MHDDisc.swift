@@ -32,9 +32,12 @@ final class MHDDisc {
     // the equilibrium density: 1, or with vertical gravity (pad1: stratified; Davis, Stone & Pessah 2010) the isothermal Gaussian
     // ρ = exp(−z²/2H²), H = c_s/Ω(r) (for Paczyński–Wiita the vertical frequency is the orbital one, Ω² = 1/(r(r − 2)²))
     static inline float zOf(int k, constant D &p) { return (float(k) + 0.5) * p.g.w - 0.5 * float(p.n.z) * p.g.w; }
+    // With the full Paczyński–Wiita potential Φ = −1/(R − 2), R = √(r² + z²), and rotation on cylinders at the midplane's rate
+    // (Ω²r = 1/(r − 2)²), the isothermal disc ρ = exp(−(Φ(R) − Φ(r))/c_s²) is in exact balance at every height (radially:
+    // c_s² ∂ln ρ/∂r = −∂Φ/∂r(r, z) + Ω²r), thin or thick; for z ≪ r it is the Gaussian
     static inline float eqd(float r, float z, constant D &p) {
         if (p.pad1 <= 0.0) return 1.0;
-        float om2 = 1.0 / (r * (r - 2.0) * (r - 2.0)); return exp(-0.5 * z * z * om2 / (p.cs * p.cs));
+        float R = sqrt(r * r + z * z); return exp(-(1.0 / (r - 2.0) - 1.0 / (R - 2.0)) / (p.cs * p.cs));
     }
     static inline C at(device const C *U, int i, int j, int k, constant D &p) {
         int4 n = p.n; j = (j % n.y + n.y) % n.y; k = (k % n.z + n.z) % n.z;
@@ -186,8 +189,10 @@ final class MHDDisc {
         }
         C u = U[idx(i, j, k, n)];
         float d = max(u.d, 1e-6), vp = u.mp / d, pt = p.cs * p.cs * d + 0.5 * (u.br * u.br + u.bp * u.bp + u.bz * u.bz);
-        dU[1] += (u.mp * vp - u.bp * u.bp + pt) / rc - d / ((rc - 2.0) * (rc - 2.0));   // (Paczyński–Wiita: g = M/(r − 2M)²)
-        if (p.pad1 > 0.0) dU[3] -= d * zOf(k, p) / (rc * (rc - 2.0) * (rc - 2.0));   // (vertical gravity, −Ω² z: stratified)
+        if (p.pad1 > 0.0) {   // (stratified: the full Paczyński–Wiita pull, −R̂/(R − 2)², towards the hole from where the cell is)
+            float z = zOf(k, p), R = sqrt(rc * rc + z * z), gg = d / (R * (R - 2.0) * (R - 2.0));
+            dU[1] += (u.mp * vp - u.bp * u.bp + pt) / rc - gg * rc; dU[3] -= gg * z;
+        } else dU[1] += (u.mp * vp - u.bp * u.bp + pt) / rc - d / ((rc - 2.0) * (rc - 2.0));   // (Paczyński–Wiita: g = M/(r − 2M)²)
         float uu[8] = {u.d, u.mr, u.mp, u.mz, u.br, u.bp, u.bz, u.psi}, o[8];
         for (int c = 0; c < 8; c++) o[c] = uu[c] + p.dt * dU[c];
         if (p.stage == 1) {
@@ -434,8 +439,10 @@ final class MHDDisc {
     /// Krolik 2011)
     static func turbulence(dev: MTLDevice, orbits: Double) {
         // (BH_STRAT: vertical gravity, ±2H high, as Davis, Stone & Pessah 2010 (periodic in z); 64 heights unless BH_GRID says)
-        let strat = ProcessInfo.processInfo.environment["BH_STRAT"] != nil
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = (strat ? 4 : 1) * cs / om
+        // (BH_THICK h: a thick flow, H/r = h at r = 10, stratified, the full gravity; as for the hot flows of the radio view)
+        let thick = ProcessInfo.processInfo.environment["BH_THICK"].flatMap(Double.init)
+        let strat = ProcessInfo.processInfo.environment["BH_STRAT"] != nil || thick != nil
+        let rT = 10.0, om = omega(rT), cs = (thick ?? 0.1) * rT * om, Lz = (strat ? 4 : 1) * cs / om
         let beta = ProcessInfo.processInfo.environment["BH_BETA"].flatMap(Double.init) ?? 80, vA = (2 / beta).squareRoot() * cs   // (β = 2c_s²/v_A²; 80 by default)
         // (BH_GRID "nr,nφ,nz": the cells' shape; the default, 96 × 64 × 32, is H/8 × ~H/4 × H/32 at r = 10)
         // (BH_WEDGE: how much of the orbit, in quarters (1 by default); the cells around it scale with it, so their shape stays)
@@ -449,7 +456,7 @@ final class MHDDisc {
         let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-3) * cs)
         func zc(_ k: Int) -> Double { (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz }
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i), d = strat ? exp(-0.5 * zc(k) * zc(k) * omega(r) * omega(r) / (cs * cs)) : 1
+            let r = disc.r(i), z = zc(k), d = strat ? exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs)) : 1
             u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)
         } } }
         var midB = 0.0, midP = 0.0, topB = 0.0, topP = 0.0   // (stratified: magnetic against gas pressure, |z| < H and |z| > 1.5H, r 9.5–12)
@@ -551,7 +558,7 @@ final class MHDDisc {
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
         let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-2) * cs)   // (1% of c_s: still linear)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i), z = (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz, d = flat ? 1 : exp(-0.5 * z * z * omega(r) * omega(r) / (cs * cs))
+            let r = disc.r(i), z = (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz, d = flat ? 1 : exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs))
             u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)
         } } }
         return disc

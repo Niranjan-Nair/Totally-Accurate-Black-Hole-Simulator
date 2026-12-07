@@ -825,3 +825,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   So step 22's match came from one choice of how to lay a thin disc's field over a thick flow; an equally defensible choice gives
   values 4–5× lower. **The match is not robust and shouldn't be claimed.** The weak link is that mapping: the right test needs a
   3-D simulation of the thick radio-emitting flow itself (a torus in the hot-flow regime), not a thin ring. Flux unchanged (0.506 Jy).
+
+## 3-D gas, step 26 (feature): the full gravity, and a first thick flow (not usable yet)
+- Stratified runs now use the full Paczyński–Wiita pull, −R̂/(R − 2)² with R = √(r² + z²), not the thin −Ω²z. With rotation on
+  cylinders at the midplane rate, the isothermal ρ = exp(−(Φ(R) − Φ(r))/c_s²), Φ = −1/(R − 2), is an exact equilibrium at every
+  height, thin or thick (radially, c_s² ∂ln ρ/∂r = −∂Φ/∂r(r, z) + Ω²r); for z ≪ r it is step 24's Gaussian. `BH_THICK=h` sets
+  H/r = h at r = 10 (stratified, ±2H). Quiet check (no field, no seed), h = 0.3: nothing moves in an orbit.
+- Thin (h = 0.1) rerun with the full gravity, 8/H: Maxwell/Reynolds 7.3, 6.0, 12.0, α_mag 0.32–0.61, against step 25's 3.1–4.9
+  for terms that changed by ~h² ≈ 1%. **So the run-to-run scatter over 8 orbits is large**, and steps 24–25's ratios are single
+  draws, not measurements: longer runs and time averages are needed before quoting them.
+- Thick, h = 0.3, β = 80, 96 × 64 × 64: the MRI grows (α_Maxwell to 0.42 at orbit 3) and then decays (0.008–0.01 by orbit 8),
+  with almost no Reynolds stress (Maxwell/Reynolds 13–18). Not sustained turbulence: not yet usable for the radio view. Suspects:
+  the net flux leaving through the periodic vertical boundary's gravity jump, and too few cells across the thick flow's larger
+  structures. Left there.
