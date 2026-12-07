@@ -4,7 +4,7 @@ import simd
 import KerrPhysics
 
 /// The fluid grid's step and geometry, as the shader's Flow
-struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0; var stage: Int32 = 0; var spin: Float = 0, epi: Float = 0 }
+struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0; var stage: Int32 = 0; var spin: Float = 0, epi: Float = 0; var row0: Int32 = 0 }
 
 /// The disc's gas dynamics (from the Rust renderer: render.rs step_gas, hydro.frag): Σ, Σ v_r, Σ r v_φ on a log-polar grid,
 /// stepped on the GPU by the coordinate time that passes. Three textures, for the two Heun stages.
@@ -12,7 +12,9 @@ final class FlowGrid {
     static let W = 768, H = 320   // azimuth, radius
     static var seedNoise = 0.1     // the starting disc's random ripples in Σ
     static let reach = 60.0        // M: the furthest the grid goes (a bigger disc has the flow's structure inside that, fading out past it)
-    let tex: [MTLTexture]
+    let tex: [MTLTexture], spare: [MTLTexture]   // (spare: the outer rings' step, when the inner ones step more often)
+    static var subcycle = ProcessInfo.processInfo.environment["BH_NOSUB"] == nil
+    private(set) var split = (j: 0, k: 1)   // the inner rings, below j, step k times for each of the outer rings' steps
     private(set) var cur = 0, time = 0.0
     var dirty = true, debt = 12.0   // (12 M to stir up turbulence before the first picture)
     private var last: Double?
@@ -49,6 +51,7 @@ final class FlowGrid {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: FlowGrid.W, height: FlowGrid.H, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .shared
         tex = (0..<3).map { _ in dev.makeTexture(descriptor: d)! }
+        spare = (0..<2).map { _ in dev.makeTexture(descriptor: d)! }
     }
     /// Inner radius, logarithmic cell size and pseudo-Kerr exponent β = r_isco / r₊ − 1
     /// The fluid's gravity (as flowGrav in the shader)
@@ -107,10 +110,31 @@ final class FlowGrid {
         // … or, once there is one, from the flow's own fastest signal at the end of the last steps (growing by at most a quarter a time,
         // as that was a moment ago); the bound is for the worst case anywhere, and the fastest gas is rarely where the cells are smallest
         var dtMax = bound
+        split = (0, 1)
         if rate != nil {
             let p = rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
             var m: Float = 0; for j in 0..<FlowGrid.H { m = max(m, p[j]) }
-            if m.isFinite && m > 0 { dtMax = min(0.4 / Double(m), lastDt > 0 ? 1.25 * lastDt : bound) }
+            if m.isFinite && m > 0 {
+                // The inner rings need far shorter steps than the outer (the orbit is faster and the cells smaller): split them off, to
+                // step k times as often, where that costs least. Each side is stepped with a margin of rings past the split, wide
+                // enough that what its edge gets wrong can't reach the rings it keeps (two rings a stage): no boundary between them is
+                // ever frozen or guessed. (Not refluxed: the two sides' fluxes across the split differ a little, so mass isn't
+                // conserved there exactly.)
+                if FlowGrid.subcycle {
+                    let H = FlowGrid.H
+                    var tail = [Float](repeating: 0, count: H + 1)   // the fastest signal from ring j out
+                    for j in stride(from: H - 1, through: 0, by: -1) { tail[j] = max(tail[j + 1], p[j]) }
+                    var best = Double(H)
+                    for k in [2, 4, 8, 16] {
+                        var j = 0; while j < H && tail[max(j - 4, 0)] > m / Float(k) { j += 1 }   // (the outer step reaches 4 rings in)
+                        j = max(((j + 7) / 8) * 8, 8); let g = ((4 * k + 4 + 7) / 8) * 8
+                        guard j + 8 < H else { continue }
+                        let cost = (Double(min(j + g, H) * k) + Double(H - j + 8)) / Double(k)   // ring-steps per inner step's time
+                        if cost < 0.85 * best { best = cost; split = (j, k) }
+                    }
+                }
+                dtMax = min(0.4 * Double(split.k) / Double(m), lastDt > 0 ? 1.25 * lastDt : bound * Double(split.k))
+            }
         }
         let most: Int
         if let b = FlowGrid.budgetMs { most = max(1, min(elapsed > 2 ? 400 : 40, Int(b * (elapsed > 2 ? 3 : 1) / max(msPerStep, 1e-3)))) }   // (a catch-up gets three times the budget)
@@ -122,17 +146,36 @@ final class FlowGrid {
         let e = cb.makeComputeCommandEncoder()!
         e.setComputePipelineState(pso); e.setTexture(noise, index: 2); e.setBuffer(rowTable(cb.device, p), offset: 0, index: 1)
         let grid = MTLSize(width: FlowGrid.W, height: FlowGrid.H, depth: 1), tg = MTLSize(width: 16, height: 8, depth: 1)
+        // one Heun step of dt over rings from..<to, from `src` (its result in the returned texture)
+        func heun(_ src: MTLTexture, _ t1: MTLTexture, _ t2: MTLTexture, dt: Double, from: Int, to: Int, at t: Double) -> MTLTexture {
+            var q = p; q.dt = Float(dt); q.time = Float(t); q.row0 = Int32(from)
+            let g = MTLSize(width: FlowGrid.W, height: to - from, depth: 1)
+            q.stage = 0; e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)   // U* = U + dt L(U)
+            e.setTexture(src, index: 0); e.setTexture(src, index: 1); e.setTexture(t1, index: 3); e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            q.stage = 1; e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)   // U' = ½ U + ½ (U* + dt L(U*))
+            e.setTexture(t1, index: 0); e.setTexture(src, index: 1); e.setTexture(t2, index: 3); e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            guard cfg.fargo else { return t2 }
+            e.setComputePipelineState(shift); e.setTexture(t2, index: 0); e.setTexture(t1, index: 3); e.dispatchThreads(g, threadsPerThreadgroup: tg)   // then the orbit, as a shift
+            e.setComputePipelineState(pso); return t1
+        }
+        _ = grid
+        let (J, K) = split, G = ((4 * K + 4 + 7) / 8) * 8
         for _ in 0..<steps {
-            let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
-            p.time = Float(time)
-            p.stage = 0; e.setBytes(&p, length: MemoryLayout<FlowParams>.stride, index: 0)   // U* = U + dt L(U)
-            e.setTexture(tex[a], index: 0); e.setTexture(tex[a], index: 1); e.setTexture(tex[b], index: 3); e.dispatchThreads(grid, threadsPerThreadgroup: tg)
-            p.stage = 1; e.setBytes(&p, length: MemoryLayout<FlowParams>.stride, index: 0)   // U' = ½ U + ½ (U* + dt L(U*))
-            e.setTexture(tex[b], index: 0); e.setTexture(tex[a], index: 1); e.setTexture(tex[c], index: 3); e.dispatchThreads(grid, threadsPerThreadgroup: tg)
-            if cfg.fargo {   // then the orbit, as a shift (into b: no longer needed)
-                e.setComputePipelineState(shift); e.setTexture(tex[c], index: 0); e.setTexture(tex[b], index: 3); e.dispatchThreads(grid, threadsPerThreadgroup: tg)
-                e.setComputePipelineState(pso); cur = b
-            } else { cur = c }
+            if K == 1 {
+                let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
+                cur = heun(tex[a], tex[b], tex[c], dt: dt, from: 0, to: FlowGrid.H, at: time) === tex[b] ? b : c
+            } else {
+                let outer = heun(tex[cur], spare[0], spare[1], dt: dt, from: J - 8, to: FlowGrid.H, at: time)
+                for i in 0..<K {
+                    let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
+                    cur = heun(tex[a], tex[b], tex[c], dt: dt / Double(K), from: 0, to: min(J + G, FlowGrid.H), at: time + dt * Double(i) / Double(K)) === tex[b] ? b : c
+                }
+                var q = p; q.dt = 0; q.row0 = Int32(J)   // the outer rings into place (a shift by nothing: a copy)
+                e.setComputePipelineState(shift); e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)
+                e.setTexture(outer, index: 0); e.setTexture(tex[cur], index: 3)
+                e.dispatchThreads(MTLSize(width: FlowGrid.W, height: FlowGrid.H - J, depth: 1), threadsPerThreadgroup: tg)
+                e.setComputePipelineState(pso)
+            }
             time += dt
         }
         if let rate {   // the fastest signal now, for next time

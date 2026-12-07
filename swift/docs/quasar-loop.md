@@ -390,3 +390,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   - half of it shines down on the disc and ~85% is absorbed (George & Fabian 1991), so it heats the disc 26%, 12% and 4%.
 - So a quasar's cloud shadows and its echoes of the corona's flicker are fainter than before (12% at λ ≈ 0.1 against 48%). The panel
   shows the share in place of the slider. 124 tests (1 new).
+
+## Improvements, 7 (performance): the inner rings step more often than the outer (item 4)
+- Every ring used to step at the innermost ring's rate, though that falls steeply outward (with the Kerr-epicycle gravity: 82 steps/M at
+  the inner edge, 4.7 at r 6, 0.7 at r 18). Now the inner rings below a split j step k times for each step of the outer ones; j and k
+  (2–16) are chosen from the measured per-ring rates to cost least (`--rates` prints them).
+- No boundary is frozen or guessed: each side steps with a margin of rings past the split (the outer 8 in, the inner 4k + 4 out, rounded
+  to 8) wide enough that what its edge gets wrong can't reach the rings it keeps, two rings a stage; the outer rings are then copied
+  into place. Not refluxed, so mass across the split isn't conserved exactly.
+- 200 M of flow, quasar settings (wall time, ~1 s of it starting up): standard gravity 8.4 → 5.3 s (split at ring 72, 4×); Kerr-epicycle
+  gravity 14.7 → 7.3 s (ring 56, 4×). The accurate gravity now costs 1.4× the standard, not 2.5×, and less than the standard did
+  before. `BH_NOSUB=1` turns the split off.
+- Checked: the field-winding test is unchanged; with no stirring or field, the mean Σ by radius agrees with the unsplit run within
+  0.1–0.4% at every radius (the split's included) and the inflow to 4 figures. 124 tests pass.

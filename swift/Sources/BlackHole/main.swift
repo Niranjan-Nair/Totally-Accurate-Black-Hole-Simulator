@@ -224,7 +224,7 @@ func renderStill(_ path: String) -> Never {
     if args.contains("--rates") {   // which rings set the gas's step length (flowRate, 1/M)
         let g = FlowGrid.grid(renderer.disc), p = renderer.flow.rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
         let top = (0..<FlowGrid.H).max { p[$0] < p[$1] }!
-        print(String(format: "fastest ring %d (r %.2f M): %.1f /M   isco %.2f", top, g.rmin * exp((Double(top) + 0.5) * g.dl), p[top], renderer.disc.RIN))
+        print(String(format: "inner rings split at %d, stepping %d× as often", renderer.flow.split.j, renderer.flow.split.k)); print(String(format: "fastest ring %d (r %.2f M): %.1f /M   isco %.2f", top, g.rmin * exp((Double(top) + 0.5) * g.dl), p[top], renderer.disc.RIN))
         for j in [0, 5, 10, 20, 30, 45, 60, 100, 200, 300] { print(String(format: "  r %6.2f  %.1f", g.rmin * exp((Double(j) + 0.5) * g.dl), p[j])) }
     }
     if let n = opt("--shadebench").flatMap(Int.init) {   // shading alone, n frames in a row: median and quartiles (steadier than one min)

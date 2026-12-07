@@ -30,7 +30,7 @@ struct Uniforms {
 // The fluid grid (stepFlow): its step, and where its cells are: radius rmin e^{(j+½) dl}, j up from 0
 struct Marker { float rc, phic, dr, dphi, t, p0, p1, p2; };   // an eddy the census found: centre (r, φ), extent, when
 static inline float sq(float x) { return x * x; }
-struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field, eta, fargo, solver; int stage; float spin, epi; };   // epi: gravity that gives Kerr's epicycles (see flowGrav)   // fargo: orbital advection on; solver: 1 HLLC + MC, 0 Rusanov + minmod   // field: the dynamo's strength (0: no field); eta: resistivity, as α
+struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field, eta, fargo, solver; int stage; float spin, epi; int row0; };   // row0: the first ring a dispatch steps (a multiple of 8: the inner rings step more often)   // epi: gravity that gives Kerr's epicycles (see flowGrav)   // fargo: orbital advection on; solver: 1 HLLC + MC, 0 Rusanov + minmod   // field: the dynamo's strength (0: no field); eta: resistivity, as α
 
 // A ray's path through the gas, as cubic pieces (end points, momenta, affine length, how wide the pixel's beam of light is at either end:
 // see beam), and the light of whatever lies beyond them. The pieces are kept together for all the rays, as many as each has (most of a
@@ -149,7 +149,8 @@ static float3 hllcP(float3 L, float3 R, float r, float cs, float ca, float vk) {
     return float3(F.x, F.x * (F.x > 0.0 ? L.y : R.y), r * (F.y + vk * F.x));
 }
 kernel void stepFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::read> U [[texture(0)]], texture2d<float, access::read> base [[texture(1)]],
-                     texture2d<float> noise [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], uint2 id [[thread_position_in_grid]]) {
+                     texture2d<float> noise [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], uint2 id0 [[thread_position_in_grid]]) {
+    uint2 id = id0 + uint2(0, h.row0);
     int2 size = int2(U.get_width(), U.get_height()), c = int2(id);
     if (c.x >= size.x || c.y >= size.y) return;
     float dphi = 2.0 * M_PI_F / float(size.x), r = flowRadius(float(c.y), h), rp = r * exp(0.5 * h.dl), rm = r * exp(-0.5 * h.dl);
@@ -217,8 +218,9 @@ kernel void stepFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::re
 
 // The same step, from a tile of cells in threadgroup memory (the same arithmetic, so the same result, faster)
 kernel void stepFlowT(constant Flow &h [[buffer(0)]], texture2d<float, access::read> U [[texture(0)]], texture2d<float, access::read> base [[texture(1)]],
-                     texture2d<float> noise [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], constant float4 *rowT [[buffer(1)]], uint2 id [[thread_position_in_grid]],
-                      uint2 lid [[thread_position_in_threadgroup]], uint2 gid [[threadgroup_position_in_grid]]) {
+                     texture2d<float> noise [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], constant float4 *rowT [[buffer(1)]], uint2 id0 [[thread_position_in_grid]],
+                      uint2 lid [[thread_position_in_threadgroup]], uint2 gid0 [[threadgroup_position_in_grid]]) {
+    uint2 id = id0 + uint2(0, h.row0), gid = gid0 + uint2(0, h.row0 / 8);
     int2 size = int2(U.get_width(), U.get_height()), c = int2(id);
     // the block's cells and two more each side, read (and made primitive, with the edges' rules) once, into threadgroup memory:
     // each cell's step reads 9 of them, and its field 9 more (threadgroups of 16 × 8, which W and H must be multiples of)
@@ -313,7 +315,8 @@ kernel void stepFlowT(constant Flow &h [[buffer(0)]], texture2d<float, access::r
 // shift with limited slopes (second order). With that out of the solver, it sees only the flow relative to the orbit, a few per cent
 // of it, so a vortex drifting with the gas is no longer smeared out by being carried across hundreds of cells an orbit.
 kernel void shiftFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::read> U [[texture(0)]], texture2d<float, access::write> out [[texture(3)]],
-                      uint2 id [[thread_position_in_grid]]) {
+                      uint2 id0 [[thread_position_in_grid]]) {
+    uint2 id = id0 + uint2(0, h.row0);
     int W = int(U.get_width()), Hh = int(U.get_height());
     if (int(id.x) >= W || int(id.y) >= Hh) return;
     float r = flowRadius(float(id.y), h), dphi = 2.0 * M_PI_F / float(W), s = sqrt(r * flowGrav(r, h)) * h.dt / (r * dphi);
