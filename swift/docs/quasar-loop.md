@@ -853,3 +853,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   burst. In the sustained state the ratio is ~1.5–3 (published ~3–5) and α_mag ~0.2–0.3 (~0.4): stratification brings them
   closer than the slab's 1.0–2.0 and 0.6–0.8, but doesn't match. Block averages within a run vary by ~2×, so anything from one
   short run is a draw. Remaining suspects: resolution (8/H; published runs use 25–100/H) and the periodic vertical boundary.
+
+## 3-D gas, step 28 (measurement): vertical resolution
+- As step 27 (stratified, 30 orbits, seed 0.1%) at 96 × 64 × 64 (16 heights per H, not 8):
+
+  | | orbits 5–12 | 12–20 | 20–30 | 5–30 |
+  |---|---|---|---|---|
+  | α_Maxwell · Maxwell/Reynolds | 0.035 0.046 0.054 · 1.8 1.5 2.2 | 0.009 0.007 0.017 · 1.0 0.6 1.4 | 0.030 0.035 0.022 · 2.6 2.4 3.3 | 0.025 0.029 0.029 · 1.9 1.6 2.2 |
+
+  From orbit 5: α 0.041–0.056, α_mag 0.28–0.36 (8/H: 0.18–0.32), Maxwell/Reynolds 1.6–2.8 (8/H: 1.7–3.4). 535 s (shared GPU).
+- So vertical resolution nudges α_mag towards ~0.4 but doesn't move the ratio. The coarsest direction is round the orbit:
+  r Δφ ≈ 0.25 M at r = 10, ~4 cells per H (radially 8, vertically 8–16). Next: the same with twice the cells round the orbit.
