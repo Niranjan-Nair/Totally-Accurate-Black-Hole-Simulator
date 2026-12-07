@@ -66,3 +66,12 @@ pipeline's thread limits (register pressure). The process footprint is from `foo
   - Half-precision reads of the eddy field; skipping the level choice's hash for samples that return early: no faster.
   - `malloc_zone_pressure_relief` in the app: the ~75 MB of freed heap (empty large and small regions) stays; next, avoid making
     those big temporaries (the 25 MB star grid at start-up, the noise caches' copies, a 3.9 MB copy of the flow every second).
+
+## Where it stopped
+- Last tried, not kept: the eddies' along-the-ray factor costs ~2 ms (shade 120 → 118 without it); reading all four generations of
+  the field without skipping the weightless ones is slower (125 ms).
+- Your settings, camera still: ~7 fps (GPU ~145 ms a frame: shading ~120, the gas maps and the flow the rest), footprint ~835 MB.
+  Turning: 28 fps, ~475 MB.
+- What stands in the way, without giving anything up: the full-resolution rays are ~10 points a pixel through this thick disc,
+  392 MB at 18 bytes each; shading reads every one of them each frame with 4 samples and ~10+ nodes a piece. 30 fps needs ~4× less
+  work a frame, which only fewer pixels, samples or nodes (all of them visible changes) would give.
