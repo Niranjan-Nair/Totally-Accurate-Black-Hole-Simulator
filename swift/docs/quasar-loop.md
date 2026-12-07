@@ -337,3 +337,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - 10⁸ Suns: 0.2 Suns a year now gives H/R 0.087 (it was the slider's 0.03); 0.5 and more reach the renderer's cap, 0.15. The quasar's
   inner disc is thicker, and from 20° above the plane it hides most of the shadow (shots/24-quasar-thickness-from-supply.png).
 - Correction to iteration 29's note: stills do apply `sane`. It was this bug that made their thickness the slider's.
+
+## Improvements, 2: the app's frame rate, measured (BH_FPSLOG)
+- `open --env BH_FPSLOG=1 --stdout FILE "Black Hole.app"` now prints a startup line, then the frame rate, GPU time and live resolution
+  every 2 s while the window draws (nothing while it is hidden: an occluded window isn't drawn).
+- The bright quasar (10⁹ Suns, 5 Suns a year, spin 0.9, 1000 M disc, gas detail 3), after the thickness fix, with the user's
+  preferences (frame budget 11 ms, 60 fps target): 32 fps at 1788 × 1118 while starting, then 30–60 fps at the live view's
+  640 × 400, GPU 9.7–15.7 ms a frame, of it the gas 3–7 ms. The 30 fps goal holds. The low live resolution is the 11 ms budget
+  (the default is 28 ms), which trades resolution for frame rate.

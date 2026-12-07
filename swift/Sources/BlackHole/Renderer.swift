@@ -761,6 +761,7 @@ final class Viewport: NSObject, MTKViewDelegate {
     private static let maxScale = 0.8
 
     init(_ r: Renderer, wallpaper: Bool = false) {
+        if Renderer.fpsLog { print("fpslog: on (a line every 2 s while the window draws)"); fflush(stdout) }
         self.r = r; self.wallpaper = wallpaper
     }
     func show(_ s: Settings, from f: Flight? = nil) {
