@@ -10,15 +10,15 @@ import Foundation
 import Metal
 
 final class MHDDisc {
-    struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, pad0: Float, pad1: Float }
+    struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float }
     let queue: MTLCommandQueue, step: MTLComputePipelineState
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
-    var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0
+    var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
 
     static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct D { int4 n; float4 g; float dt, cs, ch, alpha; int stage; float va2, pad0, pad1; };
+    struct D { int4 n; float4 g; float dt, cs, ch, alpha; int stage; float va2, bz0, zone; };
     struct C { float d, mr, mp, mz, br, bp, bz, psi; };
     struct W { float4 a, b; };
     static inline int idx(int i, int j, int k, int4 n) { return (k * n.y + j) * n.x + i; }
@@ -91,6 +91,16 @@ final class MHDDisc {
             o[7] *= exp(-p.alpha * p.ch * p.dt / min(dr, min(p.g.x * dphi, dz)));
             float b2 = o[4] * o[4] + o[5] * o[5] + o[6] * o[6], dmin = b2 / p.va2;
             if (o[0] < dmin) { float kk = dmin / max(o[0], 1e-6); o[0] = dmin; o[1] *= kk; o[2] *= kk; o[3] *= kk; }
+            // wave-damping zones at the two radial edges (de Val-Borro et al. 2006; for MHD, Fromang & Nelson 2006): relaxed towards
+            // the equilibrium disc, dx/dt = −(x − x₀) R(r)/τ, R rising as a parabola from 0 at the zone's start to 1 at the edge,
+            // τ the orbit at that edge. Implicit, so as stable as the step is long
+            float rin = p.g.x, rout = p.g.x + float(n.x) * dr, R = 0.0, tau = 1.0;
+            if (p.zone > 0.0 && rc < rin + p.zone) { float x = (rin + p.zone - rc) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rin) * (rin - 2.0); }
+            if (p.zone > 0.0 && rc > rout - p.zone) { float x = (rc - rout + p.zone) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rout) * (rout - 2.0); }
+            if (R > 0.0) {
+                float lam = p.dt * R / tau, x0[8] = {1.0, 0.0, sqrt(rc) / (rc - 2.0), 0.0, 0.0, 0.0, p.bz0, 0.0};
+                for (int c = 0; c < 8; c++) o[c] = (o[c] + lam * x0[c]) / (1.0 + lam);
+            }
         }
         C r; r.d = max(o[0], 1e-6); r.mr = o[1]; r.mp = o[2]; r.mz = o[3]; r.br = o[4]; r.bp = o[5]; r.bz = o[6]; r.psi = o[7];
         out[idx(i, j, k, n)] = r;
@@ -126,7 +136,7 @@ final class MHDDisc {
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
             e.setComputePipelineState(step)
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
-                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), pad0: 0, pad1: 0)
+                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone))
             let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
             for _ in 0..<min(k, 50) {
                 let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
@@ -158,37 +168,39 @@ final class MHDDisc {
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { print("mridisc: could not build"); return }
         var seed: UInt64 = 99
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float(1e-4 * cs)   // (well above float32's rounding of B_z, ~10⁻⁷ of it)
+        disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
+        let u = disc.cells, eps = 1e-4 * cs, kz = 2 * Double.pi / Lz   // (well above float32's rounding of B_z, ~10⁻⁷ of it)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let r = disc.r(i)
-            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)), eps * rnd(), 0, 0, Float(vA), 0)
+            // one mode, k = 2π/L_z (as in the box test: v_r ∝ sin kz, δv_φ ∝ cos kz), so each radius grows at its own rate from the start
+            let z = (Double(k) + 0.5) * Lz / Double(n.2); _ = rnd()
+            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(eps * sin(kz * z)), Float(r * omega(r) + eps * cos(kz * z)), 0, 0, 0, Float(vA), 0)
         } } }
         let orbit = 2 * Double.pi / om; _ = q
-        let rs = [7.0, 8.5, 10.0], clock = Date()
+        let rs = [8.0, 10.0, 12.0, 14.0], clock = Date()
         var ts: [Double] = [], bs: [[Double]] = []
         while disc.t < 2.5 * orbit {
-            disc.advance(by: 0.0625 * orbit)
-            let b = ([5.5] + rs).map { disc.rms(4, $0 - 0.2, $0 + 0.2) }
-            if !b[3].isFinite { print("mridisc: blew up"); return }
+            disc.advance(by: orbit / 32)
+            let b = ([rs[0] - 1.5] + rs).map { disc.rms(4, $0 - 0.2, $0 + 0.2) }
+            if !b[2].isFinite { print("mridisc: blew up"); return }
             ts.append(disc.t); bs.append(b)
         }
-        // each radius in its own linear stage: from 30× its first value to 5% of B_z, and before the turbulence from further in
+        // each radius in its own linear stage: from 3× its first value to 5% of B_z, and before the turbulence from further in
         // (B_r > 10% of B_z one band inside) reaches it
         for (n, r) in rs.enumerated() {
             let o = omega(r), qr = 0.5 + r / (r - 2)
-            var want = 0.0
-            for m in 1...8 { want = max(want, MHDBox.growth(kvA: 2 * Double.pi * Double(m) / Lz * vA / o, q: qr)) }
+            let want = MHDBox.growth(kvA: kz * vA / o, q: qr)   // (the seeded mode's own rate, at this radius's Ω and shear)
             var xs: [Double] = [], ys: [Double] = []
             for (t, b) in zip(ts, bs) {
                 if b[n] > 0.1 * vA { break }
-                if b[n + 1] > 30 * bs[0][n + 1] && b[n + 1] < 0.05 * vA { xs.append(t); ys.append(log(b[n + 1])) }
+                if b[n + 1] > 3 * bs[0][n + 1] && b[n + 1] < 0.05 * vA { xs.append(t); ys.append(log(b[n + 1])) }
             }
             guard xs.count >= 3 else { print(String(format: "mridisc: r = %.1f: no clean linear stage", r)); continue }
             let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
             var sxy = 0.0, sxx = 0.0
             for (x, y) in zip(xs, ys) { let a: Double = x - mx, c: Double = y - my; sxy += a * c; sxx += a * a }
             let got = sxy / sxx / o
-            print(String(format: "mridisc: r = %4.1f (q %.2f): B_r grows at %.3f Ω over %d points; Balbus & Hawley's fastest the box holds: %.3f Ω (%+.1f%%)",
+            print(String(format: "mridisc: r = %4.1f (q %.2f): B_r grows at %.3f Ω over %d points; Balbus & Hawley for this mode: %.3f Ω (%+.1f%%)",
                          r, qr, got, xs.count, want, 100 * (got / want - 1)))
         }
         print(String(format: "mridisc: %d steps, %.1f s", disc.steps, Date().timeIntervalSince(clock)))

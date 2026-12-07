@@ -516,3 +516,22 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Also found: step 4's per-radius growth fits are fragile. Recompiling the shader with terms that are exactly zero changed fast-math
   rounding, and the fits moved by up to ±8% (r = 7: 0.932 → 1.004 Ω; r = 8.5 lost its clean stage). The reverted solver reproduces
   step 4 exactly, run to run. The fits need more points (finer output, a quieter seed) before they're a test.
+
+## 3-D gas, step 6 (feature): wave-damping zones at the ring's edges, and a sturdier growth test
+- Damping zones 1 M wide at both radial edges (de Val-Borro et al. 2006; for global MHD discs, Fromang & Nelson 2006): everything
+  relaxed towards the equilibrium disc, dx/dt = −(x − x₀) R(r)/τ, R a parabola from 0 to 1 at the edge, τ the orbit at that edge,
+  done implicitly. (`BH_ZONE` sets the width; 0 turns them off.)
+- The test now seeds one vertical mode (k = 2π/L_z, as the box test does) instead of noise, sampled every 1/32 orbit, and each radius
+  is compared with Balbus & Hawley's rate for that mode at its own Ω and shear. Fits now use 17–45 points (were 4–9):
+
+  | r | q | measured | predicted | with zones | without |
+  |---|---|---|---|---|---|
+  | 8 | 1.83 | 0.798 Ω | 0.856 Ω | −6.7% | −9.2% |
+  | 10 | 1.75 | 0.798 Ω | 0.875 Ω | −8.8% | −9.3% |
+  | 12 | 1.70 | 0.723 Ω | 0.766 Ω | −5.7% | −5.6% |
+  | 14 | 1.67 | 0.382 Ω | 0.319 Ω | +19.6% | +17.0% |
+
+  At 32 cells a wavelength the box test was −1.3%; here 6–9% low at r = 8–12. Likely the global part (the mode's growth differs
+  with radius, so a radial wavenumber builds up as it grows, and dr = 0.125 resolves it less well than dz does the vertical one).
+  At r = 14 the seeded mode grows slowly and field arriving from inside, where it grows faster, adds to it: too fast.
+- Next (performance): orbital advection again, now with the damping zones at the inner edge.
