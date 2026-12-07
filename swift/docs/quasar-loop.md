@@ -237,3 +237,24 @@ Iterations alternate between performance and features; each is pushed to the `ex
   looked up every 4th height and interpolated between; the small eddies still at every height.
 - Gas map at 1788 × 1118, detail 3, quasar settings (3 alternated pairs; another program was using the GPU, so noisy):
   medians 19.5 → 12.4 ms (−36%). Picture: mean change 0.06/255, 99th percentile 1/255, at most 2/255.
+
+## Side task: the slingshot (G) round big discs
+- Before: the closest approach was 0.66 × the disc's edge + 3 M and the start 2.2 × that, so with a 1000 M disc it started 1459 M out,
+  aimed to pass 663 M from the hole, and fell at the small-disc pace: after 2 minutes it had come in 36 M.
+- Now: closest approach at most 25 M (23.4 M measured), start 1.3 × the edge (the whole disc in view). Far out time runs faster, ~3 s
+  for each halving of r (∝ r^1.5, the free fall's own time there; inside 50 M the old pace). Any orbit crosses the plane within twice
+  its closest approach, so round a disc bigger than ~42 M it goes through the thin disc, in and out; inside the gas (|z| < 4 H at most)
+  time runs 8× faster, so each crossing is ~0.5 s of glow, not 5 s. Edge 1000: in through the disc at 20 s, out at 48 s, handed back at
+  49 s. Discs up to ~33 M: unchanged, to the frame. The path is the same at 30, 60 and 240 fps (closest 23.39 M each).
+- `--slingpath seconds [--fps N]` prints the path. shots/22-slingshot-big-disc.png: 0.3, 4, 8, 14, 20 (in the disc), 30, 38, 47 s.
+
+## Iteration 23 (feature): Faraday rotation in the radio view
+- The hot flow's thermal electrons turn the plane of polarisation of light crossing them: ρ_V = 4.73×10⁴ n B∥ f(Θ)/ν'² per cm in
+  the flow's frame (the cold-plasma rotation measure, 0.81 rad m⁻² per cm⁻³ μG pc), reduced for relativistic electrons by
+  f = K₀(1/Θ)/K₂(1/Θ) ≈ ln(1.12Θ)/2Θ² (Shcherbakov 2008; Dexter 2016). B∥ is the field along the light in the flow's frame. In the
+  disc flow and the jet sheath; not in the BZ jets' power-law electrons (relativistic: far less).
+- Light from each sample is turned by all the plasma between it and the camera; a turn of more than about a radian within one step
+  depolarises its own parts (Burn 1966: by sin(Δ/2)/(Δ/2)). Nothing is set by hand: it follows from n, B and Θ already there.
+- M87* preset at 230 GHz (400 × 400): net polarisation 1.4% → 1.0%, pixel-mean 34.4% → 32.2%, the EVPA pattern about the same.
+  Modest, as the EHT found for M87* (much of its observed rotation is thought to come from further out than this model reaches).
+- Bug found on the way: the rays run backwards, so −u·k is negative; a sign test threw every sample away. Fixed with |u·k|.

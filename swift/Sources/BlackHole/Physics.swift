@@ -291,9 +291,11 @@ struct Flight: Equatable {
     }
 
     /// The Endurance's manoeuvre: a free fall from far away, over the top of the disc, close round the hole and out again.
-    /// It crosses the disc's plane outside the gas, so nothing blocks the view.
+    /// A small disc: it crosses the disc's plane outside the gas, so nothing blocks the view. A big one (past ~42 M) can't be
+    /// gone round and still come close: any orbit crosses the plane within twice its closest approach, so it passes ~25 M from the
+    /// hole and goes through the thin disc on the way in and out. It starts far enough out to see the whole disc (1.3 × its edge).
     static func slingshot(_ disc: Disc) -> Flight {
-        let near = 0.66 * cfg.edge + 3, from = max(45, 2.2 * near), up = 0.85   // closest approach, start, steepness
+        let near = min(0.66 * cfg.edge + 3, 25), from = max(45, 2.2 * near, 1.3 * cfg.edge), up = 0.85   // closest approach, start, steepness
         let c = 2 * near / from - 1, s = -sqrt(1 - c * c), turn = 1.5 * .pi / near   // a parabola, as Newton would have it, aimed to allow for how much further relativity turns it
         let a1 = D3(cos(up), 0, sin(up)), a2 = D3(0, 1, 0), e1 = cos(turn) * a1 - sin(turn) * a2, e2 = cos(turn) * a2 + sin(turn) * a1
         var f = Flight()
@@ -305,6 +307,8 @@ struct Flight: Equatable {
         f.yaw = 0; f.pitch = 0; f.sling = true   // look at the hole all the way
         return f
     }
+
+    private static func ramp(_ r: Double) -> Double { let x = clamp((r - 50) / 50, 0, 1); return x * x * (3 - 2 * x) }
 
     mutating func step(_ dtIn: Double, _ k: Input, _ disc: Disc) {
         if k.reset { self = Flight(); return }
@@ -335,7 +339,17 @@ struct Flight: Equatable {
             if lim != r1 { P *= lim / r1; beta -= dot(beta, P / lim) * P / lim }   // up against the limit
         case .falling:
             let r = rKS(P), s = clamp((r - disc.RH + 0.3) / 0.8, 0, 1)
-            let h = dt * boost * (sling ? 1.8 : 1) * Cfg.FALLSPD * clamp(pow(r / 6, 1.5), 0.02, 1.5) * mix(0.3, 1, s * s * (3 - 2 * s)) / 24
+            var rate = (sling ? 1.8 : 1) * Cfg.FALLSPD * clamp(pow(r / 6, 1.5), 0.02, 1.5) * mix(0.3, 1, s * s * (3 - 2 * s))   // proper time, M a second
+            // far out (a slingshot round a big disc starts 1000s of M away), time runs faster: about 3 s for each halving of r, the
+            // free fall's own time there being ∝ r^1.5. Inside 50 M, the pace is as it always was.
+            if sling { rate = max(rate, pow(r, 1.5) / (3 * 2.0.squareRoot()) * Flight.ramp(r)) }
+            // inside the gas (within 4 scale heights of the plane, the most it can be, out to the edge), all there is to see is its
+            // glow: time runs 8× faster through it, so going through the disc takes about half a second, not 5
+            if sling && r < cfg.edge {
+                let band = 4 * cfg.height * r, x = clamp((abs(P.z) - 0.8 * band) / (0.5 * band), 0, 1)
+                rate *= 1 + 7 * (1 - x * x * (3 - 2 * x))
+            }
+            let h = dt * boost * rate / 24
             for _ in 0..<24 {
                 let a = geoDeriv(P, p, pt), b = geoDeriv(P + 0.5 * h * a.v, p + 0.5 * h * a.a, pt)
                 let c = geoDeriv(P + 0.5 * h * b.v, p + 0.5 * h * b.a, pt), d = geoDeriv(P + h * c.v, p + h * c.a, pt)

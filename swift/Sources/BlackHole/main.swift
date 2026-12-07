@@ -56,6 +56,20 @@ func renderStill(_ path: String) -> Never {
     var fl = wallStill?.flight ?? Flight(dist: num("--dist", Cfg.START), tilt: num("--tilt", Cfg.START_TILT))
     let fall = num("--fall", 0)
     if fall > 0 { var k = Input(); k.fall = true; for _ in 0..<Int(fall * 60) { fl.step(1 / 60, k, renderer.disc) } }
+    if let lim = opt("--slingpath").flatMap(Double.init) {   // --slingpath seconds: where the slingshot goes, each second (r, height, crossing the plane)
+        var f = Flight.slingshot(renderer.disc), lastZ = f.P.z
+        print(String(format: "start r %.0f  z %.0f  edge %.0f", rKS(f.P), f.P.z, cfg.edge))
+        let fps = num("--fps", 60), every = Int(fps.rounded())
+        var rMin = 1e9
+        for i in 1...Int(lim * fps) {
+            f.step(1 / fps, Input(), renderer.disc); rMin = min(rMin, rKS(f.P))
+            if f.mode == .free { print(String(format: "%.1f s: out at r %.0f, handed over (closest %.2f M)", Double(i) / fps, length(f.P), rMin)); break }
+            if (f.P.z > 0) != (lastZ > 0) { print(String(format: "%.2f s: crosses the plane at r %.1f", Double(i) / fps, rKS(f.P))) }
+            lastZ = f.P.z
+            if i % every == 0 { print(String(format: "%.0f s: r %.1f  z %.1f", Double(i) / fps, rKS(f.P), f.P.z)) }
+        }
+        exit(0)
+    }
     let sling = num("--slingshot", 0)
     if sling > 0 { fl = Flight.slingshot(renderer.disc); for _ in 0..<Int(sling * 60) { fl.step(1 / 60, Input(), renderer.disc) }; renderer.bars = 1 }
     fl.yaw += num("--yaw", 0); fl.pitch += num("--pitch", 0)   // (turned from where the camera looks by itself, radians)

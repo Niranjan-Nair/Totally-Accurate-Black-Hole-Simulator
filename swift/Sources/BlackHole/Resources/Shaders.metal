@@ -795,11 +795,23 @@ static float4 jetFlow(float3 x, float r, thread float3 &info) {
     return u * rsqrt(nn);
 }
 
-struct HotOut { float alpha, tb; float2 qu; };   // dτ/dλ; source as brightness temperature at the camera, 10⁹ K; (Q, U)/I
+struct HotOut { float alpha, tb; float2 qu; float rv; };
+static inline float2 turn(float2 q, float a) { return float2(cos(a) * q.x - sin(a) * q.y, sin(a) * q.x + cos(a) * q.y); }   // rv: Faraday rotation of (Q, U), radians per λ   // dτ/dλ; source as brightness temperature at the camera, 10⁹ K; (Q, U)/I
+// Faraday rotation of (Q, U) per λ by thermal electrons (n cm⁻³, B G, Θ) in a flow uc with field bc (chart), for light kl (lowered):
+// ρ_V = 4.73×10⁴ n B∥ f(Θ) / ν'² per cm in the flow's frame (RM = 0.81 rad m⁻² per cm⁻³ μG pc, cold electrons); relativistic ones
+// turn it less, by f = K₀(1/Θ)/K₂(1/Θ) ≈ ln(1.12Θ)/2Θ² (Shcherbakov 2008; Dexter 2016). B∥: the field along the light there.
+static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 ul, float4 kl, float n, float B, float the, float Eem) {
+    float4 bp = bc + dot(bc, ul) * uc;   // (the field in the flow's own frame)
+    float bb = dot(bp, lowerChart(x, bp, r)), ek = abs(dot(uc, kl));   // (the rays run backwards: only B∥'s sign depends on it)
+    if (bb <= 1e-12 || ek <= 1e-12) return 0.0;
+    float cosB = clamp(dot(bp, kl) / (sqrt(bb) * ek), -1.0, 1.0), nuF = NU * Eem;
+    float f = 1.0 / (1.0 + 2.0 * the * the / max(log(1.0 + 1.123 * the), 1e-4));
+    return 4.73e4 * n * B * cosB * f / (nuF * nuF) * Eem * RG;
+}
 // The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, before now: < 0). kc1, kc2: κ of the screen's axes.
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
                   texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view) {
-    HotOut o; o.alpha = 0.0; o.tb = 0.0; o.qu = 0.0;
+    HotOut o; o.alpha = 0.0; o.tb = 0.0; o.qu = 0.0; o.rv = 0.0; float rv = 0.0;
     if (r < RH * 1.01 || r > 60.0) return o;
     float ct = clamp(x.z / r, -1.0, 1.0), s = x.z / (HOTH * r), az = atan2(x.y, x.x);
     // turbulent clumps, turning with the gas, as they were when the light left
@@ -853,7 +865,12 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                 aSum += al; sSum += w;
                 if (POL > 0.0 && w > 0.0) {   // (the polarisation's transport is the costly part: only where there is light)
                     float4 uc = fromBL(x, float4(ut, ur, 0.0, uphi), r), bc = fromBL(x, bBL, r);
-                    float2 ke = kappaWP(x, r, k4, epsilon3(lowerChart(x, uc, r), lowerChart(x, k4, r), lowerChart(x, bc, r)));
+                    float4 ul = lowerChart(x, uc, r), kl = lowerChart(x, k4, r);
+                    float2 ke = kappaWP(x, r, k4, epsilon3(ul, kl, lowerChart(x, bc, r)));
+                    // Faraday rotation: the thermal electrons turn (Q, U) by ρ_V = 4.73×10⁴ n B∥ / ν'² f(Θ) per cm in the flow's frame
+                    // (RM = 0.81 rad m⁻² per cm⁻³ μG pc, cold; relativistic electrons turn it less, by f = K₀(1/Θ)/K₂(1/Θ) ≈ ln(1.12Θ)/2Θ²:
+                    // Shcherbakov 2008; Dexter 2016), with B∥ the field along the light there. Nothing set: it follows from n, B and Θ.
+                    rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
                     // of the screen's directions, the one whose κ is a real multiple of the emitted κ
                     float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
                     qu += w * float2(cos(2.0 * chi), sin(2.0 * chi));
@@ -877,8 +894,9 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                     float g = 1.0 / Eem, al = synchAlpha(n, B, the, NU / g) * Eem * RG, ww = al * g * the * (ME_G * C_CGS * C_CGS / KB_CGS) * 1e-9;
                     aSum += al; sSum += ww;
                     if (POL > 0.0 && ww > 0.0) {
-                        float4 uc = fromBL(x, float4(ut, ut * vr, 0.0, ut * om), r), bc = fromBL(x, bBL, r);
-                        float2 ke = kappaWP(x, r, k4, epsilon3(lowerChart(x, uc, r), lowerChart(x, k4, r), lowerChart(x, bc, r)));
+                        float4 uc = fromBL(x, float4(ut, ut * vr, 0.0, ut * om), r), bc = fromBL(x, bBL, r), ul = lowerChart(x, uc, r), kl = lowerChart(x, k4, r);
+                        float2 ke = kappaWP(x, r, k4, epsilon3(ul, kl, lowerChart(x, bc, r)));
+                        rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
                         float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
                         qu += ww * float2(cos(2.0 * chi), sin(2.0 * chi));
                     }
@@ -919,7 +937,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             }
         }
     }
-    o.alpha = aSum;
+    o.alpha = aSum; o.rv = rv;
     if (aSum > 0.0) o.tb = sSum / aSum;
     if (sSum > 0.0) o.qu = qu * (0.7 / sSum);   // thermal synchrotron is ~70% polarised where thin; the parts add incoherently
     return o;
@@ -1484,6 +1502,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         kc1 = kappaWP(x, g.r, k, f1 / l1); kc2 = kappaWP(x, g.r, k, f2 / l2);
     }
     float3 I = 0.0; float clear = 1.0, aPrev = -1.0, hPrev = 0.0, T = 0.0, rPrev = 0.0, tPrev = 0.0; float3 sPrev = 0.0, xPrev = x, pPrev = p;
+    float rot = 0.0, rvPrev = 0.0;   // (Q, U)'s Faraday turn from the camera to here
     for (int i = 0; i < 1500; i++) {
         float r = g.r, v2 = dot(g.v, g.v);
         if ((r < RH * 1.02 && r < rPrev) || v2 > 800.0 || (r > RESC && r > rPrev && i > 0)) break;
@@ -1494,7 +1513,12 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
             dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)
         if (r < 62.0) {
             HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
-            float3 src = float3(h.tb, h.tb * h.qu);
+            // light from here is turned by all the plasma between here and the camera; and within one step, by a turn of more than a
+            // radian or so, its own parts cancel (Burn 1966): depolarised by sin(Δ/2)/(Δ/2)
+            float dRot = 0.5 * (rvPrev + h.rv) * hPrev; rot += dRot; rvPrev = h.rv;
+            float burn = abs(dRot) > 1e-3 ? abs(sin(0.5 * dRot) / (0.5 * dRot)) : 1.0;
+            float2 quT = burn * float2(cos(rot) * h.qu.x - sin(rot) * h.qu.y, sin(rot) * h.qu.x + cos(rot) * h.qu.y);
+            float3 src = float3(h.tb, h.tb * quT);
             float dtau = 0.0; bool entering = false;
             if (aPrev > 0.0 && h.alpha > 0.0) {
                 float q = h.alpha / aPrev;
@@ -1506,7 +1530,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 for (int b = 0; b < 6; b++) {
                     float sm = 0.5 * (lo + hi); float3 xm = mix(xPrev, x, sm);
                     HotOut hm = hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
-                    if (hm.alpha > 0.0) { hi = sm; edge = float3(hm.tb, hm.tb * hm.qu); } else lo = sm;
+                    if (hm.alpha > 0.0) { hi = sm; edge = float3(hm.tb, hm.tb * turn(hm.qu, rot)); } else lo = sm;
                 }
                 // … then across the layer from there to this sample in 8 steps: where the medium turns opaque within a fraction of a step,
                 // one straight line from 0 put the surface in the wrong place
@@ -1514,7 +1538,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 for (int b = 1; b <= 8 && clear > 0.004; b++) {
                     float sm = hi + (1.0 - hi) * float(b) / 8.0; float3 xm = mix(xPrev, x, sm);
                     HotOut hm = b == 8 ? h : hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w);
-                    float3 sm3 = float3(hm.tb, hm.tb * hm.qu);
+                    float3 sm3 = float3(hm.tb, hm.tb * turn(hm.qu, rot));
                     float d = (1.0 - hi) / 8.0 * hPrev * 0.5 * (aP + hm.alpha), e = exp(-d);
                     I += clear * 0.5 * (sP + sm3) * (1.0 - e); clear *= e;
                     aP = hm.alpha; sP = sm3;
