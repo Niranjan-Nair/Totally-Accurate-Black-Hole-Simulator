@@ -1098,6 +1098,9 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
 
 // how much gets through: nearly blocked is blocked, as the gas behind can be very bright
 static inline float seen(float tr) { return max(tr - 0.015, 0.0) / 0.985; }
+// Samples further apart where little of the light gets through any more: what lies there changes the pixel by at most what still
+// gets through, so its clouds needn't be followed as finely (twice as far apart below 30%, four times below 10%)
+static inline float spacing(float tr) { return tr < 0.1 ? 4.0 : tr < 0.3 ? 2.0 : 1.0; }
 static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
                   texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
     float S = 0.0, tau = 0.0, d = 1.0, T = 0.0, g = 1.0, Dl = 1.0, next = 0.0; bool have = false;   // Dl: the colour correction's dilution   // S: samples' worth of path so far
@@ -1156,14 +1159,14 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
                     d *= exp(fray.x - 0.5 * fray.y);
                     dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light)); got = true;
-                    have = true; next += 0.5;
+                    have = true; next += 0.5 * spacing(tr);
                 } else {       // the end of the stretch it stands for
                     float fm = 0.5 * (f + f0);
                     tau += L * (f - f0) * mix(a.thick, b.thick, fm); f0 = f;
                     T = mix(a.T, b.T, fm) * sqrt(sqrt(dc * mix(a.heat, b.heat, fm))); g = mix(a.g, b.g, fm); Dl = mix(a.dil, b.dil, fm);
                     float ab = 1.0 - exp(-tau * d / g);   // the gas sees a path length dλ/g
                     em += (seen(tr) - seen(tr * (1.0 - ab))) * paint(Dl * bb(T, col), mk, u); tr *= 1.0 - ab;
-                    tau = 0.0; have = false; next += 0.5;
+                    tau = 0.0; have = false; next += 0.5 * spacing(tr);
                 }
             }
             tau += L * (1.0 - f0) * mix(a.thick, b.thick, 0.5 * (1.0 + f0));

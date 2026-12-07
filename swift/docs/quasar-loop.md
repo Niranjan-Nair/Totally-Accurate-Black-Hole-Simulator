@@ -177,3 +177,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   behind it. That removed a sawtooth along opaque jets; faint lines remain at step spacing. The M87* preset changes by ~1/255 on average.
 - Fixed on the way: an undefined smoothstep (equal edges) when a thin disc reaches the ISCO.
 - shots/18-radio-jets.png: quasar with φ = 47 at 20° above the disc; M87*-like with φ = 47; quasar with no flux (dark).
+
+## Iteration 16 (performance): samples further apart where little light gets through
+- Shading's cost is mostly samples deep in lumpy, opaque gas (iteration 14). What lies past a point where only a share T of the light
+  still gets through changes the pixel by at most T, so the clouds there needn't be followed as finely: samples twice as far apart below
+  T = 30%, four times below 10% (the standard trick of volume renderers).
+- Shade 33.0 → 26.6 ms (−19%, mean of 5 alternated runs each) at 1788 × 1118 with the quasar look. Pictures change by 0.07–0.22/255
+  on average, 3/255 at most, from 9° above the disc to nearly face on.
