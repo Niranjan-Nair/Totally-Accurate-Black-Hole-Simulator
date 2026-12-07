@@ -55,6 +55,7 @@ struct FlowField {
     struct Vortex { var cells = 0, rMin = 1e9, rMax = 0.0, iMin = Int.max, iMax = Int.min, wMin = 0.0, rc = 0.0 }
     /// Connected anticyclonic cores (Q' < 0, ω' < −threshold Ω), at least `least` cells, round the orbit as one
     func census(threshold: Double = 0.1, least: Int = 8) -> [Vortex] {
+        let dl = log(r[1] / r[0])
         var seen = [Bool](repeating: false, count: W * H), out = [Vortex]()
         let top = Int(Double(H) * 0.9)   // (not in the outermost rings, where the flow is relaxed to the reservoir)
         for j0 in 2..<top { for i0 in 0..<W {
@@ -74,7 +75,8 @@ struct FlowField {
                 }
             }
             v.rc /= wsum
-            if v.cells >= least { out.append(v) }
+            // (at least 3 rings across: a one-ring sliver along a shear layer is the grid's, not a vortex)
+            if v.cells >= least && (v.rMax - v.rMin) >= 2 * v.rc * dl * 0.999 { out.append(v) }
         } }
         return out.sorted { $0.cells > $1.cells }
     }
@@ -138,5 +140,41 @@ struct FlowField {
             s += String(format: "\n   r %5.2f  Δr %.2f M  Δφ %.0f°  (aspect %.1f)  %4d cells  ω'min %.2f Ω", v.rc, v.rMax - v.rMin, dphi * 180 / .pi, v.rc * dphi / max(v.rMax - v.rMin, 1e-3), v.cells, v.wMin)
         }
         return s
+    }
+}
+
+/// Follows the eddies from one census to the next: each is matched to the nearest one found where the last one's centre would have
+/// gone with its ring's mean orbit, so that how long a vortex lasts is measured, not read off the counts. Its age is in its own ring's
+/// orbits, 2π/Ω, the unit a vortex's lifetime is given in (the loop's goal: 10, with nothing put into the flow).
+final class VortexTracker {
+    struct Track { let id: Int; var rc: Double, phi: Double, born: Double, last: Double, cells: Int, orbits: Double }
+    private(set) var tracks: [Track] = []
+    private var nextID = 0
+    func update(_ f: FlowField, _ vs: [FlowField.Vortex], time t: Double) {
+        func om(_ r: Double) -> Double { f.omega[f.r.indices.min { abs(f.r[$0] - r) < abs(f.r[$1] - r) }!] }
+        var out: [Track] = [], used = Set<Int>()
+        for v in vs.prefix(40) {   // (largest first)
+            let phi = (Double(v.iMin + v.iMax) / 2 + 0.5) / Double(f.W) * 2 * .pi, half = Double(v.iMax - v.iMin + 1) / Double(f.W) * .pi
+            var best = -1, bd = Double.infinity
+            for (k, tr) in tracks.enumerated() where !used.contains(k) {
+                var dp = (phi - tr.phi - om(tr.rc) * (t - tr.last)).truncatingRemainder(dividingBy: 2 * .pi)
+                if dp > .pi { dp -= 2 * .pi } else if dp < -.pi { dp += 2 * .pi }
+                let dr = abs(v.rc - tr.rc)
+                if dr < 0.6 * (v.rMax - v.rMin) + 0.3 && abs(dp) < half + 0.4, dr + abs(dp) * v.rc < bd { bd = dr + abs(dp) * v.rc; best = k }
+            }
+            if best >= 0 {
+                used.insert(best); var tr = tracks[best]
+                tr.orbits += (t - tr.last) * om(v.rc) / (2 * .pi); tr.rc = v.rc; tr.phi = phi; tr.last = t; tr.cells = v.cells
+                out.append(tr)
+            } else { out.append(Track(id: nextID, rc: v.rc, phi: phi, born: t, last: t, cells: v.cells, orbits: 0)); nextID += 1 }
+        }
+        tracks = out
+    }
+    var oldest: Track? { tracks.max { $0.orbits < $1.orbits } }
+    func report() -> String {
+        guard !tracks.isEmpty else { return "   tracked: none" }
+        return "   tracked, oldest first:" + tracks.sorted { $0.orbits > $1.orbits }.prefix(3).map {
+            String(format: "\n     #%d  r %.2f M  %d cells  since t = %.0f M: %.1f orbits", $0.id, $0.rc, $0.cells, $0.born, $0.orbits)
+        }.joined()
     }
 }

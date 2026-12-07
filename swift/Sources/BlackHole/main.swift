@@ -65,20 +65,26 @@ func renderStill(_ path: String) -> Never {
     // --quiet: nothing put into the flow but 10⁻³ noise at the start (no stirring, no field loops): whatever eddies there are, it made
     if let b = opt("--bump")?.split(separator: ",").compactMap({ Double($0) }), b.count == 3 { FlowGrid.bump = (b[0], b[1], b[2]); renderer.flow.dirty = true }
     if args.contains("--quiet") { cfg.stir = 0; cfg.magnet = cfg.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
+    if args.contains("--untiled") { Renderer.tiled = false }
     do {   // --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
-        let want = max(12, num("--evolve", 12)), pso = renderer.flowPSO, every = num("--vortices", 0)
-        var next = every
+        let want = max(12, num("--evolve", 12)), pso = renderer.flowPSO, every = num("--vortices", 0), often = num("--track", 0)   // --track M: follow the eddies, a census every M
+        var next = every, nextTrack = often
+        let tracker = VortexTracker()
         let t0 = Date()
         while renderer.flow.time < want - 1e-6 {
-            renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(20, next - renderer.flow.time) : 20)
-            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise); cb.commit(); cb.waitUntilCompleted()
+            renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(20, next - renderer.flow.time) : 20, often > 0 ? nextTrack - renderer.flow.time : 20)
+            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: args.contains("--boundstep") ? nil : renderer.ratePSO); cb.commit(); cb.waitUntilCompleted()
+            if often > 0 && renderer.flow.time >= nextTrack - 1e-6 {
+                let ff = FlowField(renderer.flow, renderer.disc); tracker.update(ff, ff.census(), time: renderer.flow.time); nextTrack += often
+            }
             if every > 0 && renderer.flow.time >= next - 1e-6 {   // --vortices M: the eddy census every M
                 let ff = FlowField(renderer.flow, renderer.disc)
                 print(ff.report(time: renderer.flow.time)); next += every
+                if often > 0 { print(tracker.report()) }
                 if let r0 = opt("--modes").flatMap(Double.init) { print("   modes at r \(r0): " + ff.modes(at: r0).enumerated().map { String(format: "m%d %.2e", $0.offset + 1, $0.element) }.joined(separator: "  ")) }
             }
         }
-        if every > 0 { print(String(format: "(%.0f M of flow in %.1f s)", renderer.flow.time, Date().timeIntervalSince(t0))) }
+        if every > 0 || args.contains("--flowbench") { print(String(format: "(%.0f M of flow in %.1f s: %d steps, %.3f GPU ms a step, mean dt %.4f M)", renderer.flow.time, Date().timeIntervalSince(t0), renderer.flow.steps, renderer.flow.gpuMs / Double(max(renderer.flow.steps, 1)), renderer.flow.time / Double(max(renderer.flow.steps, 1)))) }
         if args.contains("--profile") { print(FlowField(renderer.flow, renderer.disc).profile()) }
         if cfg.markEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
         if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
@@ -162,6 +168,12 @@ func renderStill(_ path: String) -> Never {
         }
         print("flow time", renderer.flow.time)
     }
+    if args.contains("--rates") {   // which rings set the gas's step length (flowRate, 1/M)
+        let g = FlowGrid.grid(renderer.disc), p = renderer.flow.rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
+        let top = (0..<FlowGrid.H).max { p[$0] < p[$1] }!
+        print(String(format: "fastest ring %d (r %.2f M): %.1f /M   isco %.2f", top, g.rmin * exp((Double(top) + 0.5) * g.dl), p[top], renderer.disc.RIN))
+        for j in [0, 5, 10, 20, 30, 45, 60, 100, 200, 300] { print(String(format: "  r %6.2f  %.1f", g.rmin * exp((Double(j) + 0.5) * g.dl), p[j])) }
+    }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
     if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
@@ -206,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var showHelp = true
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        FlowGrid.budgetMs = 4   // (GPU ms a frame for the gas)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Black Hole"; window.center(); window.delegate = self; window.isReleasedWhenClosed = false
         window.collectionBehavior = .fullScreenPrimary; window.minSize = NSSize(width: 480, height: 300)

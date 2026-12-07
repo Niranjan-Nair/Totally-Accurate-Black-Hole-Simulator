@@ -16,14 +16,43 @@ final class FlowGrid {
     private(set) var cur = 0, time = 0.0
     var dirty = true, debt = 12.0   // (12 M to stir up turbulence before the first picture)
     private var last: Double?
+    /// The app's GPU time for the gas, ms a frame (nil: as many steps as it takes, for stills). Short of it, the gas runs slow, not the picture
+    static var budgetMs: Double?
+    private(set) var msPerStep = 0.5      // measured, a Heun step (both stages)
+    private(set) var steps = 0, gpuMs = 0.0   // all of them, and their GPU time (for --flowbench)
+    private(set) var lastMs = 0.0, lastSteps = 0   // the latest batch's GPU time and steps (the frame's budget counts it)
+    let rates: MTLBuffer                  // flowRate's, each ring's fastest signal (1/M), for the next steps' length
+    private var lastDt = 0.0
+    /// Each ring's constants, for rows −2 … H + 1 (the step's tile reaches two beyond the grid): (r, v_K, v_K at the outer and inner
+    /// faces), (ln(r/rmin), the stirring band's Ω, the band, Σ's equilibrium (r/r_isco)^−½), (the equilibrium orbit v_K √(1 − 3/2 h²), 0, 0, 0)
+    private var table: MTLBuffer?, tableKey: [Float] = []
+    private func rowTable(_ dev: MTLDevice, _ p: FlowParams) -> MTLBuffer {
+        let key = [p.rmin, p.dl, p.rh, p.beta, p.isco, p.cs]
+        if let table, key == tableKey { return table }
+        let rmin = Double(p.rmin), dl = Double(p.dl), rh = Double(p.rh), beta = Double(p.beta), isco = Double(p.isco), hr = Double(p.cs)
+        func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - beta) * pow(max(r - rh, 1e-4), beta)) }
+        var rows = [SIMD4<Float>]()
+        for j in -2...(FlowGrid.H + 1) {
+            let r = rmin * exp((Double(j) + 0.5) * dl), rp = r * exp(0.5 * dl), rm = r * exp(-0.5 * dl), vk = sqrt(r * grav(r))
+            let lr = log(r / rmin), band = floor(lr / 0.14), rb = rmin * exp((band + 0.5) * 0.14)
+            rows.append(SIMD4(Float(r), Float(vk), Float(sqrt(rp * grav(rp))), Float(sqrt(rm * grav(rm)))))
+            rows.append(SIMD4(Float(lr), Float(sqrt(grav(rb) / rb)), Float(band), Float(pow(r / isco, -0.5))))
+            rows.append(SIMD4(Float(vk * sqrt(1 - 1.5 * hr * hr)), 0, 0, 0))
+        }
+        let b = dev.makeBuffer(bytes: rows, length: rows.count * 16, options: .storageModeShared)!   // (a new one: frames in flight keep the old)
+        table = b; tableKey = key
+        return b
+    }
     init(_ dev: MTLDevice) {
+        rates = dev.makeBuffer(length: FlowGrid.H * 4, options: .storageModeShared)!
+        memset(rates.contents(), 0, FlowGrid.H * 4)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: FlowGrid.W, height: FlowGrid.H, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .shared
         tex = (0..<3).map { _ in dev.makeTexture(descriptor: d)! }
     }
     /// Inner radius, logarithmic cell size and pseudo-Kerr exponent β = r_isco / r₊ − 1
     static func grid(_ d: Disc) -> (rmin: Double, dl: Double, beta: Double) {
-        let rmin = d.RH + 0.45 * (d.RIN - d.RH)
+        let rmin = cfg.plunge ? d.RH + 0.45 * (d.RIN - d.RH) : 0.97 * d.RIN   // (without the plunge: gas leaves through the inner edge, as in α-disc simulations)
         return (rmin, log(min(cfg.edge, FlowGrid.reach) / rmin) / Double(H), d.RIN / d.RH - 1)
     }
     func params(_ d: Disc) -> FlowParams {
@@ -61,20 +90,32 @@ final class FlowGrid {
         time = 0
     }
     /// Advances the gas to the disc's clock `now` (M). Returns true if it moved.
-    @discardableResult func step(_ cb: MTLCommandBuffer, to now: Double, _ d: Disc, _ pso: MTLComputePipelineState, shift: MTLComputePipelineState, noise: MTLTexture) -> Bool {
-        if dirty { seed(d); dirty = false; debt = max(debt, 12); last = nil }
+    @discardableResult func step(_ cb: MTLCommandBuffer, to now: Double, _ d: Disc, _ pso: MTLComputePipelineState, shift: MTLComputePipelineState, noise: MTLTexture, rate: MTLComputePipelineState? = nil) -> Bool {
+        if dirty { seed(d); dirty = false; debt = max(debt, 12); last = nil; lastDt = 0; memset(rates.contents(), 0, FlowGrid.H * 4) }
         let elapsed = (last.map { min(max(now - $0, 0), 2) } ?? 0) + debt
         last = now; debt = 0
         guard elapsed > 0, cfg.flow > 0 else { return false }
         let g = FlowGrid.grid(d), cs = max(cfg.height, 0.05)
         func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - g.beta) * pow(r - d.RH, g.beta)) }
         // CFL limit at the inner edge, where the orbit is fastest and the cells smallest
-        let dtMax = 0.35 * g.rmin * g.dl / (sqrt(g.rmin * grav(g.rmin)) * (1 + cs) + (cfg.magnet != 0 ? 0.1 : 0))   // (0.1: the fastest Alfvén wave allowed)
-        let steps = min(max(Int((elapsed / dtMax).rounded(.up)), 1), elapsed > 2 ? 4000 : 40), dt = min(elapsed / Double(steps), dtMax)
-        if elapsed > 2 { debt = max(elapsed - Double(steps) * dt, 0) }   // (a catch-up carries on next time; a slow frame just loses time)
+        let bound = 0.35 * g.rmin * g.dl / (sqrt(g.rmin * grav(g.rmin)) * (1 + cs) + (cfg.magnet != 0 ? 0.1 : 0))   // (0.1: the fastest Alfvén wave allowed)
+        // … or, once there is one, from the flow's own fastest signal at the end of the last steps (growing by at most a quarter a time,
+        // as that was a moment ago); the bound is for the worst case anywhere, and the fastest gas is rarely where the cells are smallest
+        var dtMax = bound
+        if rate != nil {
+            let p = rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
+            var m: Float = 0; for j in 0..<FlowGrid.H { m = max(m, p[j]) }
+            if m.isFinite && m > 0 { dtMax = min(0.4 / Double(m), lastDt > 0 ? 1.25 * lastDt : bound) }
+        }
+        let most: Int
+        if let b = FlowGrid.budgetMs { most = max(1, min(elapsed > 2 ? 400 : 40, Int(b * (elapsed > 2 ? 3 : 1) / max(msPerStep, 1e-3)))) }   // (a catch-up gets three times the budget)
+        else { most = elapsed > 2 ? 4000 : 40 }
+        let steps = min(max(Int((elapsed / dtMax).rounded(.up)), 1), most), dt = min(elapsed / Double(steps), dtMax)
+        debt = min(max(elapsed - Double(steps) * dt, 0), debt)   // (what's left of a catch-up carries on next time; a slow frame just loses time)
+        lastDt = dt
         var p = params(d); p.dt = Float(dt)
         let e = cb.makeComputeCommandEncoder()!
-        e.setComputePipelineState(pso); e.setTexture(noise, index: 2)
+        e.setComputePipelineState(pso); e.setTexture(noise, index: 2); e.setBuffer(rowTable(cb.device, p), offset: 0, index: 1)
         let grid = MTLSize(width: FlowGrid.W, height: FlowGrid.H, depth: 1), tg = MTLSize(width: 16, height: 8, depth: 1)
         for _ in 0..<steps {
             let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
@@ -89,7 +130,17 @@ final class FlowGrid {
             } else { cur = c }
             time += dt
         }
+        if let rate {   // the fastest signal now, for next time
+            e.setComputePipelineState(rate); e.setBytes(&p, length: MemoryLayout<FlowParams>.stride, index: 0); e.setTexture(tex[cur], index: 0); e.setBuffer(rates, offset: 0, index: 1)
+            e.dispatchThreads(MTLSize(width: FlowGrid.H, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+        }
         e.endEncoding()
+        cb.addCompletedHandler { [weak self] c in   // (the gas has its own command buffer, so this is its time alone)
+            guard let self, c.gpuEndTime > c.gpuStartTime else { return }
+            let ms = (c.gpuEndTime - c.gpuStartTime) * 1000 / Double(steps)
+            self.gpuMs += ms * Double(steps); self.steps += steps; self.lastMs = ms * Double(steps); self.lastSteps = steps
+            self.msPerStep = 0.8 * self.msPerStep + 0.2 * ms
+        }
         return true
     }
     var now: MTLTexture { tex[cur] }
@@ -187,6 +238,7 @@ final class Renderer {
             }
         }
     }
+    private var markMap: MTLTexture?
     private var baked: ([UInt8], MTLComputePipelineState?) = ([], nil)   // what the gas map was last made from
     var bars = 0.0
     private var frame = 0, starlight: MTLBuffer
@@ -280,7 +332,7 @@ final class Renderer {
         for i in 0..<3 { for j in 0..<3 { for k in 0..<3 { let x: Double = c[k][i] * b[k][j]; m[i][j] += x } } }
         return m
     }
-    private static let kernels = ["stepFlow", "shiftFlow", "flowMeans", "bakeRings", "bakeGas", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
+    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
     private static func specialise(_ lib: MTLLibrary, _ c: [String: Double]) throws -> [String: MTLComputePipelineState] {
         let v = MTLFunctionConstantValues()
@@ -294,8 +346,10 @@ final class Renderer {
         return out
     }
 
-    var flowPSO: MTLComputePipelineState { stage["stepFlow"]! }
+    static var tiled = true   // the step from a tile in threadgroup memory (stepFlowT)
+    var flowPSO: MTLComputePipelineState { stage[Renderer.tiled ? "stepFlowT" : "stepFlow"]! }
     var shiftPSO: MTLComputePipelineState { stage["shiftFlow"]! }
+    var ratePSO: MTLComputePipelineState { stage["flowRate"]! }
     private var wanted: (Settings, () -> Void)?, building = false
     /// Puts new settings into effect, at once if nothing needs compiling. If they change faster than that, only the latest count.
     func apply(_ s: Settings, done: @escaping () -> Void) { wanted = (s.sane, done); build() }
@@ -314,7 +368,7 @@ final class Renderer {
             DispatchQueue.main.async { [self] in
                 building = false
                 if let st {
-                    if old.spin != s.spin || old.charge != s.charge || old.edge != s.edge || old.height != s.height { flow.dirty = true }
+                    if old.spin != s.spin || old.charge != s.charge || old.edge != s.edge || old.height != s.height || old.plunge != s.plunge { flow.dirty = true }
                     stage = st; constants = c; disc = d; cfg = s
                     tables()
                     done()
@@ -377,14 +431,18 @@ final class Renderer {
         let away = length(D4(u.C)) / cfg.edge   // (C's last component is 0)
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
         let size = Renderer.gasMaps[min(prefs.gas + (far ? 1 : 0), Renderer.gasMaps.count - 1)]
-        if gas.width != size.0 { gas = Renderer.gasTexture(dev, size) }
+        let fmt: MTLPixelFormat = cfg.markEddies || (cfg.fieldLines && cfg.magnet > 0) ? .rg16Float : .r16Float   // (the second channel only for markers: every ray reads this map)
+        if gas.width != size.0 || gas.pixelFormat != fmt { gas = Renderer.gasTexture(dev, size, format: fmt) }
         var level: UInt32 = gas.width > 1024 ? 2 : gas.width > 512 ? 1 : 0   // the light needs no more detail than that
         let lw = gas.width >> level
         if light.width != lw { light = Renderer.gasTexture(dev, (lw, gas.height >> level, gas.depth >> level), mips: 1, format: .r16Float) }
         // nothing to do if the gas hasn't moved: the disc is frozen, and neither the map nor the settings have changed
         var u = u
-        let moved = flow.step(cb, to: Double(u.film.w), disc, stage["stepFlow"]!, shift: stage["shiftFlow"]!, noise: flowNoise)
-        takeSnapshot(cb)
+        // the gas in a command buffer of its own (committed first, so it runs first): its GPU time is measured, for the budget
+        let fcb = queue.makeCommandBuffer()!
+        let moved = flow.step(fcb, to: Double(u.film.w), disc, flowPSO, shift: stage["shiftFlow"]!, noise: flowNoise, rate: stage["flowRate"]!)
+        takeSnapshot(fcb)
+        fcb.commit()
         var same: [UInt8] = moved ? [1] : []
         same += withUnsafeBytes(of: marksGen) { Array($0) }
         same += withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } }
@@ -406,9 +464,18 @@ final class Renderer {
         e.setTexture(noise, index: 0); e.setBuffer(flowRows, offset: 0, index: 4)
         e.setComputePipelineState(stage["bakeGas"]!); e.setTexture(swell, index: 2); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
         e.setTexture(gas, index: 1)
-        var nm = Int32(cfg.markEddies ? marks.count : 0)
-        if marks.isEmpty { var none = Marker(); e.setBytes(&none, length: MemoryLayout<Marker>.stride, index: 5) } else { e.setBytes(marks, length: marks.count * MemoryLayout<Marker>.stride, index: 5) }
-        e.setBytes(&nm, length: 4, index: 6)
+        if gas.pixelFormat == .rg16Float {   // the markers, flat: made first, for bakeGas to copy into each height
+            if markMap?.width != gas.width || markMap?.height != gas.height {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: gas.width, height: gas.height, mipmapped: false)
+                d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; markMap = dev.makeTexture(descriptor: d)
+            }
+            var nm = Int32(cfg.markEddies ? marks.count : 0)
+            if marks.isEmpty { var none = Marker(); e.setBytes(&none, length: MemoryLayout<Marker>.stride, index: 5) } else { e.setBytes(marks, length: marks.count * MemoryLayout<Marker>.stride, index: 5) }
+            e.setBytes(&nm, length: 4, index: 6); e.setTexture(markMap, index: 4)
+            e.setComputePipelineState(stage["bakeMarks"]!)
+            e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
+            e.setComputePipelineState(stage["bakeGas"]!)
+        } else { e.setTexture(markMap ?? gas, index: 4) }   // (unread)
         e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: gas.depth), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 4))
         e.endEncoding()
         let b = cb.makeBlitCommandEncoder()!; b.generateMipmaps(for: gas); b.endEncoding()
@@ -607,7 +674,7 @@ final class Viewport: NSObject, MTKViewDelegate {
             self?.inFlight.signal()
             DispatchQueue.main.async {
                 guard let s = self else { return }
-                let t = to - max(from, s.gpuDone); s.gpuDone = to   // (frames overlap on the GPU: count only this one's share)
+                let t = to - max(from, s.gpuDone) + s.r.flow.lastMs / 1e3; s.gpuDone = to   // (frames overlap on the GPU: count only this one's share; and the gas's, in its own buffer)
                 if let w = wanted, let c = cache {   // too little room for the gas the rays pass through: make more, and trace them again
                     let n = w.contents().load(as: UInt32.self)
                     if c === s.live { s.liveWanted = n }
@@ -629,6 +696,6 @@ final class Viewport: NSObject, MTKViewDelegate {
         let pace = wallpaper || prefs.fps <= 30 ? prefs.fps : gpuMs > 15.5 ? 30 : gpuMs < 12 ? prefs.fps : view.preferredFramesPerSecond
         if pace != view.preferredFramesPerSecond { view.preferredFramesPerSecond = pace }
         fps += 0.05 * (1 / max(dt, 1e-3) - fps)
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms   %d × %d", fps, gpuMs, src.w, src.h))
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f)   %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h))
     }
 }

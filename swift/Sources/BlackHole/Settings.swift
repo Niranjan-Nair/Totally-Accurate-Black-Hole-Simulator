@@ -30,7 +30,8 @@ struct Settings: Codable, Equatable {
     var fieldLines = false        // draw the field lines into the gas
     var markEddies = true         // ring the largest eddies in the gas (and count them all)
     var solver = 1.0              // the fluid's Riemann solver: 1 HLLC with the MC limiter; 0 Rusanov with minmod (the first version)
-    var fargo = false             // orbital advection (Masset 2000): no gain here, as the plunge sets the time step (docs/gas-sim-log.md)
+    var fargo = true              // orbital advection (Masset 2000): steps set by the gas's motion relative to its orbit, not by the orbit
+    var plunge = false            // simulate the gas inside the innermost stable orbit too (its fast fall sets a step ~2.5× shorter)
     // the disc's temperature (from the Rust simulator)
     var torque = 0.1              // stress at the inner edge (Agol & Krolik 2000), in units of the ISCO's; 0: Novikov–Thorne's zero-torque edge
     var returning = true          // heat the disc with its own light that the hole bends back onto it

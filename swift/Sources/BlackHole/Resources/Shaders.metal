@@ -202,6 +202,100 @@ kernel void stepFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::re
     out.write(float4(un.x, un.x * vr, un.x * r * vp, h.field != 0.0 ? un.w : 0.0), id);
 }
 
+// The same step, from a tile of cells in threadgroup memory (the same arithmetic, so the same result, faster)
+kernel void stepFlowT(constant Flow &h [[buffer(0)]], texture2d<float, access::read> U [[texture(0)]], texture2d<float, access::read> base [[texture(1)]],
+                     texture2d<float> noise [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], constant float4 *rowT [[buffer(1)]], uint2 id [[thread_position_in_grid]],
+                      uint2 lid [[thread_position_in_threadgroup]], uint2 gid [[threadgroup_position_in_grid]]) {
+    int2 size = int2(U.get_width(), U.get_height()), c = int2(id);
+    // the block's cells and two more each side, read (and made primitive, with the edges' rules) once, into threadgroup memory:
+    // each cell's step reads 9 of them, and its field 9 more (threadgroups of 16 × 8, which W and H must be multiples of)
+    threadgroup float4 tile[12][20];
+    for (uint k = lid.y * 16 + lid.x; k < 240; k += 128) {
+        int2 g = int2(int(gid.x) * 16 - 2 + int(k % 20), int(gid.y) * 8 - 2 + int(k / 20));
+        float3 p;   // (flowPrim, with the ring's radius and the reservoir from the table)
+        if (g.y >= size.y) p = float3(rowT[(g.y + 2) * 3 + 1].w, -0.003, rowT[(g.y + 2) * 3 + 2].x);
+        else {
+            int y = max(g.y, 0); float4 u = U.read(uint2((g.x + size.x) % size.x, y));
+            float sg = max(u.x, 1e-5); p = float3(sg, u.y / sg, u.z / (sg * rowT[(y + 2) * 3].x));
+            if (g.y < 0) p.y = min(p.y, 0.0);
+        }
+        tile[k / 20][k % 20] = float4(p, flowA(g, size, U));
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    auto T = [&](int dx, int dy) { return tile[int(lid.y) + 2 + dy][int(lid.x) + 2 + dx]; };
+    float4 RA = rowT[(c.y + 2) * 3], RB = rowT[(c.y + 2) * 3 + 1], RC = rowT[(c.y + 2) * 3 + 2];   // the ring's constants (FlowGrid.rowTable)
+    float eh = exp(0.5 * h.dl), dphi = 2.0 * M_PI_F / float(size.x), r = RA.x, rp = r * eh, rm = r / eh;
+    float3 w0 = T(0, 0).xyz;
+    float3 r1 = T(0, 1).xyz, r2 = T(0, 2).xyz;
+    float3 l1 = T(-0, -1).xyz, l2 = T(-0, -2).xyz;
+    float3 e1 = T(1, 0).xyz, e2 = T(2, 0).xyz;
+    float3 q1 = T(-1, -0).xyz, q2 = T(-2, -0).xyz;
+    // limited slopes, then the states either side of each of the four faces
+    bool hi = h.solver > 0.5;
+    float3 s0r = hi ? mc(w0 - l1, r1 - w0) : minmod(w0 - l1, r1 - w0), s1r = hi ? mc(r1 - w0, r2 - r1) : minmod(r1 - w0, r2 - r1), sm1r = hi ? mc(l1 - l2, w0 - l1) : minmod(l1 - l2, w0 - l1);
+    float3 s0p = hi ? mc(w0 - q1, e1 - w0) : minmod(w0 - q1, e1 - w0), s1p = hi ? mc(e1 - w0, e2 - e1) : minmod(e1 - w0, e2 - e1), sm1p = hi ? mc(q1 - q2, w0 - q1) : minmod(q1 - q2, w0 - q1);
+    float vkp = RA.z, vkm = RA.w, vk = RA.y, cs = h.cs * vk;
+    // the field here, and how much it may push: where the gas is so thin that the Alfvén speed would pass 0.1 c (in the plunge's
+    // near-vacuum), the field's push is scaled down to that, as GRMHD codes floor the density where the field dominates
+    float3 bj = 0.0;
+    if (h.field != 0.0) {   // (as flowB, from the tile)
+        float a0 = T(0, 0).w, ae = T(1, 0).w, aw = T(-1, 0).w, an = T(0, 1).w, as = T(0, -1).w;
+        bj = float3((ae - aw) / (2.0 * r * dphi), -(an - as) / (2.0 * r * h.dl), -((an + as - 2.0 * a0) / (h.dl * h.dl) + (ae + aw - 2.0 * a0) / (dphi * dphi)) / (r * r));
+    }   // (field < 0: a field, but no dynamo, for the winding test)
+    float b2 = bj.x * bj.x + bj.y * bj.y, cap = min(1.0, 0.01 * w0.x / max(b2, 1e-30)), ca = sqrt(cap * b2 / w0.x);
+    float3 Fp = hi ? hllcR(w0 + 0.5 * s0r, r1 - 0.5 * s1r, rp, h.cs * vkp, ca) : fluxR(w0 + 0.5 * s0r, r1 - 0.5 * s1r, rp, h.cs * vkp, ca);
+    float3 Fm = hi ? hllcR(l1 + 0.5 * sm1r, w0 - 0.5 * s0r, rm, h.cs * vkm, ca) : fluxR(l1 + 0.5 * sm1r, w0 - 0.5 * s0r, rm, h.cs * vkm, ca);
+    float vo = h.fargo > 0.5 ? vk : 0.0;   // the orbit the shift carries
+    // α viscosity: the r–φ shear stress carries angular momentum out through each radial face, −ν Σ r² dΩ/dr per unit length,
+    // ν = α c_s² / Ω (KerrPhysics Viscosity.faceFlux, tested on a spreading ring)
+    float rr = r * eh * eh, rl = r / (eh * eh), csp = h.cs * vkp, csm = h.cs * vkm;
+    Fp.z -= h.alpha * csp * csp / (vkp / rp) * 0.5 * (w0.x + r1.x) * rp * rp * (r1.z / rr - w0.z / r) / (rr - r);
+    Fm.z -= h.alpha * csm * csm / (vkm / rm) * 0.5 * (l1.x + w0.x) * rm * rm * (w0.z / r - l1.z / rl) / (r - rl);
+    float3 Gp = hi ? hllcP(w0 + 0.5 * s0p, e1 - 0.5 * s1p, r, cs, ca, vo) : fluxP(w0 + 0.5 * s0p, e1 - 0.5 * s1p, r, cs, ca);
+    float3 Gm = hi ? hllcP(q1 + 0.5 * sm1p, w0 - 0.5 * s0p, r, cs, ca, vo) : fluxP(q1 + 0.5 * sm1p, w0 - 0.5 * s0p, r, cs, ca);
+    float3 dU = -(rp * Fp - rm * Fm) / (r * r * h.dl) - (Gp - Gm) / (r * dphi);
+    float sig = w0.x;
+    dU.y += sig * (w0.z * w0.z + cs * cs) / r - sig * vk * vk / r;   // geometric and gravitational sources
+    // stirring: a random acceleration frozen into rings that turn at the orbital rate and slowly re-randomise, about one
+    // sound-crossing per orbit in strength
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::repeat);
+    float om = vk / r, lr = RB.x, band = RB.z, omb = RB.y;
+    float phi = (float(c.x) + 0.5) * dphi;
+    float2 uv = float2((phi - omb * h.time) / (2.0 * M_PI_F) * 5.0 + band * 0.37, lr * 3.0 + h.time * om * 0.01);
+    float2 kick = noise.sample(smp, uv).rg + noise.sample(smp, uv * 3.1 + 0.5).gr - 1.0, acc = h.force * cs * om * kick;
+    dU.y += sig * acc.x; dU.z += sig * acc.y * r;
+    float dA = 0.0;
+    if (h.field != 0.0) {
+        // Lorentz force J ẑ × B = (−J B_φ, J B_r): on the radial momentum, and as a torque on the angular momentum
+        dU.y -= cap * bj.z * bj.y; dU.z += cap * bj.z * bj.x * r;
+        // induction: carried with the gas, from upwind
+        float a0 = T(0, 0).w;
+        float dAdphi = upwind(w0.z - vo, T(-2, -0).w, T(-1, -0).w, a0, T(1, 0).w, T(2, 0).w) / dphi;
+        float dAdl = upwind(w0.y, T(-0, -2).w, T(-0, -1).w, a0, T(0, 1).w, T(0, 2).w) / h.dl;
+        // resistivity η = η_α c_s²/Ω (a magnetic Prandtl number α/η_α): lets field lines reconnect, which the winding needs to end
+        dA = -(w0.y * dAdl + (w0.z - vo) * dAdphi) / r - h.eta * cs * cs / om * bj.z;
+        // the dynamo: small loops of field, a scale height or so across, made as the stirring is and turning with the gas, as strong as
+        // gives β ≈ 2Σc_s²/B² of order 10–100 where FIELD is 1 (what 3-D simulations of the MRI settle to)
+        float2 lv = noise.sample(smp, uv * 2.3 + float2(0.21, 0.67)).rg - 0.5;
+        float s0 = RB.w, bt = sqrt(2.0 * s0 * cs * cs / 30.0);
+        dA += max(h.field, 0.0) * bt * (h.cs * r) * om * 2.0 * (lv.x + 0.5 * lv.y);
+    }
+    if (c.x >= size.x || c.y >= size.y) return;
+    float4 un = U.read(id) + h.dt * float4(dU, dA);
+    if (h.stage == 1) un = 0.5 * base.read(id) + 0.5 * un;
+    // the outermost rings relax to the reservoir, so waves leave instead of reflecting
+    float edge = smoothstep(float(size.y) * 0.93, float(size.y), float(c.y) + 0.5);
+    float3 res = float3(RB.w, 0.0, 0.0); res.yz = float2(-0.003 * res.x, res.x * r * RC.x);   // (the equilibrium orbit, as the seed's: a faster one would leave a shear layer to roll up)
+    un.xyz = mix(un.xyz, res, edge * min(1.0, h.dt * om * 4.0)); un.w *= 1.0 - edge * min(1.0, h.dt * om * 4.0);   // (the field leaves too)
+    un.x = max(un.x, 1e-4);   // floors keep the scheme alive in the near-vacuum of the plunge
+    float vr = clamp(un.y / un.x, -0.95, 0.95), vp = clamp(un.z / (un.x * r), -0.2, 0.98);
+    out.write(float4(un.x, un.x * vr, un.x * r * vp, h.field != 0.0 ? un.w : 0.0), id);
+}
+
+// FARGO (Masset 2000): each ring moved round by its orbit vk dt, exactly: a whole number of cells, then the rest as a conservative
+// shift with limited slopes (second order). With that out of the solver, it sees only the flow relative to the orbit, a few per cent
+// of it, so a vortex drifting with the gas is no longer smeared out by being carried across hundreds of cells an orbit.
+
 // FARGO (Masset 2000): each ring moved round by its orbit vk dt, exactly: a whole number of cells, then the rest as a conservative
 // shift with limited slopes (second order). With that out of the solver, it sees only the flow relative to the orbit, a few per cent
 // of it, so a vortex drifting with the gas is no longer smeared out by being carried across hundreds of cells an orbit.
@@ -221,6 +315,21 @@ kernel void shiftFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::r
 
 // Each ring's mean surface density, round the orbit (for bakeGas)
 // … and its field's mean strength (after them, in the same buffer)
+// The fastest signal across a cell, per ring, in 1/M: (|v_r| + c)/Δr + (|v_φ − v_o| + c)/(r Δφ), c the sound and Alfvén speeds,
+// v_o the orbit the shift carries (FARGO). The next steps' length is set from it (the CFL condition), not from a bound for the worst case.
+kernel void flowRate(constant Flow &h [[buffer(0)]], texture2d<float, access::read> U [[texture(0)]], device float *out [[buffer(1)]], uint j [[thread_position_in_grid]]) {
+    int W = int(U.get_width()), H = int(U.get_height());
+    if (int(j) >= H) return;
+    int2 size = int2(W, H);
+    float r = flowRadius(float(j), h), dphi = 2.0 * M_PI_F / float(W), vk = sqrt(r * flowGrav(r, h)), cs = h.cs * vk, vo = h.fargo > 0.5 ? vk : 0.0, m = 0.0;
+    for (int i = 0; i < W; i++) {
+        float3 w = flowPrim(int2(i, int(j)), size, U, h);
+        float ca = 0.0;
+        if (h.field != 0.0) { float3 bj = flowB(int2(i, int(j)), size, U, h); float b2 = bj.x * bj.x + bj.y * bj.y; ca = sqrt(min(1.0, 0.01 * w.x / max(b2, 1e-30)) * b2 / w.x); }
+        m = max(m, (abs(w.y) + cs + ca) / (r * h.dl) + (abs(w.z - vo) + cs + ca) / (r * dphi));
+    }
+    out[j] = m;
+}
 kernel void flowMeans(texture2d<float, access::read> U [[texture(0)]], device float *out [[buffer(0)]], constant Flow &h [[buffer(1)]], uint j [[thread_position_in_grid]]) {
     uint W = U.get_width(), H = U.get_height();
     if (j >= H) return;
@@ -334,32 +443,15 @@ kernel void bakeSwell(constant Uniforms &u [[buffer(0)]], texture3d<float> noise
 #define SURF 0.1
 #define RLO 0.1
 #define RSPAN (log(ROUT) - RLO)
-kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [[texture(0)]], texture3d<float, access::write> out [[texture(1)]],
-                    texture2d<float> swell [[texture(2)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
-                    constant Marker *marks [[buffer(5)]], constant int &nMarks [[buffer(6)]], uint3 id [[thread_position_in_grid]]) {
-    float3 dim = float3(out.get_width(), out.get_height(), out.get_depth()), t = (float3(id) + 0.5) / dim;
-    float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
-    if (abs(8.0 * t.z - 4.0) > 3.75) { out.write(float4(1.0), id); return; }   // (no gas there)
-    constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
-    float2 w = swell.sample(smp, float2((lr - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
-    w.x *= mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));   // tapers off towards the rim
-    float z = 8.0 * t.z - 4.0, d = clumps(phi, z, rings[id.x], noise);
-    d *= min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0);              // same gas, spread over another height
-    d *= min(rim(r + w.y) / max(rim(r), 1e-4), 6.0);
-    // The large scale, from the fluid grid: surface density over its mean round the ring, Σ / ⟨Σ⟩_φ. The disc's mean profile, and so
-    // its temperature, stay the Page–Thorne one (the grid's own drains inwards and would count the inner edge twice); the flow adds
-    // its spiral shocks, streams and clumps. Below the grid's inner edge (deep in the plunge) the gas carries the edge's structure in.
-    // FLOW: how much of it shows (1: all; 0: none).
-    if (FLOW > 0.0) {
-        constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
-        int H = int(flow.get_height());
-        float vr = log(r / fl.rmin) / (fl.dl * float(H)), v = clamp(vr, 0.002, 0.998), y = v * float(H) - 0.5;
-        int j = clamp(int(floor(y)), 0, H - 2);
-        float mean = mix(rowMean[j], rowMean[j + 1], saturate(y - float(j)));
-        float sig = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v)).x;
-        d *= pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));   // (fading out before the grid's edge, if the disc goes further)
-    }
-    float mk = 0.0;   // the gas map's second channel: where to paint markers (field lines, eddy rings) green
+// The markers, where the gas is painted green (march's paint): field lines and the eddies' rings. They are flat, so made once for each
+// (r, φ) of the gas map, not for each of its heights; bakeGas copies them into its second channel.
+kernel void bakeMarks(texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
+                      constant Marker *marks [[buffer(5)]], constant int &nMarks [[buffer(6)]], texture2d<float, access::write> out [[texture(4)]],
+                      uint2 id [[thread_position_in_grid]]) {
+    if (id.x >= out.get_width() || id.y >= out.get_height()) return;
+    float2 t = (float2(id) + 0.5) / float2(out.get_width(), out.get_height());
+    float r = exp(RLO + t.x * RSPAN), phi = t.y * 2.0 * M_PI_F;
+    float mk = 0.0;
     // LINES: the field lines drawn into the gas, as contours of A (B = ∇ × A ẑ is along them, and they crowd where it is strong):
     // a fixed spacing in A per ring, so each ring has about as many as a ring of its mean field and size would
     if (LINES > 0.0) {
@@ -383,15 +475,43 @@ kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [
             mk = max(mk, exp(-gap * gap / (w * w)));
         }
     }
+    out.write(float4(mk), id);
+}
+kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [[texture(0)]], texture3d<float, access::write> out [[texture(1)]],
+                    texture2d<float> swell [[texture(2)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
+                    texture2d<float> markMap [[texture(4)]], uint3 id [[thread_position_in_grid]]) {
+    float3 dim = float3(out.get_width(), out.get_height(), out.get_depth()), t = (float3(id) + 0.5) / dim;
+    float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
+    if (abs(8.0 * t.z - 4.0) > 3.75) { out.write(float4(1.0), id); return; }   // (no gas there)
+    constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+    float2 w = swell.sample(smp, float2((lr - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
+    w.x *= mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));   // tapers off towards the rim
+    float z = 8.0 * t.z - 4.0, d = clumps(phi, z, rings[id.x], noise);
+    d *= min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0);              // same gas, spread over another height
+    d *= min(rim(r + w.y) / max(rim(r), 1e-4), 6.0);
+    // The large scale, from the fluid grid: surface density over its mean round the ring, Σ / ⟨Σ⟩_φ. The disc's mean profile, and so
+    // its temperature, stay the Page–Thorne one (the grid's own drains inwards and would count the inner edge twice); the flow adds
+    // its spiral shocks, streams and clumps. Below the grid's inner edge (deep in the plunge) the gas carries the edge's structure in.
+    // FLOW: how much of it shows (1: all; 0: none).
+    if (FLOW > 0.0) {
+        constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
+        int H = int(flow.get_height());
+        float vr = log(r / fl.rmin) / (fl.dl * float(H)), v = clamp(vr, 0.002, 0.998), y = v * float(H) - 0.5;
+        int j = clamp(int(floor(y)), 0, H - 2);
+        float mean = mix(rowMean[j], rowMean[j + 1], saturate(y - float(j)));
+        float sig = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v)).x;
+        d *= pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));   // (fading out before the grid's edge, if the disc goes further)
+    }
+    float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id.xy).x : 0.0;   // (bakeMarks: the same for every height)
     out.write(float4(d, mk, 0.0, 0.0), id);
 }
 static inline float density(float phi, float r, float zeta, float foot, texture3d<float> gasMap) {
     constexpr sampler smp(filter::linear, mip_filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge);
     return gasMap.sample(smp, float3((log(r) - RLO) / RSPAN, phi / (2.0 * M_PI_F), (zeta + 4.0) / 8.0), level(log2(max(foot * float(gasMap.get_width()) / (1.6 * RSPAN * r), 1e-3)))).x;
 }
-static inline float markAt(float phi, float r, float zeta, float foot, texture3d<float> gasMap) {
+static inline float2 densityMark(float phi, float r, float zeta, float foot, texture3d<float> gasMap) {   // (the density, and the markers, in one read)
     constexpr sampler smp(filter::linear, mip_filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge);
-    return gasMap.sample(smp, float3((log(r) - RLO) / RSPAN, phi / (2.0 * M_PI_F), (zeta + 4.0) / 8.0), level(log2(max(foot * float(gasMap.get_width()) / (1.6 * RSPAN * r), 1e-3)))).y;
+    return gasMap.sample(smp, float3((log(r) - RLO) / RSPAN, phi / (2.0 * M_PI_F), (zeta + 4.0) / 8.0), level(log2(max(foot * float(gasMap.get_width()) / (1.6 * RSPAN * r), 1e-3)))).xy;
 }
 // marked gas shows bright green (sRGB 0.1, 1, 0.15, in XYZ), as bright on screen whatever the exposure
 static inline float3 paint(float3 c, float mk, constant Uniforms &u) {
@@ -902,8 +1022,8 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
                     // and the mapping would fold the gas over on itself in places, which a flow can't do; seen edge on, the folds show as bright webs ...
                     float k = 0.25 / max(0.458 * SIGMA, 1e-3);   // (fray.x is 0.458 σ √WISP, rms)
                     q += float3(0.5 * HR, 0.125 * HR * q.y, 0.065) * (fray.x * k);
-                    d = density(q.x, q.y, q.z, size, noise);
-                    if (MARKS > 0.0 || LINES > 0.0) mk = markAt(q.x, q.y, q.z, size, noise);
+                    if (MARKS > 0.0 || LINES > 0.0) { float2 dm = densityMark(q.x, q.y, q.z, size, noise); d = dm.x; mk = dm.y; }
+                    else d = density(q.x, q.y, q.z, size, noise);
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
                     d *= exp(fray.x - 0.5 * fray.y);
                     dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light)); got = true;
