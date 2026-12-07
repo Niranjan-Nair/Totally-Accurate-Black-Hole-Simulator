@@ -200,7 +200,8 @@ struct PanelView: View {
         Group {
             slider("Uneven surface", $m.look.swell, 0...0.5, "", f("%.2f"))
             slider("Ragged edge", $m.look.ragged, 0...2.5, "", f("%.1f M"))
-            slider("Shadows", $m.look.shadows, 0...1, "How deep the shadows are that clouds cast on each other", percent)
+            if m.look.supply > 0 { Text(String(format: "Corona heats the disc %.0f%%, from how bright it is (Duras et al. 2020)", 100 * Accretion.coronaHeating(eddington: cfg.light))).font(.caption).foregroundColor(.secondary) }
+            else { slider("Shadows", $m.look.shadows, 0...1, "How deep the shadows are that clouds cast on each other", percent) }
             slider("Speed", $m.look.speed, 0...60, "Simulated time, M per second", f("%.0f"))
         }
         Group {

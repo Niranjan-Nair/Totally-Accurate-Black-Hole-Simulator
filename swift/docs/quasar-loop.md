@@ -380,3 +380,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - The readout shows the flux on the hole and what the gas carried. 123 tests (1 new).
 - Not modelled: a truncated disc (hot inside, thin outside) is treated as a hot flow, though its thin outer part would carry little
   flux in; and flux that builds up on the hole over time (here it's the steady state).
+
+## Improvements, 6 (feature): the corona's strength from how bright the disc is (item 2)
+- With a gas supply, the share of the disc's heating that comes from its corona is no longer the "Shadows" slider (0.8 × 0.6 = 48% by
+  default) but follows from the Eddington ratio λ:
+  - the corona's share of the light, f = 4.7 / K_X, from the hard X-ray bolometric correction K_X = 7.51 [1 + (λ/0.05)^0.61]
+    (Duras et al. 2020, eq. 6, table 3; 0.31 dex scatter) over a Γ ≈ 2 spectrum from 0.1 keV to a ~200 keV cutoff (Ricci et al. 2018):
+    46% at λ 0.01, 25% at 0.1, 9% at 1;
+  - half of it shines down on the disc and ~85% is absorbed (George & Fabian 1991), so it heats the disc 26%, 12% and 4%.
+- So a quasar's cloud shadows and its echoes of the corona's flicker are fainter than before (12% at λ ≈ 0.1 against 48%). The panel
+  shows the share in place of the slider. 124 tests (1 new).

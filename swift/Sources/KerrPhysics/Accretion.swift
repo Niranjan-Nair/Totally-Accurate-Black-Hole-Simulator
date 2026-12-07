@@ -128,6 +128,24 @@ public enum Accretion {
         return .infinity
     }
 
+    /// The share of the light that a disc's corona gives out, at Eddington ratio λ = L/L_Edd. The hard X-rays' bolometric correction,
+    /// K_X = L_bol / L(2–10 keV) = 7.51 [1 + (λ/0.05)^0.61] (Duras et al. 2020, eq. 6 and table 3, 0.31 dex of scatter; fitted down to
+    /// λ ~ 0.01), and the corona's whole spectrum, a power law of photon index ≈ 2 (as much in each decade) from 0.1 keV to its cutoff
+    /// near 200 keV (Ricci et al. 2018), ln(2000)/ln(5) = 4.7 times what falls in 2–10 keV. It falls as the disc grows brighter: about
+    /// half at λ = 0.01, a quarter at 0.1, a tenth at 1.
+    public static func coronaFraction(eddington l: Double) -> Double {
+        let kx = 7.51 * (1 + pow(max(l, 0) / 0.05, 0.61))
+        return min(log(2000.0) / log(5.0) / kx, 1)
+    }
+
+    /// The share of a thin disc's heating that comes from its corona, at Eddington ratio λ: the corona gives out a share f of the light
+    /// (coronaFraction), half of it down at the disc, of which ~15% is reflected and the rest absorbed and given out again as heat
+    /// (George & Fabian 1991); the disc's own share is what is left, 1 − f
+    public static func coronaHeating(eddington l: Double) -> Double {
+        let f = coronaFraction(eddington: l), down = 0.5 * (1 - 0.15) * f
+        return down / (1 - f + down)
+    }
+
     /// The supply that gives a thin disc reaching the ISCO the luminosity `eddington` L_Edd (to set the gas from a measured luminosity)
     public static func supply(forEddington f: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0) -> Double {
         f * eddingtonLuminosity(mSun: m) / (Kerr.efficiency(a: a, q: q, j: j) * c * c) * year / mSun

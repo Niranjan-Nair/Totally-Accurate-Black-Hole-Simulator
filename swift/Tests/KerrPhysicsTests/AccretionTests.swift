@@ -98,4 +98,13 @@ final class AccretionTests: XCTestCase {
         // a stellar-mass hole's disc never does, within 10⁷ M
         XCTAssertEqual(Accretion.selfGravityRadius(supply: Accretion.supply(forEddington: 0.3, mSun: 10, a: 0.5), mSun: 10, a: 0.5), .infinity)
     }
+
+    // The corona's share falls as the disc brightens (Duras et al. 2020's K_X(λ) over a Γ = 2 spectrum from 0.1 to 200 keV)
+    func testCoronaFraction() {
+        XCTAssertEqual(Accretion.coronaFraction(eddington: 0.05), log(2000.0) / log(5.0) / (7.51 * 2), accuracy: 1e-12)   // (λ = b: K_X = 2a)
+        let f = [0.01, 0.1, 1].map { Accretion.coronaFraction(eddington: $0) }
+        XCTAssertEqual(f[0], 0.46, accuracy: 0.01); XCTAssertEqual(f[1], 0.25, accuracy: 0.01); XCTAssertEqual(f[2], 0.087, accuracy: 0.005)
+        XCTAssertGreaterThan(Accretion.coronaHeating(eddington: 0.01), Accretion.coronaHeating(eddington: 1))
+        print(String(format: "corona heats the disc: %.0f%% at λ 0.01, %.0f%% at 0.1, %.0f%% at 1", 100 * Accretion.coronaHeating(eddington: 0.01), 100 * Accretion.coronaHeating(eddington: 0.1), 100 * Accretion.coronaHeating(eddington: 1)))
+    }
 }
