@@ -258,3 +258,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - M87* preset at 230 GHz (400 × 400): net polarisation 1.4% → 1.0%, pixel-mean 34.4% → 32.2%, the EVPA pattern about the same.
   Modest, as the EHT found for M87* (much of its observed rotation is thought to come from further out than this model reaches).
 - Bug found on the way: the rays run backwards, so −u·k is negative; a sign test threw every sample away. Fixed with |u·k|.
+
+## Iteration 24 (performance): where shading's time goes (no change kept)
+- Quasar settings, 1788 × 1118, detail 3: shading ~26 ms, tracing ~19 ms, gas map ~12 ms. Shading runs every frame, so it is the target.
+- Leaving parts out: the sub-grid turbulence (eddy()) is ~60% of shading (26 → 11–12 ms without it). Within it, its texture read is
+  ~5 ms and the eddies' length along the ray ~3 ms; the corona's echo, the eddies' displacement of the gas and the node count each
+  make no clear difference.
+- Tried, measured (3 alternated pairs each) and dropped: the length along the ray once per node interval instead of per sample (same
+  picture, no clear gain); the generation choice in registers instead of a small array (same picture, no clear gain); one eddy value
+  for each pair of samples (~10% faster, but the picture changes by up to 7/255: not worth it).
+- Benchmark noise between runs is ±15–40% on this machine, which hides gains under ~10%. Next: a steadier benchmark (many frames,
+  median) before more of these.
