@@ -642,3 +642,18 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Tried splitting the step into three face-flux passes (each face worked out once, written to memory) and an update pass reading them
   back: 36–42 ms against 23–29 ms, back to back. The arithmetic saved is less than the extra memory traffic (8 floats per face written
   and read). Reverted; the benchmark stays.
+
+## 3-D gas, step 14 (feature): how much of the orbit is simulated
+- `BH_WEDGE=q`: q quarters of the orbit, the cells around it scaled with it (so the same shape). 8 orbits, β = 80, orbits 3–8:
+
+  | wedge | Maxwell/Reynolds (r 7.5–9.5, 9.5–12, 12–15.5) | α | α_mag | time |
+  |---|---|---|---|---|
+  | π/2 | 1.4, 1.5, 1.6 | 0.31, 0.34, 0.21 | 0.63–0.77 | 24 s |
+  | π | 0.9, 1.4, 2.0 | 0.43, 0.37, 0.22 | 0.65–0.80 | 63 s |
+  | 2π | 1.1, 1.7, 1.4 | 0.38, 0.38, 0.23 | 0.62–0.76 | 122 s |
+
+  Within the run-to-run scatter (±0.3 on the ratio), so the wedge isn't the cause either. Ruled out now: resolution, the inner edge,
+  the solver, the wedge. The Reynolds stress is taken as ⟨ρ v_r (v_φ − ⟨v_φ⟩_φ)⟩ at each r and z, the usual global definition.
+  What's left is the setup itself: a strong net vertical field (β = 80) with no vertical gravity drives channel flows whose radial
+  streams carry their own momentum flux, and global runs report lower ratios than boxes (~2–3, arXiv:1309.6916). I'm taking the
+  ratio as a property of this setup, not a bug, and moving on to feeding the 3-D gas into the picture (opt-in), which is the point.

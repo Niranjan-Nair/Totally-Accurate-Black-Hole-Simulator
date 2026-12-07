@@ -356,9 +356,11 @@ final class MHDDisc {
         let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om
         let beta = ProcessInfo.processInfo.environment["BH_BETA"].flatMap(Double.init) ?? 80, vA = (2 / beta).squareRoot() * cs   // (β = 2c_s²/v_A²; 80 by default)
         // (BH_GRID "nr,nφ,nz": the cells' shape; the default, 96 × 64 × 32, is H/8 × ~H/4 × H/32 at r = 10)
-        let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? "96,64,32").split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1], g[2])
+        // (BH_WEDGE: how much of the orbit, in quarters (1 by default); the cells around it scale with it, so their shape stays)
+        let wq = ProcessInfo.processInfo.environment["BH_WEDGE"].flatMap(Int.init) ?? 1
+        let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? "96,64,32").split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
         print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
-        guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
         disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
