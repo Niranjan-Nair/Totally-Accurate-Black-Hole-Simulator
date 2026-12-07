@@ -121,3 +121,12 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Known limit: with a supply on, the panel's Size is lowered to this edge and stays there if the supply is turned off.
 - I first checked against coefficients recalled from Frank, King & Raine's eq. 5.49; they weren't self-consistent (wrong from memory), so
   the tests check exact limits instead.
+
+### Iteration 12 (performance): start-up; where the frame time goes now
+- The cloud noise (0.45 s) and the fine field with its BC4 compression (~0.7 s) come out the same every time (fixed seeds), so they are
+  made once and read from ~/Library/Caches/Black Hole (2 MB + 9.6 MB). Start-up 1.98 → 1.1 s; the picture is byte-identical. Most of
+  the rest is compiling the shaders.
+- Fewer nodes per piece of ray (5 → 3 at the least): slower here and visibly different at grazing angles; reverted.
+- At the app's live 640 × 400: trace 1.3 ms, shade 2.5 ms, gas map 4 ms (detail 1) or 12 ms every other frame (detail 3), gas sim ~4 ms.
+  The app reports 18–20 ms GPU while turning either way: capped at 30 fps the GPU clocks down, so light frames take longer. Against
+  an 11 ms budget the resolution controller reads that as overload and stays at its lowest scale.

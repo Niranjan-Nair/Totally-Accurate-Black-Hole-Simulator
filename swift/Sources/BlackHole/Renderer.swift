@@ -251,8 +251,15 @@ final class Renderer {
         dev = MTLCreateSystemDefaultDevice()!
         queue = dev.makeCommandQueue()!
         let opt = MTLCompileOptions(); opt.mathMode = .fast
-        let clouds = Clouds.make(), fineBytes = dev.makeBuffer(length: FineField.NX * FineField.NY * FineField.NZ, options: .storageModeShared)!
-        let fineVar = FineField.make(into: fineBytes.contents().assumingMemoryBound(to: Int8.self))
+        // The two noise fields come out the same every time (fixed seeds): made once, then read from the caches folder
+        let clouds: (bytes: [Int8], variance: [Double])
+        if let c = Renderer.readCache("clouds-v1", Clouds.N * Clouds.N * Clouds.N) { clouds = (c.bytes.withUnsafeBytes { Array($0.bindMemory(to: Int8.self)) }, c.variance) }
+        else { clouds = Clouds.make(); Renderer.writeCache("clouds-v1", clouds.variance, clouds.bytes.withUnsafeBytes { Data($0) }) }
+        let bc = Renderer.compressFine && dev.supportsBCTextureCompression
+        let fineLevels = (0..<8).reduce(0) { n, l in n + ((FineField.NX >> l) + 3) / 4 * (((FineField.NY >> l) + 3) / 4) * max(FineField.NZ >> l, 1) * 8 }
+        let fineCached = bc ? Renderer.readCache("fine-bc4-v1", fineLevels) : nil
+        let fineBytes = dev.makeBuffer(length: fineCached == nil ? FineField.NX * FineField.NY * FineField.NZ : 1, options: .storageModeShared)!
+        let fineVar = fineCached?.variance ?? FineField.make(into: fineBytes.contents().assumingMemoryBound(to: Int8.self))
         let src = try String(contentsOfFile: shaderPath, encoding: .utf8)
         variance = clouds.variance
         constants = Renderer.constants(disc)
@@ -284,6 +291,7 @@ final class Renderer {
         noise = dev.makeTexture(descriptor: nd)!
         let fd = MTLTextureDescriptor(); fd.textureType = .type3D; fd.pixelFormat = .r8Snorm
         (fd.width, fd.height, fd.depth) = (FineField.NX, FineField.NY, FineField.NZ); fd.mipmapLevelCount = 8; fd.storageMode = .private; fd.usage = .shaderRead
+        if let c = fineCached { fine = Renderer.uploadBC4(dev, queue, c.bytes) } else {
         let fine8 = dev.makeTexture(descriptor: fd)!   // (private: laid out in tiles, so that nearby texels in 3D are near in memory)
         do {
             let cb = queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
@@ -291,7 +299,8 @@ final class Renderer {
                    sourceSize: MTLSizeMake(FineField.NX, FineField.NY, FineField.NZ), to: fine8, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOriginMake(0, 0, 0))
             b.generateMipmaps(for: fine8); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
         }
-        fine = Renderer.compressFine && dev.supportsBCTextureCompression ? Renderer.bc4(dev, queue, fine8) : fine8
+        if bc { let (t, data) = Renderer.bc4(dev, queue, fine8); fine = t; Renderer.writeCache("fine-bc4-v1", fineVar, data) } else { fine = fine8 }
+        }
         noise.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: clouds.bytes, bytesPerRow: n, bytesPerImage: n * n)
 
         flow = FlowGrid(dev); flowRows = dev.makeBuffer(length: FlowGrid.H * 8, options: .storageModePrivate)!
@@ -361,10 +370,8 @@ final class Renderer {
     /// 4 × 4 block leave an error of ~1/30 of its range, below what a sample of it adds to a pixel.
     static var compressFine = !CommandLine.arguments.contains("--nobc4")
     /// The same texture, every mip level of it compressed to BC4 (signed) on the CPU
-    static func bc4(_ dev: MTLDevice, _ queue: MTLCommandQueue, _ src: MTLTexture) -> MTLTexture {
-        let d = MTLTextureDescriptor(); d.textureType = .type3D; d.pixelFormat = .bc4_rSnorm
-        (d.width, d.height, d.depth) = (src.width, src.height, src.depth); d.mipmapLevelCount = src.mipmapLevelCount; d.storageMode = .private; d.usage = .shaderRead
-        let out = dev.makeTexture(descriptor: d)!
+    static func bc4(_ dev: MTLDevice, _ queue: MTLCommandQueue, _ src: MTLTexture) -> (MTLTexture, Data) {
+        var all = Data()
         for level in 0..<src.mipmapLevelCount {
             let w = max(src.width >> level, 1), h = max(src.height >> level, 1), z = max(src.depth >> level, 1)
             let raw = dev.makeBuffer(length: w * h * z, options: .storageModeShared)!
@@ -393,12 +400,39 @@ final class Renderer {
                     bp[(k * bh + by) * bw + bx] = word
                 } }
             }
-            let cb = queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
-            b.copy(from: blocks, sourceOffset: 0, sourceBytesPerRow: bw * 8, sourceBytesPerImage: bw * bh * 8, sourceSize: MTLSizeMake(w, h, z),
-                   to: out, destinationSlice: 0, destinationLevel: level, destinationOrigin: MTLOriginMake(0, 0, 0))
-            b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            all.append(Data(bytes: blocks.contents(), count: blocks.length))
         }
+        return (uploadBC4(dev, queue, all), all)
+    }
+    /// The fine field's BC4 texture, from its levels' blocks one after another
+    static func uploadBC4(_ dev: MTLDevice, _ queue: MTLCommandQueue, _ data: Data) -> MTLTexture {
+        let d = MTLTextureDescriptor(); d.textureType = .type3D; d.pixelFormat = .bc4_rSnorm
+        (d.width, d.height, d.depth) = (FineField.NX, FineField.NY, FineField.NZ); d.mipmapLevelCount = 8; d.storageMode = .private; d.usage = .shaderRead
+        let out = dev.makeTexture(descriptor: d)!
+        let buf = data.withUnsafeBytes { dev.makeBuffer(bytes: $0.baseAddress!, length: data.count, options: .storageModeShared)! }
+        let cb = queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
+        var off = 0
+        for level in 0..<8 {
+            let w = max(FineField.NX >> level, 1), h = max(FineField.NY >> level, 1), z = max(FineField.NZ >> level, 1), bw = (w + 3) / 4, bh = (h + 3) / 4
+            b.copy(from: buf, sourceOffset: off, sourceBytesPerRow: bw * 8, sourceBytesPerImage: bw * bh * 8, sourceSize: MTLSizeMake(w, h, z),
+                   to: out, destinationSlice: 0, destinationLevel: level, destinationOrigin: MTLOriginMake(0, 0, 0))
+            off += bw * bh * z * 8
+        }
+        b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
         return out
+    }
+    // A cache file: its variances (8 doubles), then its bytes. Read only if it is exactly the size expected.
+    private static var cacheDir: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Black Hole") }
+    static func readCache(_ name: String, _ count: Int) -> (variance: [Double], bytes: Data)? {
+        guard let d = try? Data(contentsOf: cacheDir.appendingPathComponent(name + ".bin")), d.count == 64 + count else { return nil }
+        let v = d.prefix(64).withUnsafeBytes { Array($0.bindMemory(to: Double.self)) }
+        return (v, d.subdata(in: 64..<d.count))
+    }
+    static func writeCache(_ name: String, _ variance: [Double], _ bytes: Data) {
+        guard variance.count == 8 else { return }
+        var d = variance.withUnsafeBytes { Data($0) }; d.append(bytes)
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        try? d.write(to: cacheDir.appendingPathComponent(name + ".bin"), options: .atomic)
     }   // the step from a tile in threadgroup memory (stepFlowT)
     var flowPSO: MTLComputePipelineState { stage[Renderer.tiled ? "stepFlowT" : "stepFlow"]! }
     var shiftPSO: MTLComputePipelineState { stage["shiftFlow"]! }
