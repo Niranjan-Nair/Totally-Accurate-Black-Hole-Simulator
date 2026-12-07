@@ -707,3 +707,20 @@ Iterations alternate between performance and features; each is pushed to the `ex
   mean 0.0075/255 (bright quasar from 45 M). That is the physics, not a bug: the turbulent speeds are ~3% of the orbital speed
   (δv ~ 0.3 c_s, c_s = 0.1 v_K), averaging through the height cancels most of it, and what's left shifts g by ~0.1–0.2%, below a
   display step. Kept: it's right, and costs only a texture read per node when on.
+
+## 3-D gas, step 19 (performance): a shorter wait before the turbulence
+- When the stress first appears, by seed (`BH_SEED`, in c_s; α_Maxwell in r 7.5–9.5, 9.5–12, 12–15.5 at each orbit at r = 10):
+
+  | seed | orbit 1 | orbit 2 | orbit 3 |
+  |---|---|---|---|
+  | 0.1% | 0, 0, 0 | 0.64, 0.11, 0 | 0.13, 0.33, 0.10 |
+  | 1% | 0.0006, 0, 0 | 0.89, 0.53, 0.01 | 0.11, 0.23, 0.06 |
+  | 3% | 0.006, 0, 0 | 0.78, 0.56, 0.02 | 0.15, 0.27, 0.13 |
+
+  The onset barely moves (the inner rings, turning fastest, go first whatever the seed); 1% gets the middle band turbulent an orbit
+  sooner. The app's 3-D gas now starts from 1% (still linear: ≪ c_s; the MRI still grows by itself). Tests keep 0.1%.
+- And the app gives it twice its GPU budget (8 ms) until 2.5 orbits in, as the 2-D gas has 3× while it catches up; the frame
+  budget counts it (step 17), so the picture's resolution dips for those seconds instead of the frame rate.
+- **Not measured:** another project's Rust builds (8 compilers, ~100% CPU) and its GPU program were running; `--mriticks` at 8 ms
+  read 3.1 M a second at 2 steps a batch, against 8.6 M a second at 4 ms before, and the build took 139 s against ~12. Expected
+  ~2× the warm-up rate (so ~25 s of viewing rather than ~50); to be measured on an idle machine.

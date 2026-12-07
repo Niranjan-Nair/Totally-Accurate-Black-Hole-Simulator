@@ -662,7 +662,7 @@ final class Renderer {
                     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
                     d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; deepMap = dev.makeTexture(descriptor: d)
                 }
-                deepMoved = deep.tick(budget: 0.004, map: deepMap)
+                deepMoved = deep.tick(budget: deep.warm ? 0.004 : 0.008, map: deepMap)   // (twice while the turbulence grows: ~25 s rather than ~50)
             }
         } else if deep != nil { deep = nil }
         var same: [UInt8] = moved || deepMoved ? [1] : []

@@ -247,6 +247,8 @@ final class MHDDisc {
     }
     var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
     func r(_ i: Int) -> Double { r0 + (Double(i) + 0.5) * dr }
+    static let warmOrbits = 2.5   // the app gives it twice the budget until it's this many orbits (at r = 10) in
+    var warm: Bool { t >= MHDDisc.warmOrbits * 2 * Double.pi / MHDDisc.omega(10) }
     static func omega(_ r: Double) -> Double { 1 / (r.squareRoot() * (r - 2)) }   // (Paczyński–Wiita: v_φ² = r/(r − 2)²)
 
     /// the fastest signal crossing a cell, per unit time, over the grid
@@ -422,7 +424,7 @@ final class MHDDisc {
         disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float(1e-3 * cs)
+        let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-3) * cs)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)) + eps * rnd(), eps * rnd(), 0, 0, Float(vA), 0)
         } } }
@@ -510,14 +512,14 @@ final class MHDDisc {
     }
 
     /// The app's 3-D gas (Settings.deep): the turbulent ring of --mridiscturb (r 6–18 M in Paczyński–Wiita gravity, a quarter of the
-    /// orbit, h = 0.1, β = 80), started from weak noise: the MRI takes ~2 orbits at r = 10 (~1 minute at 4 ms a frame) to grow
+    /// orbit, h = 0.1, β = 80), started from weak noise (1% of c_s): turbulent by ~2 orbits at r = 10
     static func forApp(dev: MTLDevice) -> MHDDisc? {
         let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = (2.0 / 80).squareRoot() * cs, n = (96, 64, 32)
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
         disc.bz0 = vA
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float(1e-3 * cs)
+        let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-2) * cs)   // (1% of c_s: still linear; the MRI starts ~half an orbit sooner than from 0.1%)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)) + eps * rnd(), eps * rnd(), 0, 0, Float(vA), 0)
         } } }
