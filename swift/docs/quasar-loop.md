@@ -328,3 +328,12 @@ Iterations alternate between performance and features; each is pushed to the `ex
   (`sane`); the app does. Renders with --look must set those themselves.
 - Also added (unverified): BH_FPSLOG prints the app's frame rate every 2 s. Launched from here the app printed nothing in 40 s,
   probably because its window wasn't being drawn.
+
+## Improvements, 1: the gas supply now really sets the disc's thickness and edge (bug fix)
+- `Settings.sane` worked out the thickness (Accretion.thickness) and the self-gravity edge from the supply, then its last line
+  clamped `self.height` and `self.edge` (the sliders' values) back over them. So since those were added, the slider, not the physics,
+  had set the thickness the renderer was given (HR, the cap on the radial profile HPEAK), in the app and in stills alike; and the edge
+  never moved in to where the disc turns self-gravitating. Now it clamps what the supply set.
+- 10⁸ Suns: 0.2 Suns a year now gives H/R 0.087 (it was the slider's 0.03); 0.5 and more reach the renderer's cap, 0.15. The quasar's
+  inner disc is thicker, and from 20° above the plane it hides most of the shadow (shots/24-quasar-thickness-from-supply.png).
+- Correction to iteration 29's note: stills do apply `sane`. It was this bug that made their thickness the slider's.

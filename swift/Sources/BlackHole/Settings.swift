@@ -89,7 +89,7 @@ struct Settings: Codable, Equatable {
             // the disc ends where its own gravity takes over (Toomre Q < 1) and it breaks up into stars, if that is nearer than its edge
             if st.thinDisc { s.edge = min(edge, max(Settings.selfGravity(supply, mass, s.spin, s.charge), 12)) }
         }
-        s.edge = min(max(edge, 12), 1000); s.height = min(max(height, 0.005), 0.15); s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
+        s.edge = min(max(s.edge, 12), 1000); s.height = min(max(s.height, 0.005), 0.15); s.fov   // (s.: what the supply set above, not the slider's) = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s
     }
 }
