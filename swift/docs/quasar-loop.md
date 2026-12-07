@@ -428,3 +428,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - The readout gives r_sph, r_ph and its temperature. Not drawn: an opaque wind dims everything behind it, the disc's light included,
   which is shaded in a later pass from the stored ray pieces; that needs the pieces to carry the wind's depth. Next for this item.
 - 127 tests (3 new: r_sph, no wind for a quasar, Ṁ/M scaling, r_ph ∝ ṁ^{3/2}).
+
+## Improvements, 10 (performance, no change kept): where the fine turbulence's cost really is (item 13)
+- Bright quasar, 1788 × 1118, shading alone (`--shadebench 40`, GPU otherwise idle): 14.0 ms with the fine turbulence, 6.7 ms without
+  (fray = 0). But eddy() itself is not that 7 ms:
+  - one random pick shared by the SIMD group (coherent mip level and generation reads): 14.0 ms, unchanged;
+  - its 3-D texture read replaced by arithmetic: 14.0 ms, unchanged;
+  - eddy() returning 0 at once, the setting left on: 14.5–16 ms, unchanged.
+- The cost is what the setting turns on elsewhere: spreading a pixel's samples over 3 × 3 pixels (`spread`), so that flat eddies cut at
+  a slant don't show as rows of slices. Cheaper would mean those artefacts back, so nothing is kept. The earlier "eddy() is 60% of
+  shading" was this, misattributed.
