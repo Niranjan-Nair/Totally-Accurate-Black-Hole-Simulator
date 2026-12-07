@@ -252,7 +252,8 @@ final class Renderer {
     private var baked: ([UInt8], MTLComputePipelineState?) = ([], nil)   // what the gas map was last made from
     var bars = 0.0
     private var frame = 0, starlight: MTLBuffer
-    private var hdr: MTLTexture?, image: MTLTexture?, fresh: MTLTexture?, back: MTLTexture?
+    private(set) var hdr: MTLTexture?
+    private var image: MTLTexture?, fresh: MTLTexture?, back: MTLTexture?
     private var meter = 0.0
 
     init(shaderPath: String) throws {

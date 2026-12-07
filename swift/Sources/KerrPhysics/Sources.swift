@@ -58,7 +58,7 @@ public enum Sources {
             disk: 3,
             mdot: a(1e-5, "about 10⁻⁵ Eddington (EHT 2019 paper V)"),
             fcol: 1.0,
-            ne0: 1e6,
+            ne0: 2.4e6,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
             rHigh: 160.0,
             jet: 1.0,
             ring: (42.0, 3.0)
@@ -73,7 +73,7 @@ public enum Sources {
             disk: 3,
             mdot: a(1e-8, "about 10⁻⁸ Eddington (EHT 2022 paper V)"),
             fcol: 1.0,
-            ne0: 3e7,
+            ne0: 1.9e7,   // set so the 230 GHz picture's total flux is the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
             rHigh: 10.0,
             jet: 0.0,
             ring: (51.8, 2.3)

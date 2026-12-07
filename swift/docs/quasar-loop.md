@@ -357,3 +357,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - New: `--preset NAME` for stills, applied the same way as the menu. shots/25-presets.png: all five from the bright-quasar settings.
 - Still wrong: Sgr A*'s 230 GHz emission is far too extended (bright out to several ring radii); its hot flow's density profile needs
   checking against the EHT's models.
+
+## Improvements, 4: the radio presets' densities fitted to the measured 230 GHz flux
+- New `--flux` (with `--preset`): the radio picture's total flux, S = Σ (2kν²/c²) T_b dΩ, with each pixel's solid angle at the source's
+  distance. `--ne0` and `--rhigh` override the preset's, to fit them.
+- As the EHT's own model libraries do, the density is set so the picture's flux is the measured one. Before: M87* gave 0.11 Jy
+  (measured 0.5), Sgr A* 5.1 Jy (measured 2.4). Fitted: M87* n_e0 2.4×10⁶ → 0.498 Jy; Sgr A* 1.9×10⁷ → 2.41 Jy.
+- Tried R_high = 160 for Sgr A* (the EHT's favoured MAD models, 2022 paper V): in this model the electrons are then so cold that 2.4 Jy
+  needs n_e0 7×10⁹, and the whole flow turns opaque. That's the model's limit (its plasma β is fixed, where MAD flows have β ≲ 1 and
+  R_high barely matters), so Sgr A* keeps R_high = 10, which paper V also allows.
+- Sgr A*'s glow is now a ring with fainter emission round it (shots/26-radio-flux-fitted.png), no longer a white blob.

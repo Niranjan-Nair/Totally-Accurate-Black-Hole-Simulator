@@ -18,6 +18,7 @@ var presetFlight: Flight?
 if let n = opt("--preset") {
     guard let src = Sources.all.first(where: { $0.name == n }) else { fputs("--preset: one of \(Sources.all.map(\.name))\n", stderr); exit(1) }
     let (l, f) = cfg.preset(src); cfg = l; presetFlight = f
+    if let v = opt("--ne0").flatMap(Double.init) { cfg.ne0 = v }; if let v = opt("--rhigh").flatMap(Double.init) { cfg.rHigh = v }   // (to fit them)
 }
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
 let wallStill = opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
@@ -234,6 +235,21 @@ func renderStill(_ path: String) -> Never {
             cb.commit(); cb.waitUntilCompleted(); ts.append((cb.gpuEndTime - cb.gpuStartTime) * 1e3)
         }
         ts.sort(); print(String(format: "shadebench: median %.2f ms  (quartiles %.2f–%.2f, min %.2f) over %d frames", ts[n / 2], ts[n / 4], ts[3 * n / 4], ts[0], n))
+    }
+    if args.contains("--flux"), cfg.hot, let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr {
+        // the radio picture's total flux, S = Σ (2kν²/c²) T_b dΩ (T_b as the EHT defines it, Rayleigh–Jeans), at the source's distance
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
+        d.storageMode = .shared
+        let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
+        b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        var px = [Float16](repeating: 0, count: h.width * h.height * 4)
+        s.getBytes(&px, bytesPerRow: h.width * 8, from: MTLRegionMake2D(0, 0, h.width, h.height), mipmapLevel: 0)
+        var tb = 0.0, peak = 0.0
+        for i in 0..<(h.width * h.height) { let v = Double(px[i * 4]); if v.isFinite { tb += v; peak = max(peak, v) } }
+        let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12   // rad per M
+        let pix = cfg.fov * Double.pi / 180 * cam.dist / Double(h.width) * tg                       // rad per pixel, at the source
+        let jy = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
+        print(String(format: "flux at %.0f GHz: %.3g Jy  (peak T_b %.3g×10⁹ K, n_e0 %.3g, R_high %.0f)", cfg.nu / 1e9, jy, peak, cfg.ne0, cfg.rHigh))
     }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
     if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)
