@@ -569,3 +569,21 @@ Iterations alternate between performance and features; each is pushed to the `ex
   scales; a few per cent disturbance remains in the innermost ring; and 5 orbits of averaging over bursts.
 - Cost: 8 orbits of r = 10 (1,270 M), 25,800 steps, 18 s.
 - Next (performance): more even cells (radial resolution up, vertical down), which also tests the resolution explanation above.
+
+## 3-D gas, step 9 (performance, no gain): more even cells, and what they show
+- The time step now uses the sum of the three directions' Courant numbers, the condition for an unsplit scheme (was the largest
+  one). Even grids, where all three are alike, blew up in 10–20 steps without it. On the default grid (z-dominated) it costs 35% more
+  steps (34,700 against 25,800 for 8 orbits); `--mridisc` unchanged within 1%.
+- `BH_GRID "nr,nφ,nz"` selects the 3-D ring's grid. 8 turbulent orbits, orbits 3–8 averaged:
+
+  | grid (cells at r = 10) | r 7.5–9.5: M/R, α_mag | 9.5–12 | 12–15.5 | time |
+  |---|---|---|---|---|
+  | 96 × 64 × 32 (H/8 × H/4 × H/32) | 1.0, 0.59 | 1.3, 0.68 | 1.4, 0.76 | 20 s |
+  | 192 × 128 × 32 (H/16 × H/8 × H/32) | 1.1, 0.63 | 1.5, 0.72 | 1.0, 0.65 | 110 s |
+  | 192 × 128 × 16 | blew up after 30 steps (not understood) | | | |
+
+- So twice the radial and azimuthal resolution leaves Maxwell/Reynolds (~1–1.5 against the published 3–4) and α_mag (~0.6–0.7
+  against ~0.4) where they were: resolution at this level isn't the explanation step 8 guessed. Still to test: the inner ring's
+  remaining disturbance, a longer average, a weaker net field (β = 80 here; the published runs are mostly weaker-field), and how
+  δv_φ is measured (a mean over φ at each r and z).
+- No speed gain: the finer even grid costs 5.5× more. The default stays.

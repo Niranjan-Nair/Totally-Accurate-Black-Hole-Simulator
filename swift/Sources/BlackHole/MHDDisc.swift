@@ -159,7 +159,7 @@ final class MHDDisc {
             let b2: Double = Double(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]) / d, f = (cs * cs + b2).squareRoot()
             let vk: Double = fargo ? r(i) * MHDDisc.omega(r(i)) : 0
             let a: Double = (abs(Double(c[1])) / d + f) / dr, b: Double = (abs(Double(c[2]) / d - vk) + f) / (r(i) * dphi), e: Double = (abs(Double(c[3])) / d + f) / dz
-            m = max(m, a, b, e)
+            m = max(m, a + b + e)   // (an unsplit scheme: the three directions' Courant numbers add)
         } } }
         return m
     }
@@ -264,7 +264,10 @@ final class MHDDisc {
     /// unstratified net-flux runs give α_mag ≈ 0.4 once resolved and Maxwell/Reynolds ≈ 3–4 (Sorathia et al. 2012; Hawley, Guan &
     /// Krolik 2011)
     static func turbulence(dev: MTLDevice, orbits: Double) {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs, n = (96, 64, 32)
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs
+        // (BH_GRID "nr,nφ,nz": the cells' shape; the default, 96 × 64 × 32, is H/8 × ~H/4 × H/32 at r = 10)
+        let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? "96,64,32").split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1], g[2])
+        print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2)")
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
         disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
