@@ -874,3 +874,22 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the cells in any direction, by the solver (step 12), the wedge (14) or the definition. That is the range global simulations
   with a net vertical field report (~3:1 and ~2:1, arXiv:1309.6916), not the ~4–5 of shearing boxes, which this isn't. α_mag
   0.2–0.36 against ~0.4: a little low. Taken as this setup's answer; the investigation is closed.
+
+## 3-D gas, step 30 (feature): why the thick flow died, and a thick flow that lives
+- `--mridiscturb` now prints, each orbit, the gas mass in r 9.5–12 (over its start), β there, and the mean B_z (over the start's).
+- **Cause.** With the start's net vertical field at β = 80, the first channel burst (α up to 0.6–0.7) blows ~80% of the gas
+  out of the band and carries off the net flux (⟨B_z⟩ 1 → ~0), thin or thick: h = 0.1 keeps 18% of its mass, h = 0.2 23%. The
+  thin ring then sustains zero-net-flux turbulence (steps 27–29's α ~0.02–0.06); thicker flows (h = 0.15, 0.2, 0.3) don't, and
+  decay to α ~0.005. β = 80 net flux is far stronger than published stratified runs (Bai & Stone 2013, ApJ 767, 30:
+  β₀ = 10³–10⁵); it is close to a magnetically arrested state.
+- **A thick flow that lives:** h = 0.2, 96 × 64 × 64 (16 heights per H), 12 orbits:
+
+  | β at start | burst (peak α_Maxwell) | mass left at 12 orbits | ⟨B_z⟩ | α from orbit 5 | Maxwell/Reynolds | α_mag |
+  |---|---|---|---|---|---|---|
+  | 400 | 0.23 | 0.27 | −0.2 | dies to ~0.008 | 2.2–3.4 | 0.37–0.38 |
+  | 1600 | 0.04 | 0.55 | 0.04–0.8 | 0.017–0.030, sustained | 4.0–6.4 | 0.32–0.40 |
+
+  At β = 1600 the turbulence holds through 12 orbits with α_mag ≈ 0.4. Caveat: the band still loses ~45% of its gas in 12
+  orbits, faster than viscous spreading at α 0.03 (~130 orbits); likely radial exchange with the damping zones. Not yet tried
+  longer. The app's thin ring still starts at β = 80 (its maps are relative to each radius's mean, so its mass loss doesn't
+  show, but its first orbits are the burst).

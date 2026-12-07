@@ -462,12 +462,12 @@ final class MHDDisc {
         var strictSum = [0.0, 0.0, 0.0]
         var midB = 0.0, midP = 0.0, topB = 0.0, topP = 0.0   // (stratified: magnetic against gas pressure, |z| < H and |z| > 1.5H, r 9.5–12)
         let bands: [(Double, Double)] = [(7.5, 9.5), (9.5, 12), (12, 15.5)], orbit = 2 * Double.pi / om
-        var sums = [[Double]](repeating: [0, 0, 0, 0], count: 3), samples = 0, clock = Date()
+        var sums = [[Double]](repeating: [0, 0, 0, 0], count: 3), samples = 0, clock = Date(), mass0 = 0.0   // (mass: r 9.5–12, against its first sample; ⟨B_z⟩ there, over the start's)
         print("  orbit    α_Maxwell (3 bands: r 7.5–9.5, 9.5–12, 12–15.5)     α_Reynolds")
         while disc.t < orbits * orbit {
             disc.advance(by: orbit / 8)
             if disc.t > 1e300 { print("mridiscturb: went bad"); return }
-            let c = disc.cells; var now = [[Double]](repeating: [0, 0, 0, 0], count: 3), strict = [0.0, 0.0, 0.0]
+            let c = disc.cells; var now = [[Double]](repeating: [0, 0, 0, 0], count: 3), strict = [0.0, 0.0, 0.0], bzSum = 0.0, cnt = 0.0
             for i in 0..<n.0 {
                 let r = disc.r(i); guard let b = bands.firstIndex(where: { r >= $0.0 && r < $0.1 }) else { continue }
                 for k in 0..<n.2 {
@@ -479,14 +479,16 @@ final class MHDDisc {
                         now[b][0] -= br * bp; now[b][1] += d * Double(x[1]) / d * (Double(x[2]) / d - mv)
                         strict[b] += d * (Double(x[1]) / d - mr) * (Double(x[2]) / d - mv)   // (ρ δv_r δv_φ: both means taken out)
                         now[b][2] += cs * cs * d; now[b][3] += 0.5 * (br * br + bp * bp + bz * bz)
+                        if b == 1 { bzSum += bz; cnt += 1 }
                         if strat && b == 1 && disc.t / orbit > 3 { let z = abs(zc(k)) * om / cs; if z < 1 { midB += 0.5 * (br * br + bp * bp + bz * bz); midP += cs * cs * d } else if z > 1.5 { topB += 0.5 * (br * br + bp * bp + bz * bz); topP += cs * cs * d } }
                     }
                 }
             }
             let o = disc.t / orbit
+            if mass0 == 0 { mass0 = now[1][2] }
             if Int((o * 8).rounded()) % 8 == 0 {
-                print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
-                             now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2]))
+                print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f     mass %.2f  β %.1f  ⟨B_z⟩ %.2f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
+                             now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2], now[1][2] / mass0, now[1][2] / max(now[1][3], 1e-30), bzSum / max(cnt, 1) / vA))
             }
             if o > ProcessInfo.processInfo.environment["BH_AVGFROM"].flatMap(Double.init) ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] }; strictSum[b] += strict[b] }; samples += 1 }
         }
