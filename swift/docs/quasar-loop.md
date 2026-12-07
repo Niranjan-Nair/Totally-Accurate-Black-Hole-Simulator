@@ -546,3 +546,26 @@ Iterations alternate between performance and features; each is pushed to the `ex
   predicted); once turbulent, 7,196 against 7,464 (4%): then the fast magnetosonic speed across the thin vertical cells (dz = H/32,
   against dr = H/8 and r dφ ≈ H/4) sets the step. Wall time 4.2 → 3.8 s (the shift costs a pass).
 - So the next gain is in the grid's shape, not the scheme: the vertical cells are 4–8× thinner than the others.
+
+## 3-D gas, step 8 (feature): the global ring turns turbulent; two fixes found on the way
+- **Fixed, a sign error of mine in step 5's orbital advection:** the flux that was meant to cancel the shift's transport of B_φ and ψ
+  had the shift's own sign, so it doubled it, and the inner ring (fastest orbit) ran away first: that, not the boundary, was what
+  blew step 5 up. Corrected: `--mridisc` unchanged within 1–3%, 5,883 steps (was 7,921).
+- **Fixed:** past the radial edges, the ghost cells are now the equilibrium disc at their own radius (as de Val-Borro et al. 2006 pair
+  with their damping zones), not a copy of the edge cell, whose orbit is too slow for a ring further in.
+- **The time step is rechecked every 10 steps** (was 50): as the MRI saturates, the fastest speed jumps ~10% within 20 steps, and a
+  step that stale broke the CFL limit.
+- `--mridiscturb [--orbits N]`: the ring from 10⁻³ c_s noise, β = 80 net vertical field. Turbulent from orbit 2, angular momentum
+  carried outward (positive stress) everywhere. Averaged over φ, z and orbits 3–8 (of r = 10):
+
+  | r | α | Maxwell | Reynolds | Maxwell/Reynolds | α_mag |
+  |---|---|---|---|---|---|
+  | 7.5–9.5 | 0.32 | 0.165 | 0.156 | 1.1 | 0.64 |
+  | 9.5–12 | 0.30 | 0.163 | 0.135 | 1.2 | 0.71 |
+  | 12–15.5 | 0.21 | 0.125 | 0.079 | 1.6 | 0.73 |
+
+  Published global runs: Maxwell/Reynolds ≈ 3–4 and α_mag ≈ 0.4 once resolved (Sorathia et al. 2012; Hawley, Guan & Krolik 2011).
+  So the Reynolds stress is ~2–3× too strong. Likely causes, untested: the radial cells (H/8) are coarse for the turbulence's radial
+  scales; a few per cent disturbance remains in the innermost ring; and 5 orbits of averaging over bursts.
+- Cost: 8 orbits of r = 10 (1,270 M), 25,800 steps, 18 s.
+- Next (performance): more even cells (radial resolution up, vertical down), which also tests the resolution explanation above.

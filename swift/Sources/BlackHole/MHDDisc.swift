@@ -23,10 +23,16 @@ final class MHDDisc {
     struct C { float d, mr, mp, mz, br, bp, bz, psi; };
     struct W { float4 a, b; };
     static inline int idx(int i, int j, int k, int4 n) { return (k * n.y + j) * n.x + i; }
-    // r: the edge cells repeated (gas leaves freely); φ (a wedge) and z: periodic
+    // r: past the edges, the equilibrium disc at that radius (what the damping zones relax towards: de Val-Borro et al. 2006); with
+    // the zones off, the edge cells repeated. φ (a wedge) and z: periodic
     static inline C at(device const C *U, int i, int j, int k, constant D &p) {
-        int4 n = p.n; i = clamp(i, 0, n.x - 1); j = (j % n.y + n.y) % n.y; k = (k % n.z + n.z) % n.z;
-        return U[idx(i, j, k, n)];
+        int4 n = p.n; j = (j % n.y + n.y) % n.y; k = (k % n.z + n.z) % n.z;
+        if ((i < 0 || i >= n.x) && p.zone > 0.0) {
+            float r = p.g.x + (float(i) + 0.5) * p.g.y; C c;
+            c.d = 1.0; c.mr = 0.0; c.mp = sqrt(r) / (r - 2.0); c.mz = 0.0; c.br = 0.0; c.bp = 0.0; c.bz = p.bz0; c.psi = 0.0;
+            return c;
+        }
+        return U[idx(clamp(i, 0, n.x - 1), j, k, n)];
     }
     static inline W prim(C c) { W w; float d = max(c.d, 1e-6); w.a = float4(d, c.mr / d, c.mp / d, c.mz / d); w.b = float4(c.br, c.bp, c.bz, c.psi); return w; }
     static inline float4 mc(float4 l, float4 m, float4 r) {
@@ -52,8 +58,8 @@ final class MHDDisc {
         F[4 + ax] = 0.5 * (pl + pr) - 0.5 * ch * (br - bl);
         F[7] = ch * ch * (0.5 * (bl + br)) - 0.5 * ch * (pr - pl);
         // the shift carries everything along the orbit, but the field's component along the face normal (B_φ) and ψ have no such
-        // transport in their equations: their fluxes give it back, so that it cancels
-        F[4 + ax] += vf * 0.5 * (bl + br); F[7] += vf * 0.5 * (pl + pr);
+        // transport in their equations: their fluxes take it away again (a flux −v_K B_φ: the shift's own transport, reversed), so it cancels
+        F[4 + ax] -= vf * 0.5 * (bl + br); F[7] -= vf * 0.5 * (pl + pr);
     }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
@@ -161,6 +167,13 @@ final class MHDDisc {
         let end = t + span, hmin = min(dr, r0 * dphi, dz)
         while t < end - 1e-9 {
             let rate = maxRate()
+            if ProcessInfo.processInfo.environment["BH_DBG"] != nil {
+                let u = cells; var best = [Float](repeating: 0, count: 8), wh = [(Int, Int, Int)](repeating: (0, 0, 0), count: 8)
+                for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let c = u[(k * n.1 + j) * n.0 + i]
+                    for m in 0..<8 { var v = abs(c[m]); if m == 2 { v = abs(c[2] / c[0] - Float(r(i) * MHDDisc.omega(r(i)))) }; if m == 0 { v = abs(c[0] - 1) }
+                        if !(v <= best[m]) { best[m] = v.isFinite ? v : .infinity; wh[m] = (i, j, k) } } } } }
+                print("dbg t \(t) steps \(steps) rate \(rate):", (0..<8).map { String(format: "%.2e@%d,%d,%d", best[$0], wh[$0].0, wh[$0].1, wh[$0].2) }.joined(separator: " "))
+            }
             guard rate.isFinite, rate > 0 else { print(String(format: "mridisc: the gas went bad at t = %.1f (after %d steps)", t, steps)); t = .infinity; return }
             let dt0 = cfl / rate, left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
@@ -168,7 +181,7 @@ final class MHDDisc {
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
                       ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0)
             let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
-            for _ in 0..<min(k, 50) {
+            for _ in 0..<min(k, ProcessInfo.processInfo.environment["BH_CHUNK"].flatMap(Int.init) ?? 10) {   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
                 let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
                 p.stage = 0
                 e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[a], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[b], offset: 0, index: 3)
@@ -243,5 +256,56 @@ final class MHDDisc {
                          r, qr, got, xs.count, want, 100 * (got / want - 1)))
         }
         print(String(format: "mridisc: %d steps (%d in the first orbit, quiet; %d after), %.1f s", disc.steps, firstOrbit, disc.steps - firstOrbit, Date().timeIntervalSince(clock)))
+    }
+
+    /// --mridiscturb [--orbits N]: the --mridisc ring seeded with 10⁻³ c_s noise and left to go turbulent; then, in radial bands clear
+    /// of the damping zones, averaged over φ, z and time (after orbit 3 of r = 10): the Maxwell stress −B_rB_φ and the Reynolds stress
+    /// ρv_r δv_φ (δv_φ from the ring's own mean at that r and z), each over the pressure, and α_mag = −B_rB_φ/(B²/2). Global
+    /// unstratified net-flux runs give α_mag ≈ 0.4 once resolved and Maxwell/Reynolds ≈ 3–4 (Sorathia et al. 2012; Hawley, Guan &
+    /// Krolik 2011)
+    static func turbulence(dev: MTLDevice, orbits: Double) {
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs, n = (96, 64, 32)
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
+        disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
+        var seed: UInt64 = 5
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let u = disc.cells, eps = Float(1e-3 * cs)
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)) + eps * rnd(), eps * rnd(), 0, 0, Float(vA), 0)
+        } } }
+        let bands: [(Double, Double)] = [(7.5, 9.5), (9.5, 12), (12, 15.5)], orbit = 2 * Double.pi / om
+        var sums = [[Double]](repeating: [0, 0, 0, 0], count: 3), samples = 0, clock = Date()
+        print("  orbit    α_Maxwell (3 bands: r 7.5–9.5, 9.5–12, 12–15.5)     α_Reynolds")
+        while disc.t < orbits * orbit {
+            disc.advance(by: orbit / 8)
+            if disc.t > 1e300 { print("mridiscturb: went bad"); return }
+            let c = disc.cells; var now = [[Double]](repeating: [0, 0, 0, 0], count: 3)
+            for i in 0..<n.0 {
+                let r = disc.r(i); guard let b = bands.firstIndex(where: { r >= $0.0 && r < $0.1 }) else { continue }
+                for k in 0..<n.2 {
+                    var mv = 0.0
+                    for j in 0..<n.1 { let x = c[(k * n.1 + j) * n.0 + i]; mv += Double(x[2] / x[0]) }
+                    mv /= Double(n.1)
+                    for j in 0..<n.1 {
+                        let x = c[(k * n.1 + j) * n.0 + i], d = Double(x[0]), br = Double(x[4]), bp = Double(x[5]), bz = Double(x[6])
+                        now[b][0] -= br * bp; now[b][1] += d * Double(x[1]) / d * (Double(x[2]) / d - mv)
+                        now[b][2] += cs * cs * d; now[b][3] += 0.5 * (br * br + bp * bp + bz * bz)
+                    }
+                }
+            }
+            let o = disc.t / orbit
+            if Int((o * 8).rounded()) % 8 == 0 {
+                print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
+                             now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2]))
+            }
+            if o > 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] } }; samples += 1 }
+        }
+        guard samples > 0 else { return }
+        for (b, band) in bands.enumerated() {
+            let m = sums[b][0] / sums[b][2], r = sums[b][1] / sums[b][2]
+            print(String(format: "mridiscturb: r %.1f–%.1f: α = %.3f (Maxwell %.3f, Reynolds %.3f): Maxwell/Reynolds %.1f (≈ 3–4), α_mag = %.2f (≈ 0.4)",
+                         band.0, band.1, m + r, m, r, m / r, sums[b][0] / sums[b][3]))
+        }
+        print(String(format: "mridiscturb: %d steps, %.0f s", disc.steps, Date().timeIntervalSince(clock))); clock = Date()
     }
 }
