@@ -695,7 +695,7 @@ static float besselK2(float x) {   // K₂ = K₀ + 2K₁/x (Abramowitz & Stegun
 static float synchAlpha(float n, float B, float th, float nu) {
     if (th < 0.08 || n <= 0.0 || B <= 0.0) return 0.0;
     float nuc = E_ESU * B / (2.0 * M_PI_F * ME_G * C_CGS), x = 2.0 * nu / (3.0 * nuc * th * th);
-    if (x > 3.0e5) return 0.0;
+    if (x > 1.0e4) return 0.0;   // (by then exp(−1.89 x^⅓) < 10⁻¹⁷: nothing, and the Bessel function costs)
     float m = 4.0505 * pow(x, -1.0 / 6.0) * (1.0 + 0.40 * pow(x, -0.25) + 0.5316 * rsqrt(x)) * exp(-1.8899 * pow(x, 1.0 / 3.0));
     return n * (E_ESU * E_ESU) * m / (3.46410162 * C_CGS * nu * th * ME_G * besselK2(1.0 / th));
 }
@@ -823,7 +823,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             if (Eem > 1e-4 && Eem < 200.0) {
                 float g = 1.0 / Eem, al = synchAlpha(n, B, the, NU / g) * Eem * RG, w = al * g * the * (ME_G * C_CGS * C_CGS / KB_CGS) * 1e-9;
                 aSum += al; sSum += w;
-                if (POL > 0.0) {
+                if (POL > 0.0 && w > 0.0) {   // (the polarisation's transport is the costly part: only where there is light)
                     float4 uc = fromBL(x, float4(ut, ur, 0.0, uphi), r), bc = fromBL(x, bBL, r);
                     float2 ke = kappaWP(x, r, k4, epsilon3(lowerChart(x, uc, r), lowerChart(x, k4, r), lowerChart(x, bc, r)));
                     // of the screen's directions, the one whose κ is a real multiple of the emitted κ
@@ -848,7 +848,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                 if (Eem > 1e-4 && Eem < 200.0) {
                     float g = 1.0 / Eem, al = synchAlpha(n, B, the, NU / g) * Eem * RG, ww = al * g * the * (ME_G * C_CGS * C_CGS / KB_CGS) * 1e-9;
                     aSum += al; sSum += ww;
-                    if (POL > 0.0) {
+                    if (POL > 0.0 && ww > 0.0) {
                         float4 uc = fromBL(x, float4(ut, ut * vr, 0.0, ut * om), r), bc = fromBL(x, bBL, r);
                         float2 ke = kappaWP(x, r, k4, epsilon3(lowerChart(x, uc, r), lowerChart(x, k4, r), lowerChart(x, bc, r)));
                         float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
@@ -876,7 +876,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                 float tb = exp(lnJ - lnA + 84.0733 - 2.0 * lnNu);   // j/α · c²/2kν² (ln c²/2k = 84.0733), K
                 float ww = al * g * tb * 1e-9;
                 aSum += al; sSum += ww;
-                if (POL > 0.0) {
+                if (POL > 0.0 && ww > 0.0) {
                     // The field: along the jet, wound into a helix by the turning field lines, B_φ / B_p = −Ω_F R (Blandford & Znajek
                     // 1977; it trails the rotation). Electrons N(γ) ∝ γ^−3 give (s+1)/(s+7/3) = 75% where the jet is thin to its own
                     // light, and ~10% at right angles to that where it is opaque (Pacholczyk 1970): here by its depth across its width.

@@ -193,3 +193,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - M87*-like (φ = 47): near the base, where Ω_F R < 1 and the field runs along the jet, the E-vectors lie across it, strongly polarised.
   Quasar (φ = 47): opaque at 230 GHz, so short ticks. (shots/19-jet-polarisation.png)
 - Not yet: Faraday rotation and depolarisation by the gas in front; the blend between thin and thick is per sample, not solved.
+
+## Iteration 18 (performance): the radio view skips work that gives no light
+- The radio view traces every ray again every frame. Two things cost there for nothing: the polarisation's transport (two changes of
+  frame and the Walker–Penrose constant) at every sample, even where the gas gives no light; and thermal synchrotron's Bessel function
+  where exp(−1.89 x^⅓) is below 10⁻¹⁷ (x > 10⁴; the old cut was 3×10⁵, at 10⁻¹²⁷). In M87*'s preset the hot flow is mostly the latter.
+- Trace at 1200 × 1200: M87* preset 73.7 → 49.7 ms (−33%), M87*-like with the new jets 53.5 → 40.4 ms (−24%), 3 alternated runs each.
+  Renders are deterministic; 62 of 360,000 pixels change in the preset, 1 in the jet case.
