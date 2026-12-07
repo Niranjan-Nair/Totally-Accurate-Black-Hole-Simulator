@@ -838,3 +838,18 @@ Iterations alternate between performance and features; each is pushed to the `ex
   with almost no Reynolds stress (Maxwell/Reynolds 13–18). Not sustained turbulence: not yet usable for the radio view. Suspects:
   the net flux leaving through the periodic vertical boundary's gravity jump, and too few cells across the thick flow's larger
   structures. Left there.
+
+## 3-D gas, step 27 (measurement): the stratified ring's sustained state, over 30 orbits
+- Stratified, h = 0.1, 96 × 64 × 32 (8/H), full gravity, β = 80, 30 orbits, two seeds (0.1% and 0.3% of c_s). Per-orbit stresses
+  block-averaged (α_Maxwell and Maxwell/Reynolds in r 7.5–9.5, 9.5–12, 12–15.5):
+
+  | seed | orbits 5–12 | 12–20 | 20–30 | 5–30 |
+  |---|---|---|---|---|
+  | 0.1% | 0.036 0.028 0.021 · 3.2 2.0 1.7 | 0.012 0.007 0.008 · 2.5 0.6 1.2 | 0.013 0.018 0.011 · 3.6 2.0 2.2 | 0.019 0.017 0.013 · 3.1 1.5 1.7 |
+  | 0.3% | 0.032 0.029 0.021 · 2.1 1.3 1.1 | 0.018 0.030 0.027 · 2.2 1.6 2.6 | 0.047 0.061 0.020 · 3.3 2.3 2.8 | 0.033 0.042 0.023 · 2.7 1.8 2.0 |
+
+  Averaged from orbit 5 (the code's own sums): α 0.020–0.066, α_mag 0.18–0.32, Maxwell/Reynolds 1.7–3.4.
+- **Correction to steps 24–25:** their 4.3–4.6 and 0.42–0.44 came from 8-orbit runs averaged from orbit 3, so mostly the channel
+  burst. In the sustained state the ratio is ~1.5–3 (published ~3–5) and α_mag ~0.2–0.3 (~0.4): stratification brings them
+  closer than the slab's 1.0–2.0 and 0.6–0.8, but doesn't match. Block averages within a run vary by ~2×, so anything from one
+  short run is a draw. Remaining suspects: resolution (8/H; published runs use 25–100/H) and the periodic vertical boundary.
