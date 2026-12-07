@@ -30,7 +30,7 @@ struct Uniforms {
 // The fluid grid (stepFlow): its step, and where its cells are: radius rmin e^{(j+½) dl}, j up from 0
 struct Marker { float rc, phic, dr, dphi, t, p0, p1, p2; };   // an eddy the census found: centre (r, φ), extent, when
 static inline float sq(float x) { return x * x; }
-struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field, eta, fargo, solver; int stage; };   // fargo: orbital advection on; solver: 1 HLLC + MC, 0 Rusanov + minmod   // field: the dynamo's strength (0: no field); eta: resistivity, as α
+struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field, eta, fargo, solver; int stage; float spin, epi; };   // epi: gravity that gives Kerr's epicycles (see flowGrav)   // fargo: orbital advection on; solver: 1 HLLC + MC, 0 Rusanov + minmod   // field: the dynamo's strength (0: no field); eta: resistivity, as α
 
 // A ray's path through the gas, as cubic pieces (end points, momenta, affine length, how wide the pixel's beam of light is at either end:
 // see beam), and the light of whatever lies beyond them. The pieces are kept together for all the rays, as many as each has (most of a
@@ -69,7 +69,16 @@ static float vnoise3(float3 x, uint s) {
 //            angular momentum out (what really drives accretion). A field in a plane can't keep itself going (Cowling's theorem):
 //            the 3-D dynamo that does is stood in for by small loops of field, made where the stirring is, that turn with the gas.
 // This sets where the disc is dense on the large scale; the clumps and eddies (bakeGas, eddy) are the turbulence below its cells.
-static inline float flowGrav(float r, constant Flow &h) { return 1.0 / (pow(r, 2.0 - h.beta) * pow(max(r - h.rh, 1e-4), h.beta)); }
+// The fluid's gravity, g(r) = v_K²/r. Either a pseudo-Newtonian force with the right ISCO, 1/(r^{2−β}(r − r_h)^β) (after Paczyński &
+// Wiita 1980), or (epi) the force whose orbits have Kerr's own ratio of radial epicyclic to orbital frequency, κ²/Ω² = 1 − 6/r +
+// 8a r^{−3/2} − 3a²/r² (Okazaki, Kato & Fukue 1987): in a Newtonian disc κ²/Ω² = d ln(r³g)/d ln r, which integrates to
+// g = e^{F(r)}/r², F = 6/r − (16/3) a r^{−3/2} + (3/2) a²/r². Same ISCO (where κ = 0), and exactly Kerr's shear, d ln Ω/d ln r, and
+// its κ, the restoring force of the waves and eddies the inner disc grows; its orbits run fast near the hole (Ω e^{F/2}: 1.6× at the
+// ISCO of a = 0, 2.5× at a = 0.9), where the other force's run 1.5× and 1.6× fast, with κ²/Ω² up to 5× Kerr's.
+static inline float flowGrav(float r, constant Flow &h) {
+    if (h.epi > 0.5) { float a = h.spin; return exp(6.0 / r - (16.0 / 3.0) * a * pow(r, -1.5) + 1.5 * a * a / (r * r)) / (r * r); }
+    return 1.0 / (pow(r, 2.0 - h.beta) * pow(max(r - h.rh, 1e-4), h.beta));
+}
 static inline float flowRadius(float i, constant Flow &h) { return h.rmin * exp((i + 0.5) * h.dl); }
 static float3 flowPrim(int2 c, int2 size, texture2d<float, access::read> U, constant Flow &h) {
     if (c.y >= size.y) {   // outer edge: a reservoir feeding the disc

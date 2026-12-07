@@ -4,7 +4,7 @@ import simd
 import KerrPhysics
 
 /// The fluid grid's step and geometry, as the shader's Flow
-struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0; var stage: Int32 = 0 }
+struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0; var stage: Int32 = 0; var spin: Float = 0, epi: Float = 0 }
 
 /// The disc's gas dynamics (from the Rust renderer: render.rs step_gas, hydro.frag): Σ, Σ v_r, Σ r v_φ on a log-polar grid,
 /// stepped on the GPU by the coordinate time that passes. Three textures, for the two Heun stages.
@@ -27,10 +27,10 @@ final class FlowGrid {
     /// faces), (ln(r/rmin), the stirring band's Ω, the band, Σ's equilibrium (r/r_isco)^−½), (the equilibrium orbit v_K √(1 − 3/2 h²), 0, 0, 0)
     private var table: MTLBuffer?, tableKey: [Float] = []
     private func rowTable(_ dev: MTLDevice, _ p: FlowParams) -> MTLBuffer {
-        let key = [p.rmin, p.dl, p.rh, p.beta, p.isco, p.cs]
+        let key = [p.rmin, p.dl, p.rh, p.beta, p.isco, p.cs, p.spin, p.epi]
         if let table, key == tableKey { return table }
         let rmin = Double(p.rmin), dl = Double(p.dl), rh = Double(p.rh), beta = Double(p.beta), isco = Double(p.isco), hr = Double(p.cs)
-        func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - beta) * pow(max(r - rh, 1e-4), beta)) }
+        func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: rh, beta: beta, spin: Double(p.spin), epi: p.epi > 0.5) }
         var rows = [SIMD4<Float>]()
         for j in -2...(FlowGrid.H + 1) {
             let r = rmin * exp((Double(j) + 0.5) * dl), rp = r * exp(0.5 * dl), rm = r * exp(-0.5 * dl), vk = sqrt(r * grav(r))
@@ -51,6 +51,10 @@ final class FlowGrid {
         tex = (0..<3).map { _ in dev.makeTexture(descriptor: d)! }
     }
     /// Inner radius, logarithmic cell size and pseudo-Kerr exponent β = r_isco / r₊ − 1
+    /// The fluid's gravity (as flowGrav in the shader)
+    static func gravity(_ r: Double, rh: Double, beta: Double, spin a: Double, epi: Bool) -> Double {
+        epi ? exp(6 / r - 16.0 / 3.0 * a * pow(r, -1.5) + 1.5 * a * a / (r * r)) / (r * r) : 1 / (pow(r, 2 - beta) * pow(max(r - rh, 1e-4), beta))
+    }
     static func grid(_ d: Disc) -> (rmin: Double, dl: Double, beta: Double) {
         let rmin = cfg.plunge ? d.RH + 0.45 * (d.RIN - d.RH) : 0.97 * d.RIN   // (without the plunge: gas leaves through the inner edge, as in α-disc simulations)
         return (rmin, log(min(cfg.edge, FlowGrid.reach) / rmin) / Double(H), d.RIN / d.RH - 1)
@@ -60,6 +64,7 @@ final class FlowGrid {
         var p = FlowParams(); p.rmin = Float(g.rmin); p.dl = Float(g.dl); p.rh = Float(d.RH); p.beta = Float(g.beta); p.isco = Float(d.RIN)
         p.cs = Float(max(cfg.height, 0.05)); p.force = Float(0.6 * cfg.stir); p.alpha = Float(cfg.alpha); p.time = Float(time)
         p.field = Float(cfg.magnet); p.eta = Float(cfg.resist); p.fargo = cfg.fargo ? 1 : 0; p.solver = Float(cfg.solver)
+        p.spin = Float(cfg.spin); p.epi = cfg.epicycles ? 1 : 0
         return p
     }
     /// A Keplerian disc, Σ ∝ r^−½, seeded with small ripples (as render.rs)
@@ -68,7 +73,7 @@ final class FlowGrid {
     static var bump: (amp: Double, r0: Double, w: Double)?   // a Gaussian ring, ×(1 + (amp − 1) e^{−(r−r0)²/2w²}): the Rossby wave instability test (Li et al. 2000)
     func seed(_ d: Disc) {
         let g = FlowGrid.grid(d), W = FlowGrid.W, H = FlowGrid.H
-        func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - g.beta) * pow(r - d.RH, g.beta)) }
+        func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: d.RH, beta: g.beta, spin: cfg.spin, epi: cfg.epicycles) }
         func sig0(_ r: Double) -> Double {
             var x = pow(r / d.RIN, -0.5)
             if let b = FlowGrid.bump { x *= 1 + (b.amp - 1) * exp(-(r - b.r0) * (r - b.r0) / (2 * b.w * b.w)) }
@@ -96,7 +101,7 @@ final class FlowGrid {
         last = now; debt = 0
         guard elapsed > 0, cfg.flow > 0 else { return false }
         let g = FlowGrid.grid(d), cs = max(cfg.height, 0.05)
-        func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - g.beta) * pow(r - d.RH, g.beta)) }
+        func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: d.RH, beta: g.beta, spin: cfg.spin, epi: cfg.epicycles) }
         // CFL limit at the inner edge, where the orbit is fastest and the cells smallest
         let bound = 0.35 * g.rmin * g.dl / (sqrt(g.rmin * grav(g.rmin)) * (1 + cs) + (cfg.magnet != 0 ? 0.1 : 0))   // (0.1: the fastest Alfvén wave allowed)
         // … or, once there is one, from the flow's own fastest signal at the end of the last steps (growing by at most a quarter a time,

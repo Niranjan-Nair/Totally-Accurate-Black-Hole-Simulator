@@ -298,3 +298,15 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Where this leaves the target: the app held 30 fps with the quasar settings (iteration 12), and the changes since have been
   neutral or faster (18, 20, 22). The remaining big cost is the sub-grid eddies (~60% of shading), which are the picture's fine
   detail; cutting them would cost realism the loop is meant to keep.
+
+## Iteration 27 (feature): the fluid's gravity gives Kerr's epicycles and shear
+- The 2-D fluid's pseudo-Newtonian force (1/(r^{2−β}(r − r_h)^β), β set by the ISCO) had κ²/Ω² up to 5× Kerr's near the hole
+  (a = 0.9, r ≈ 1.5 r_isco: 0.57 against 0.18), so the inner disc was far stiffer against radial motion than a real one.
+- New default (Settings `epicycles`): in a Newtonian disc κ²/Ω² = d ln(r³g)/d ln r, so asking for Kerr's κ²/Ω² = 1 − 6/r + 8a r^{−3/2}
+  − 3a²/r² (Okazaki, Kato & Fukue 1987) gives g = e^{F}/r², F = 6/r − (16/3)a r^{−3/2} + (3/2)a²/r², in closed form. The ISCO, the
+  shear d ln Ω/d ln r and κ/Ω are then exactly Kerr's at every radius. The cost: a Newtonian force can't also give Kerr's Ω, and its
+  orbits near the hole run fast by e^{F/2} (1.6× at the ISCO for a = 0, 2.5× for a = 0.9; the old force's 1.5× and 1.6×).
+- Checks: the field-winding test still matches the exact solution (within 2%, at most at the inner edge); the quasar setting's inflow
+  still flickers by itself, 41% rms (was 44%). The emergent-vortex run (nothing stirred, no viscosity, no field): anticyclones form at the
+  inner edge by 800 M (about 1000 M before), merge and drift to r ≈ 6; the oldest has lived 13.2 orbits of the flow's own Ω by 1600 M,
+  which is ~9.4 orbits of Kerr's at that radius (the flow's orbits there run 1.41× fast).

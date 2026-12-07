@@ -185,7 +185,7 @@ func renderStill(_ path: String) -> Never {
         // the field: from the vector potential in the fourth channel, as the shader works it out
         let d = renderer.disc, dphi = 2 * Double.pi / Double(W), cs0 = max(cfg.height, 0.05)
         func A(_ i: Int, _ j: Int) -> Double { Double(px[(min(max(j, 0), H - 1) * W + (i + W) % W) * 4 + 3]) }
-        func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - g.beta) * pow(r - d.RH, g.beta)) }
+        func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: d.RH, beta: g.beta, spin: cfg.spin, epi: cfg.epicycles) }
         print("  r      β (gas/field)   α_Maxwell   α_Reynolds   B_φ/B_r (rms)")
         for j in stride(from: 16, to: H - 16, by: 32) {
             let r = g.rmin * exp((Double(j) + 0.5) * g.dl), vk = sqrt(r * grav(r)), cs = cs0 * vk
