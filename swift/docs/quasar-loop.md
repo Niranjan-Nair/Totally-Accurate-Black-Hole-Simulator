@@ -460,3 +460,17 @@ Iterations alternate between performance and features; each is pushed to the `ex
   |∇·B| dx/|B| stays ~10⁻⁷.
 - Next: a 3-D box left to go nonlinear (net vertical flux, and zero net flux), its saturated stress α against Hawley et al. 1995 and
   later work; then a global inner-disc grid to feed the renderer, behind a switch that is off by default.
+
+## 3-D gas, step 2 (feature, opt-in, test only): the MRI goes nonlinear and stays turbulent
+- `--mriturb [--orbits N]`: box 1 × 4 × 1 H, 32 cells an H (32 × 128 × 32), net vertical field at β = 400, 1% velocity noise.
+  The time step is now reset every 50 steps (the first run blew up at orbit 3: one step size per quarter orbit can't follow speeds
+  that double within it as the channel flows grow). `--mritest` unchanged (−0.5%, +0.5%, −1.3%).
+- Grows by orbit 3 and keeps going to orbit 30, in bursts: recurrent channel flows that break down and re-form every few orbits, as
+  net-vertical-flux boxes do (Hawley, Gammie & Balbus 1995; Sano et al. 2004).
+- Mean over orbits 10–30, in units of the gas pressure: α = 0.42 (Maxwell 0.31, Reynolds 0.11).
+  - Maxwell/Reynolds 2.8; published ≈ 3–4 (Hawley, Gammie & Balbus 1995).
+  - α_mag = −B_xB_y/(B²/2) = 0.58; published ≈ 0.4–0.5 (Hawley, Guan & Krolik 2011).
+  Both near, not on, the published values; the large burst-to-burst swings in 20 orbits of one box leave each about ±20% uncertain
+  (my estimate, from the scatter in the table), and the Rusanov fluxes are diffusive, which favours the channel modes.
+- Cost: 30 orbits of 131k cells took 4 minutes of GPU. The global grid for the app will need to be far coarser per H, or advanced
+  much more cheaply per cell: the next (performance) step.

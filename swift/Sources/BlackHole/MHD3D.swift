@@ -127,9 +127,16 @@ final class MHDBox {
         }
         return m
     }
+    /// (the time step is set again every 50 steps: while the instability grows, the speeds can double within an orbit)
     func advance(by span: Double, cfl: Double = 0.3) {
-        let dmin = min(L.0 / Double(n.0), L.1 / Double(n.1), L.2 / Double(n.2))
-        let dt0 = cfl * dmin / maxSpeed(), steps = max(Int((span / dt0).rounded(.up)), 1), dt = span / Double(steps)
+        let end = t + span
+        while t < end - 1e-12 {
+            let dmin = min(L.0 / Double(n.0), L.1 / Double(n.1), L.2 / Double(n.2)), left = end - t
+            let dt0 = cfl * dmin / maxSpeed(), steps = min(max(Int((left / dt0).rounded(.up)), 1), 50)
+            chunk(dt: min(dt0, left / Double(max(Int((left / dt0).rounded(.up)), 1))), steps: steps, cfl: cfl, dmin: dmin)
+        }
+    }
+    private func chunk(dt: Double, steps: Int, cfl: Double, dmin: Double) {
         let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
         e.setComputePipelineState(step)
         var p = P(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), L: SIMD4(Float(L.0), Float(L.1), Float(L.2), 0), dt: Float(dt), t: 0, q: Float(q), cs: Float(cs),
@@ -195,5 +202,40 @@ final class MHDBox {
             print(String(format: "mritest: v_A %.3f, %d cells a wavelength: grows at %.3f Ω, Balbus & Hawley give %.3f Ω (%+.1f%%); |∇·B| dx/|B| %.1e",
                          vA, nz, slope, want, 100 * (slope / want - 1), box.divB()))
         }
+    }
+
+    /// --mriturb: a box 1 × 4 × 1 H, 32 cells an H, a net vertical field (β = 400) and 1% velocity noise, left to go turbulent. The overall
+    /// stress depends on the resolution and the box in the published runs; what they agree on are its ratios: Maxwell over Reynolds
+    /// ≈ 3–4 (Hawley, Gammie & Balbus 1995), and the Maxwell stress over the magnetic pressure, α_mag = −B_xB_y/(B²/2) ≈ 0.4–0.5
+    /// (Hawley, Guan & Krolik 2011)
+    static func turbulence(dev: MTLDevice, orbits: Double) {
+        let n = (32, 128, 32), vA = (2.0 / 400.0).squareRoot()
+        guard let box = try? MHDBox(dev: dev, n: n, L: (1, 4, 1)) else { print("mriturb: could not build"); return }
+        var seed: UInt64 = 12345
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let c = box.cells
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            c[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, 0.02 * rnd(), Float(-box.q * box.x(i)) + 0.02 * rnd(), 0.02 * rnd(), 0, 0, Float(vA), 0)
+        } } }
+        let N = Double(n.0 * n.1 * n.2), orbit = 2 * Double.pi
+        var sums = [Double](repeating: 0, count: 4), count = 0
+        print("  orbit   α_Maxwell   α_Reynolds   B²/2")
+        while box.t < orbits * orbit {
+            box.advance(by: 0.25 * orbit)
+            let u = box.cells; var mx = 0.0, re = 0.0, pb = 0.0
+            for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+                let v = u[(k * n.1 + j) * n.0 + i], d = Double(v[0]), vx = Double(v[1]) / d, dvy = Double(v[2]) / d + box.q * box.x(i)
+                let bx = Double(v[4]), by = Double(v[5]), bz = Double(v[6])
+                mx -= bx * by; re += d * vx * dvy; pb += 0.5 * (bx * bx + by * by + bz * bz)
+            } } }
+            mx /= N; re /= N; pb /= N   // (over P₀ = ρ₀c_s² = 1)
+            let o = box.t / orbit
+            if Int((o * 4).rounded()) % 4 == 0 { print(String(format: "  %5.1f   %9.4f   %10.4f   %.4f", o, mx, re, pb)) }
+            if !mx.isFinite { print("mriturb: blew up"); return }
+            if o > 10 { sums[0] += mx; sums[1] += re; sums[2] += pb; count += 1 }
+        }
+        guard count > 0 else { return }
+        let m = sums[0] / Double(count), r = sums[1] / Double(count), b = sums[2] / Double(count)
+        print(String(format: "mriturb: after 10 orbits, mean α = %.4f (Maxwell %.4f, Reynolds %.4f): Maxwell/Reynolds %.1f (published ≈ 3–4), α_mag = %.2f (≈ 0.4–0.5)", m + r, m, r, m / r, m / b))
     }
 }
