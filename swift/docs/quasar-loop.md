@@ -758,3 +758,22 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - `--polstats`, M87*, the 3-D field at 16 heights: net |m| 1.6% (EHT 1–3.7%), ⟨|m|⟩ at 20 µas 11.3% (EHT 5.7–10.7%); at 32
   (step 20) 0.9% and 7.8%. Both are single snapshots of turbulence; their scatter from moment to moment isn't measured yet, so the
   difference may be mostly that.
+
+## 3-D gas, step 22 (feature): the polarisation's scatter over time
+- One 3-D run (16 heights, seed 1%), M87* rendered at 230 GHz with its field at five moments (`--deep N`, N orbits at r = 10):
+
+  | orbit | net |m| | ⟨|m|⟩ per pixel | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|
+  | 4 | 1.6% | 36.7% | 11.3% |
+  | 5 | 1.8% | 32.0% | 9.9% |
+  | 6 | 1.4% | 27.2% | 7.4% |
+  | 7 | 1.9% | 29.8% | 8.7% |
+  | 8 | 1.6% | 28.1% | 7.5% |
+  | mean ± sd | 1.7 ± 0.2% | 30.8 ± 3.8% | 9.0 ± 1.6% |
+  | EHT 2017 M87* (Paper VII) | 1–3.7% | — | 5.7–10.7% |
+
+  The net polarisation is inside the measured range at every moment, the resolved one at 4 of 5 (the first, still settling, just
+  above). With the 2-D field (step 20): 0.3% and 2.8%, both well below. So the step 20–21 difference was scatter, and the result
+  holds over time: the 3-D MRI field's tangling depolarises the image by about as much as M87*'s is, with nothing tuned to it.
+- Caveats as before: the 3-D ring is a thin disc laid over the thick flow; Faraday rotation is included (iteration 23); the flux
+  fit (n_e0, R_high) is from before the 3-D field.
