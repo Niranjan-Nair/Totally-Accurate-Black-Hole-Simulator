@@ -777,3 +777,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   holds over time: the 3-D MRI field's tangling depolarises the image by about as much as M87*'s is, with nothing tuned to it.
 - Caveats as before: the 3-D ring is a thin disc laid over the thick flow; Faraday rotation is included (iteration 23); the flux
   fit (n_e0, R_high) is from before the 3-D field.
+
+## 3-D gas, step 23 (check): M87*'s flux with the 3-D field
+- `--flux`, M87* at 230 GHz, 400 × 400: 2-D field 0.51 Jy; 3-D field at orbits 5, 6, 7: 0.512 Jy each (EHT: ~0.5 Jy). The peak
+  brightness temperature is the same too (23.3×10⁹ K). The field's strength does enter the emission (B ∝ bScale), so the likeliest
+  reading is that where the 3-D field applies (R_cyl ≈ 2.6–6.6 M for spin 0.94) the flow is optically thick at 230 GHz: there the
+  brightness is the electron temperature, whatever B is. Not isolated, but either way the flux fit (n_e0, R_high) stands with the
+  3-D field, and step 22's polarisation comes with the right total flux.
