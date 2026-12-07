@@ -200,3 +200,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   where exp(−1.89 x^⅓) is below 10⁻¹⁷ (x > 10⁴; the old cut was 3×10⁵, at 10⁻¹²⁷). In M87*'s preset the hot flow is mostly the latter.
 - Trace at 1200 × 1200: M87* preset 73.7 → 49.7 ms (−33%), M87*-like with the new jets 53.5 → 40.4 ms (−24%), 3 alternated runs each.
   Renders are deterministic; 62 of 360,000 pixels change in the preset, 1 in the jet case.
+
+## Iteration 19 (feature): the corona flickers with the simulated inflow, and the disc echoes it
+- The fluid simulation's inflow at its inner edge, Ṁ = −2πr⟨Σ v_r⟩ (measured each frame with the rings' means), varies by ~44% rms on
+  ~10 M timescales in the quasar setting: its MRI-like turbulence, nothing put in. The corona is powered by the gas reaching the hole,
+  so its light follows that inflow (the usual assumption of propagating-fluctuation models: Lyubarskii 1997; Arévalo & Uttley 2006).
+- Each bit of disc it lights sees the corona as it was one light-travel time earlier: the light from the disc left it `when` ago, and
+  came from the corona (10 M above the hole) before that. So the disc's corona-heated part brightens and fades in rings spreading out,
+  the far side later: reverberation (Blandford & McKee 1982), from light's speed alone. History: 64 slots back from now, each the mean
+  over its width (2.2 × the disc's size / 63 apart).
+- In the picture it is subtle (~1/255 between frames 6 M apart; 0.07/255 with no corona), as it should be: reprocessed optical
+  variability is far smaller than the X-rays'. shots/20-reverberation.png: a frame, and the change over 6 M ×4, showing the echo rings.

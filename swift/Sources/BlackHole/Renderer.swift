@@ -152,6 +152,8 @@ struct Uniforms {
     var fine = (SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>())
     var gen = (SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>())   // 16 float4s
     var stale = SIMD4<Float>()
+    var echo = (SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1), SIMD16<Float>(repeating: 1))   // 64 moments
+    var echoInfo = SIMD4<Float>()
 }
 
 /// What the rays met, for a picture of w × h pixels. Tracing fills it; shading turns it into an image as often as you like.
@@ -303,7 +305,7 @@ final class Renderer {
         }
         noise.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: clouds.bytes, bytesPerRow: n, bytesPerImage: n * n)
 
-        flow = FlowGrid(dev); flowRows = dev.makeBuffer(length: FlowGrid.H * 8, options: .storageModePrivate)!
+        flow = FlowGrid(dev); flowRows = dev.makeBuffer(length: FlowGrid.H * 12, options: .storageModeShared)!   // (each ring's mean Σ, |B| and inflow; read back for the corona)
         let nd2 = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm, width: 512, height: 512, mipmapped: true)
         nd2.usage = .shaderRead; nd2.storageMode = .shared
         flowNoise = dev.makeTexture(descriptor: nd2)!
@@ -498,6 +500,38 @@ final class Renderer {
         meter = meter > 0 ? exp(log(meter) + (log(reading) - log(meter)) * (1 - exp(-min(dt, 0.1) / 0.3))) : reading
     }
 
+    // ── the corona's flicker: the gas the flow brings to the hole, as it varied ──
+    private(set) var inflow: [(t: Double, mdot: Double)] = []
+    /// Measures the flow's rings (each ring's mean Σ, |B| and inflow) into flowRows
+    func measureFlow(_ cb: MTLCommandBuffer) {
+        guard let e = cb.makeComputeCommandEncoder() else { return }
+        var fp = flow.params(disc)
+        e.setComputePipelineState(stage["flowMeans"]!); e.setTexture(flow.now, index: 0); e.setBuffer(flowRows, offset: 0, index: 0)
+        e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 1)
+        e.dispatchThreads(MTLSize(width: FlowGrid.H, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+        e.endEncoding()
+    }
+    /// Notes the inflow at the grid's inner edge (Ṁ there, from the last measurement), once the flow has moved on
+    func noteInflow() {
+        guard flow.time > (inflow.last?.t ?? -1) + 0.25 else { return }
+        let p = flowRows.contents().bindMemory(to: Float.self, capacity: FlowGrid.H * 3), v = Double(p[2 * FlowGrid.H + 2])
+        guard v.isFinite else { return }
+        inflow.append((flow.time, v)); if inflow.count > 8192 { inflow.removeFirst(inflow.count - 8192) }
+    }
+    /// The inflow at `back` M before the flow's present, next to its mean over the last 600 M (1 without enough of it)
+    var inflowMean: Double {
+        guard inflow.count > 16, let now = inflow.last?.t else { return 0 }
+        let recent = inflow.filter { $0.t > now - 600 }
+        return recent.map(\.mdot).reduce(0, +) / Double(recent.count)
+    }
+    func inflowAt(_ back: Double, mean: Double) -> Double {
+        guard mean > 0, let now = inflow.last?.t else { return 1 }
+        let t = now - back
+        guard let k = inflow.lastIndex(where: { $0.t <= t }) else { return 1 }
+        let a = inflow[k], b = inflow[min(k + 1, inflow.count - 1)], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
+        return min(max((a.mdot + (b.mdot - a.mdot) * f) / mean, 0.1), 4)
+    }
+
     func uniforms(_ c: Cam, time: Double, refWidth: Double) -> Uniforms {
         func f(_ v: D4) -> SIMD4<Float> { SIMD4<Float>(v) }
         var u = Uniforms()
@@ -518,6 +552,19 @@ final class Renderer {
         withUnsafeMutableBytes(of: &u.gen) { d in generations(4.5, 0.3).withUnsafeBytes { d.copyMemory(from: $0) } }
         withUnsafeMutableBytes(of: &u.fine) { d in generations(1.3, 0.2).withUnsafeBytes { d.copyMemory(from: $0) } }
         u.film = SIMD4(Float(cfg.exposure * 1.4 / (meter > 0 ? meter : 1)), Float(refWidth), c.fall ? 1 : 0, Float(time))   // (w: the disc's clock, for its finest eddies)
+        noteInflow()   // (what the last frame measured)
+        let mean = inflowMean
+        if cfg.shadows > 0 && mean > 0 {   // the corona's flicker, going back in time far enough to reach the far side of the disc
+            // (each slot the mean over its width: a wide disc's table is coarser than the flicker, and point samples would alias it)
+            let sp = max(2, 2.2 * cfg.edge / 63)
+            var v = [Float](repeating: 1, count: 64)
+            for k in 0..<64 {
+                var sum = 0.0
+                for j in 0..<8 { let back: Double = (Double(k) + (Double(j) - 3.5) / 8) * sp; sum += inflowAt(back, mean: mean) }
+                v[k] = Float(sum / 8)
+            }
+            u.echo = (SIMD16(v[0..<16]), SIMD16(v[16..<32]), SIMD16(v[32..<48]), SIMD16(v[48..<64])); u.echoInfo = SIMD4(1, Float(sp), 0, 0)
+        }
         return u
     }
 

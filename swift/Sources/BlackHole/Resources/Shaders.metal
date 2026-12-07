@@ -22,6 +22,8 @@ struct Uniforms {
     float4 fine[16];       // the same as below for the small eddies
     float4 gen[16];        // turbulence, two generations in each of 8 zones of radius: texture offset (xy), weight, age
     float4 stale;          // x: how much older the gas map is than this moment, M of the disc's time (it is made every other frame)
+    float4 echo[16];       // the corona's light, next to its mean, at 64 moments going back from now, ECHO.y apart (M)
+    float4 echoInfo;       // x: 1 if it varies; y: the spacing
 };
 
 // The fluid grid (stepFlow): its step, and where its cells are: radius rmin e^{(j+½) dl}, j up from 0
@@ -334,9 +336,12 @@ kernel void flowRate(constant Flow &h [[buffer(0)]], texture2d<float, access::re
 kernel void flowMeans(texture2d<float, access::read> U [[texture(0)]], device float *out [[buffer(0)]], constant Flow &h [[buffer(1)]], uint j [[thread_position_in_grid]]) {
     uint W = U.get_width(), H = U.get_height();
     if (j >= H) return;
-    float m = 0.0, b = 0.0;
-    for (uint i = 0; i < W; i++) { m += U.read(uint2(i, j)).x; b += length(flowB(int2(i, j), int2(W, H), U, h).xy); }
-    out[j] = m / float(W); out[H + j] = b / float(W);
+    float m = 0.0, b = 0.0, f = 0.0;
+    for (uint i = 0; i < W; i++) {
+        m += U.read(uint2(i, j)).x; b += length(flowB(int2(i, j), int2(W, H), U, h).xy);
+        float3 w = flowPrim(int2(i, j), int2(W, H), U, h); f += w.x * w.y;   // Σ v_r
+    }
+    out[j] = m / float(W); out[H + j] = b / float(W); out[2 * H + j] = -2.0 * M_PI_F * flowRadius(float(j) + 0.5, h) * f / float(W);   // Ṁ inwards
 }
 // The field at a point of the disc (φ in the grid's frame), from the vector potential: (B_r, B_φ) and that ring's mean |B|; zero off the grid
 static float3 fieldAt(float phi, float r, texture2d<float> flow, constant Flow &fl, device const float *rowMean) {
@@ -1031,7 +1036,7 @@ static inline Pieces of(thread const Rec &rec, device const Piece *pool) {
     for (int c = 0; c < RUNS; c++) { q.more[c] = rec.more[c]; q.K += int(rec.more[c] & 15u); }
     return q;
 }
-struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
+struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil, when; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
 static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad) {
     float3 x = c.at(t), p = c.dir(t); Node n;
     float r = rKS(x), H = hr(r) * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
@@ -1039,7 +1044,7 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
     // Light-travel delay: the gas map holds the disc now; this light left it a time T < 0 ago, when the gas now at φ − Ω T was at φ
     // (Cunningham & Bardeen 1973). The clumps, the eddies and the corona's shadows all turn with it.
     float when = c.ta + c.td * t, om = kep(max(r, RIN)).x;
-    n.back = om * when; n.q = float3(atan2(x.y, x.x) + u.view.w - n.back, r, z); n.g = max(g.x, 1e-3); n.T = g.x * g.y;
+    n.back = om * when; n.when = when; n.q = float3(atan2(x.y, x.x) + u.view.w - n.back, r, z); n.g = max(g.x, 1e-3); n.T = g.x * g.y;
     n.thick = r < ROUT && g.x > 0.0 ? whole * layer(az, e) / H : 0.0;
     n.heat = up * (1.0 - up / max(whole, 1e-3)) + 2.0 / 3.0;
     float foot = c.footAt(t);
@@ -1108,6 +1113,17 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
     return float2(4.0 * sqrt(v / ww) * n, v * mix(FVARS[l], FVARS[l + 1], la - float(l)));   // (the texture holds ±4σ; independent generations, back to unit strength)
 }
 
+// The corona's light where it reaches the gas at q (φ, r, ζ), next to its mean, as it was when it left: the light from here left
+// the gas `when` (< 0) ago, and took the way from the corona (LAMP above the hole, on this side) to here before that. The corona is
+// powered by the gas reaching the hole (u.echo: the simulated flow's inflow at its inner edge, as it varied), so the disc echoes the
+// inflow's flicker, the far side later than the near: reverberation (Blandford & McKee 1982), with nothing put in but light's speed.
+static inline float corona(float3 q, float when, constant Uniforms &u) {
+    if (u.echoInfo.x == 0.0) return 1.0;
+    float z = q.z * hr(q.y) * q.y, t = -(when - sqrt(q.y * q.y + (LAMP - abs(z)) * (LAMP - abs(z)))) / u.echoInfo.y;   // in slots, back from now
+    t = clamp(t, 0.0, 63.0); int i = min(int(t), 62); float f = t - float(i);
+    float a = u.echo[i >> 2][i & 3], b = u.echo[(i + 1) >> 2][(i + 1) & 3];
+    return mix(a, b, f);
+}
 // how much gets through: nearly blocked is blocked, as the gas behind can be very bright
 static inline float seen(float tr) { return max(tr - 0.015, 0.0) / 0.985; }
 // Samples further apart where little of the light gets through any more: what lies there changes the pixel by at most what still
@@ -1170,7 +1186,7 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
                     else d = density(q.x, q.y, q.z, size, noise);
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
                     d *= exp(fray.x - 0.5 * fray.y);
-                    dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light)); got = true;
+                    dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light) * corona(q, mix(a.when, b.when, f), u)); got = true;
                     have = true; next += 0.5 * spacing(tr);
                 } else {       // the end of the stretch it stands for
                     float fm = 0.5 * (f + f0);

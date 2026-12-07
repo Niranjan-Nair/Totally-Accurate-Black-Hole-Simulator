@@ -82,8 +82,9 @@ func renderStill(_ path: String) -> Never {
         let tracker = VortexTracker()
         let t0 = Date()
         while renderer.flow.time < want - 1e-6 {
-            renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(20, next - renderer.flow.time) : 20, often > 0 ? nextTrack - renderer.flow.time : 20)
-            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: args.contains("--boundstep") ? nil : renderer.ratePSO); cb.commit(); cb.waitUntilCompleted()
+            renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(4, next - renderer.flow.time) : 4, often > 0 ? nextTrack - renderer.flow.time : 20)
+            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: args.contains("--boundstep") ? nil : renderer.ratePSO); renderer.measureFlow(cb); cb.commit(); cb.waitUntilCompleted()
+            renderer.noteInflow()
             if often > 0 && renderer.flow.time >= nextTrack - 1e-6 {
                 let ff = FlowField(renderer.flow, renderer.disc); tracker.update(ff, ff.census(), time: renderer.flow.time); nextTrack += often
             }
@@ -95,6 +96,12 @@ func renderStill(_ path: String) -> Never {
             }
         }
         if every > 0 || args.contains("--flowbench") { print(String(format: "(%.0f M of flow in %.1f s: %d steps, %.3f GPU ms a step, mean dt %.4f M)", renderer.flow.time, Date().timeIntervalSince(t0), renderer.flow.steps, renderer.flow.gpuMs / Double(max(renderer.flow.steps, 1)), renderer.flow.time / Double(max(renderer.flow.steps, 1)))) }
+        if args.contains("--inflow") {   // the gas reaching the hole, as it varied (what powers the corona's flicker)
+            let m = renderer.inflowMean, xs = renderer.inflow.filter { $0.t > renderer.flow.time - 600 }.map { $0.mdot / max(m, 1e-30) }
+            let rms = (xs.map { ($0 - 1) * ($0 - 1) }.reduce(0, +) / Double(max(xs.count, 1))).squareRoot()
+            print(String(format: "inflow at the inner edge: mean %.3g, rms %.0f%% over the last 600 M (%d samples)", m, 100 * rms, xs.count))
+            print("  every ~10 M:", stride(from: 0, to: xs.count, by: max(1, xs.count / 60)).map { String(format: "%.2f", xs[$0]) }.joined(separator: " "))
+        }
         if args.contains("--profile") { print(FlowField(renderer.flow, renderer.disc).profile()) }
         if cfg.markEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
         if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
