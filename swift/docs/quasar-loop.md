@@ -474,3 +474,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   (my estimate, from the scatter in the table), and the Rusanov fluxes are diffusive, which favours the channel modes.
 - Cost: 30 orbits of 131k cells took 4 minutes of GPU. The global grid for the app will need to be far coarser per H, or advanced
   much more cheaply per cell: the next (performance) step.
+
+## 3-D gas, step 3 (performance): a magnetisation floor, 8.5× faster
+- `--mribench`: one step (two stages) of the 32 × 128 × 32 box takes 0.36 ms, ~360 M cell updates a second. So the solver wasn't
+  slow; the step count was. Counting steps: at the channel flows' peaks they drain cells to ρ ≈ 3 × 10⁻³, v_A reaches ~20 c_s, and
+  one orbit took 214,000 steps instead of ~1,200.
+- Fix, as global MHD codes do (a floor on b²/ρ: McKinney & Gammie 2004): mass is added, at the gas's own velocity, where v_A would
+  pass 10 c_s (`vAmax`; `BH_VAMAX` overrides it in --mriturb).
+- 30 orbits: 99,000 steps, 28 s of GPU (was 248 s). Mean over orbits 10–30: α 0.41 (was 0.42), Maxwell/Reynolds 2.9 (2.8),
+  α_mag 0.64 (0.58) — within the run-to-run scatter. The floor added 6.6% to the box's mass over 30 orbits, all during the bursts.
+  `--mritest` unchanged (the floor never acts there).

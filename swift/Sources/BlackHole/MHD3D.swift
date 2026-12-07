@@ -11,16 +11,17 @@ import Foundation
 import Metal
 
 final class MHDBox {
-    struct P { var n: SIMD4<Int32>; var L: SIMD4<Float>; var dt: Float, t: Float, q: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, pad: Int32 }
+    struct P { var n: SIMD4<Int32>; var L: SIMD4<Float>; var dt: Float, t: Float, q: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float }
     let dev: MTLDevice, queue: MTLCommandQueue, step: MTLComputePipelineState
     let n: (Int, Int, Int), L: (Double, Double, Double)
-    var buf: [MTLBuffer], cur = 0, t = 0.0
+    var buf: [MTLBuffer], cur = 0, t = 0.0, stepsTaken = 0, gpuTime = 0.0
     let q = 1.5, cs = 1.0
+    var vAmax = 10.0   // (in c_s: the floor's cap on the Alfvén speed)
 
     static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct P { int4 n; float4 L; float dt, t, q, cs, ch, alpha; int stage, pad; };
+    struct P { int4 n; float4 L; float dt, t, q, cs, ch, alpha; int stage; float va2; };
     struct C { float d, mx, my, mz, bx, by, bz, psi; };
     static inline int idx(int i, int j, int k, int4 n) { return (k * n.y + j) * n.x + i; }
     // a cell, with the boundaries' rules: periodic in y and z; in x, the box's neighbour along the orbit, slid by qΩL_x t
@@ -101,6 +102,10 @@ final class MHDBox {
             float bb[8] = {b.d, b.mx, b.my, b.mz, b.bx, b.by, b.bz, b.psi};
             for (int c = 0; c < 8; c++) o[c] = 0.5 * (bb[c] + o[c]);
             o[7] *= exp(-p.alpha * p.ch * p.dt / min(dx.x, min(dx.y, dx.z)));   // ψ decays (mixed GLM; once a step)
+            // the magnetisation floor (as global MHD codes cap b²/ρ: McKinney & Gammie 2004): where the channel flows drain a cell, its
+            // Alfvén speed would set the whole box's step; mass is added, at the gas's own velocity, to hold v_A ≤ √va2
+            float b2 = o[4] * o[4] + o[5] * o[5] + o[6] * o[6], dmin = b2 / p.va2;
+            if (o[0] < dmin) { float k = dmin / max(o[0], 1e-6); o[0] = dmin; o[1] *= k; o[2] *= k; o[3] *= k; }
         }
         C r; r.d = max(o[0], 1e-6); r.mx = o[1]; r.my = o[2]; r.mz = o[3]; r.bx = o[4]; r.by = o[5]; r.bz = o[6]; r.psi = o[7];
         out[idx(i, j, k, n)] = r;
@@ -136,11 +141,11 @@ final class MHDBox {
             chunk(dt: min(dt0, left / Double(max(Int((left / dt0).rounded(.up)), 1))), steps: steps, cfl: cfl, dmin: dmin)
         }
     }
-    private func chunk(dt: Double, steps: Int, cfl: Double, dmin: Double) {
+    @discardableResult private func chunk(dt: Double, steps: Int, cfl: Double, dmin: Double) -> Double {
         let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
         e.setComputePipelineState(step)
         var p = P(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), L: SIMD4(Float(L.0), Float(L.1), Float(L.2), 0), dt: Float(dt), t: 0, q: Float(q), cs: Float(cs),
-                  ch: Float(cfl * dmin / dt), alpha: 0.4, stage: 0, pad: 0)
+                  ch: Float(cfl * dmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax))
         let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: min(n.0, 8), height: min(n.1, 8), depth: 4)
         for _ in 0..<steps {
             let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
@@ -153,6 +158,8 @@ final class MHDBox {
             cur = c; t += dt
         }
         e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        stepsTaken += steps; gpuTime += cb.gpuEndTime - cb.gpuStartTime
+        return cb.gpuEndTime - cb.gpuStartTime
     }
     func rms(_ c: Int) -> Double {
         var s = 0.0; let u = cells, N = n.0 * n.1 * n.2
@@ -211,6 +218,7 @@ final class MHDBox {
     static func turbulence(dev: MTLDevice, orbits: Double) {
         let n = (32, 128, 32), vA = (2.0 / 400.0).squareRoot()
         guard let box = try? MHDBox(dev: dev, n: n, L: (1, 4, 1)) else { print("mriturb: could not build"); return }
+        if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { box.vAmax = v }
         var seed: UInt64 = 12345
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
         let c = box.cells
@@ -230,12 +238,39 @@ final class MHDBox {
             } } }
             mx /= N; re /= N; pb /= N   // (over P₀ = ρ₀c_s² = 1)
             let o = box.t / orbit
-            if Int((o * 4).rounded()) % 4 == 0 { print(String(format: "  %5.1f   %9.4f   %10.4f   %.4f", o, mx, re, pb)) }
+            if Int((o * 4).rounded()) % 4 == 0 {
+                var dmin: Float = 1e9, vmax = 0.0
+                for i in 0..<Int(N) { dmin = min(dmin, u[i][0]) }
+                vmax = box.maxSpeed()
+                var mass = 0.0; for i in 0..<Int(N) { mass += Double(u[i][0]) }
+                print(String(format: "  %5.1f   %9.4f   %10.4f   %.4f   steps %d  gpu %.1f s  ρmin %.2e  max speed %.1f  mass %+.2f%%", o, mx, re, pb, box.stepsTaken, box.gpuTime, dmin, vmax, 100 * (mass / N - 1)))
+            }
             if !mx.isFinite { print("mriturb: blew up"); return }
             if o > 10 { sums[0] += mx; sums[1] += re; sums[2] += pb; count += 1 }
         }
         guard count > 0 else { return }
         let m = sums[0] / Double(count), r = sums[1] / Double(count), b = sums[2] / Double(count)
         print(String(format: "mriturb: after 10 orbits, mean α = %.4f (Maxwell %.4f, Reynolds %.4f): Maxwell/Reynolds %.1f (published ≈ 3–4), α_mag = %.2f (≈ 0.4–0.5)", m + r, m, r, m / r, m / b))
+    }
+
+    /// --mribench: GPU time per step (two stages) on the --mriturb box, a turbulent state, in cell updates a second
+    static func bench(dev: MTLDevice) {
+        let n = (32, 128, 32)
+        guard let box = try? MHDBox(dev: dev, n: n, L: (1, 4, 1)) else { return }
+        var seed: UInt64 = 7
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let c = box.cells
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            c[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1 + 0.2 * rnd(), 0.3 * rnd(), Float(-box.q * box.x(i)) + 0.3 * rnd(), 0.3 * rnd(), 0.3 * rnd(), 0.3 * rnd(), 0.07 + 0.3 * rnd(), 0)
+        } } }
+        box.chunkTimed(dt: 1e-4, steps: 20)
+        var ts: [Double] = []
+        for _ in 0..<5 { ts.append(box.chunkTimed(dt: 1e-4, steps: 200) / 200) }
+        ts.sort(); let m = ts[2]
+        print(String(format: "mribench: %.3f ms a step, %.0f M cell updates a second", 1e3 * m, Double(n.0 * n.1 * n.2) / m / 1e6))
+    }
+    @discardableResult func chunkTimed(dt: Double, steps: Int) -> Double {
+        let dmin = min(L.0 / Double(n.0), L.1 / Double(n.1), L.2 / Double(n.2))
+        return chunk(dt: dt, steps: steps, cfl: 0.3, dmin: dmin)
     }
 }
