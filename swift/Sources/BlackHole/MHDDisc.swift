@@ -14,6 +14,7 @@ final class MHDDisc {
     let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
     var lastRate = 0.0, wall = 0.0
     static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
+    static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
     var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
@@ -59,9 +60,65 @@ final class MHDDisc {
         float bl = L.b[ax], br = R.b[ax], pl = L.b.w, pr = R.b.w;
         F[4 + ax] = 0.5 * (pl + pr) - 0.5 * ch * (br - bl);
         F[7] = ch * ch * (0.5 * (bl + br)) - 0.5 * ch * (pr - pl);
-        // the shift carries everything along the orbit, but the field's component along the face normal (B_φ) and ψ have no such
-        // transport in their equations: their fluxes take it away again (a flux −v_K B_φ: the shift's own transport, reversed), so it cancels
-        F[4 + ax] -= vf * 0.5 * (bl + br); F[7] -= vf * 0.5 * (pl + pr);
+    }
+    // HLLD for isothermal MHD (Mignone 2007, after Miyoshi & Kusano 2005): the fast waves S_L, S_R bound an HLL state, whose density ρ*
+    // and normal velocity u* hold across the Alfvén waves S*_{L,R} = u* ∓ |B_n|/√ρ*; outside them, from the jump conditions,
+    // v*_t = v_t − B_n B_t (u* − u)/[ρ(S − u)(S − u*) − B_n²], B*_t = B_t [ρ(S − u)² − B_n²]/[ρ(S − u)(S − u*) − B_n²]; between them the
+    // Alfvén-wave average. B_n is the face's own (GLM's). Components: 0 ρ, 1–3 ρv, 4–6 B (the normal one's flux left 0)
+    static inline float fastSpeed(float d, float B2, float Bn, float cs2) {
+        float a = cs2 + B2 / d; return sqrt(0.5 * (a + sqrt(max(a * a - 4.0 * cs2 * Bn * Bn / d, 0.0))));
+    }
+    static inline void state(float d, float3 v, float3 B, int ax, float cs2, thread float *U, thread float *F) {
+        float u = v[ax], Bn = B[ax], pt = cs2 * d + 0.5 * dot(B, B);
+        U[0] = d; F[0] = d * u;
+        for (int c = 0; c < 3; c++) {
+            U[1 + c] = d * v[c]; F[1 + c] = d * v[c] * u - B[c] * Bn + (c == ax ? pt : 0.0);
+            U[4 + c] = B[c];     F[4 + c] = c == ax ? 0.0 : u * B[c] - Bn * v[c];
+        }
+    }
+    static void hlld(W L, W R, int ax, float cs, float Bn, thread float *F) {
+        float cs2 = cs * cs, dL = L.a.x, dR = R.a.x;
+        float3 vL = L.a.yzw, vR = R.a.yzw, BL = L.b.xyz, BR = R.b.xyz; BL[ax] = Bn; BR[ax] = Bn;
+        float uL = vL[ax], uR = vR[ax], cfL = fastSpeed(dL, dot(BL, BL), Bn, cs2), cfR = fastSpeed(dR, dot(BR, BR), Bn, cs2);
+        float SL = min(uL - cfL, uR - cfR), SR = max(uL + cfL, uR + cfR);
+        float UL[7], UR[7], FL[7], FR[7];
+        state(dL, vL, BL, ax, cs2, UL, FL); state(dR, vR, BR, ax, cs2, UR, FR);
+        if (SL >= 0.0) { for (int c = 0; c < 7; c++) F[c] = FL[c]; return; }
+        if (SR <= 0.0) { for (int c = 0; c < 7; c++) F[c] = FR[c]; return; }
+        float iS = 1.0 / (SR - SL), ds = max((SR * dR - SL * dL - (FR[0] - FL[0])) * iS, 1e-6), us = (SR * FL[0] - SL * FR[0] + SL * SR * (dR - dL)) * iS / ds;
+        float sq = sqrt(ds), SsL = us - abs(Bn) / sq, SsR = us + abs(Bn) / sq;
+        // the outer states' tangential velocity and field
+        float3 vsL = vL, vsR = vR, BsL = BL, BsR = BR;
+        for (int side = 0; side < 2; side++) {
+            float S = side == 0 ? SL : SR, d = side == 0 ? dL : dR, u = side == 0 ? uL : uR;
+            float3 v = side == 0 ? vL : vR, B = side == 0 ? BL : BR, vs = v, Bs = B;
+            float den = d * (S - u) * (S - us) - Bn * Bn, num = d * (S - u) * (S - u) - Bn * Bn;
+            if (abs(den) > 1e-8 * max(num, 1e-20)) {   // (else degenerate, S ≈ S*: the outer state is the side's own)
+                for (int c = 0; c < 3; c++) if (c != ax) { vs[c] = v[c] - Bn * B[c] * (us - u) / den; Bs[c] = B[c] * num / den; }
+            }
+            vs[ax] = us;
+            if (side == 0) { vsL = vs; BsL = Bs; } else { vsR = vs; BsR = Bs; }
+        }
+        float UsL[7], UsR[7], Uc[7], dummy[7];
+        state(ds, vsL, BsL, ax, cs2, UsL, dummy); state(ds, vsR, BsR, ax, cs2, UsR, dummy);
+        if (SsL >= 0.0) { for (int c = 0; c < 7; c++) F[c] = FL[c] + SL * (UsL[c] - UL[c]); return; }
+        if (SsR <= 0.0) { for (int c = 0; c < 7; c++) F[c] = FR[c] + SR * (UsR[c] - UR[c]); return; }
+        float sg = Bn > 0.0 ? 1.0 : (Bn < 0.0 ? -1.0 : 0.0);
+        float3 vc = 0.5 * (vsL + vsR) + 0.5 * sg * (BsR - BsL) / sq, Bc = 0.5 * (BsL + BsR) + 0.5 * sg * sq * (vsR - vsL);
+        vc[ax] = us; Bc[ax] = Bn;
+        state(ds, vc, Bc, ax, cs2, Uc, dummy);
+        for (int c = 0; c < 7; c++) F[c] = FL[c] + SL * (UsL[c] - UL[c]) + SsL * (Uc[c] - UsL[c]);
+    }
+    // The same interface as flux: GLM's face values first (Dedner et al. 2002), then HLLD in the frame moving at vf along the normal,
+    // then back: the momentum along the normal gains vf × the mass flux
+    static void fluxHLLD(W L, W R, int ax, float cs, float ch, float vf, thread float *F) {
+        float bl = L.b[ax], br = R.b[ax], pl = L.b.w, pr = R.b.w;
+        float Bm = 0.5 * (bl + br) - 0.5 * (pr - pl) / ch, pm = 0.5 * (pl + pr) - 0.5 * ch * (br - bl);
+        W Lf = L, Rf = R; Lf.a[1 + ax] -= vf; Rf.a[1 + ax] -= vf;
+        float G[7]; hlld(Lf, Rf, ax, cs, Bm, G);
+        for (int c = 0; c < 7; c++) F[c] = G[c];
+        F[1 + ax] += vf * G[0];
+        F[4 + ax] = pm; F[7] = ch * ch * Bm;
     }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
@@ -79,7 +136,8 @@ final class MHDDisc {
                 float4 ta = mc(w[c0].a, w[c0 + 1].a, w[c0 + 2].a), tb = mc(w[c0].b, w[c0 + 1].b, w[c0 + 2].b);
                 W L, R; L.a = w[c0].a + 0.5 * sa; L.b = w[c0].b + 0.5 * sb; R.a = w[c0 + 1].a - 0.5 * ta; R.b = w[c0 + 1].b - 0.5 * tb;
                 L.a.x = max(L.a.x, 1e-6); R.a.x = max(R.a.x, 1e-6);
-                float F[8]; flux(L, R, ax, p.cs, p.ch, ax == 1 ? p.fargo * sqrt(rc) / (rc - 2.0) : 0.0, F);   // (φ faces: relative to the circular orbit)
+                float F[8], vfr = ax == 1 ? p.fargo * sqrt(rc) / (rc - 2.0) : 0.0;
+                if (p.pad0 > 0.0) fluxHLLD(L, R, ax, p.cs, p.ch, vfr, F); else flux(L, R, ax, p.cs, p.ch, vfr, F);   // (φ faces: relative to the circular orbit)
                 float sg = side == 0 ? 1.0 : -1.0;
                 if (ax == 0) {
                     float rf = rc + (side == 0 ? -0.5 : 0.5) * dr, a1 = rf / rc, a2 = a1 * a1;
@@ -130,7 +188,7 @@ final class MHDDisc {
         atomic_fetch_max_explicit(best, as_type<uint>(rate), memory_order_relaxed);
     }
     // Orbital advection's shift (Masset 2000; for MHD, Stone & Gardiner 2010): each ring moved along its orbit by Ω(r) dt, whole cells
-    // exactly, the fraction left by a conservative MC-limited remap
+    // exactly, the fraction left by a conservative MC-limited remap (all but B_φ and ψ: below)
     kernel void discShift(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device C *out [[buffer(3)]], uint3 id [[thread_position_in_grid]]) {
         int4 n = p.n; int i = int(id.x), j = int(id.y), k = int(id.z);
         if (i >= n.x || j >= n.y || k >= n.z) return;
@@ -148,7 +206,12 @@ final class MHDDisc {
             float s2 = a2 * b2 > 0.0 ? sign(a2) * min(min(2.0 * abs(a2), 2.0 * abs(b2)), 0.5 * abs(a2 + b2)) : 0.0;
             r[m] = q[2][m] + f * (q[1][m] + 0.5 * (1.0 - f) * s1) - f * (q[2][m] + 0.5 * (1.0 - f) * s2);
         }
-        C c; c.d = max(r[0], 1e-6); c.mr = r[1]; c.mp = r[2]; c.mz = r[3]; c.br = r[4]; c.bp = r[5]; c.bz = r[6]; c.psi = r[7];
+        // B_φ and ψ stay: ψ isn't carried by the flow at all (GLM), and B_φ's carriage along the orbit already comes in through the r and z
+        // fluxes, which hold the full v_φ (by ∇·B = 0: v_K(∂_r B_r + ∂_z B_z) = −(v_K/r)(B_r + ∂_φ B_φ)). Shifting them too would count it
+        // twice; cancelling that with a flux −v_K B_φ along φ (steps 5–11) was a central difference under Heun's steps, which grows the
+        // grid-scale ripples by 1 + θ⁴/4 a step (θ ≈ 0.65 at the inner ring), and HLLD, less damped, showed it
+        C own = U[idx(i, j, k, n)];
+        C c; c.d = max(r[0], 1e-6); c.mr = r[1]; c.mp = r[2]; c.mz = r[3]; c.br = r[4]; c.bp = own.bp; c.bz = r[6]; c.psi = own.psi;
         out[idx(i, j, k, n)] = c;
     }
     """
@@ -195,7 +258,7 @@ final class MHDDisc {
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
             e.setComputePipelineState(step)
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
-                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0)
+                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0)
             let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
             for _ in 0..<min(k, ProcessInfo.processInfo.environment["BH_CHUNK"].flatMap(Int.init) ?? 10) {   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
                 let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)

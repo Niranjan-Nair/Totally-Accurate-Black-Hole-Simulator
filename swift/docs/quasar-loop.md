@@ -612,3 +612,26 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the CPU loop back. Results are identical to the last digit (8 turbulent orbits, both ways).
 - Saving: about 2 s of a 33 s run (the CPU loop's share); the run is GPU-bound. Timings this step are inflated: another project's
   programs were using the GPU (the same run took 20 s at step 9). Re-measure on an idle GPU.
+
+## 3-D gas, step 12 (feature): an HLLD solver, and the right fix for orbital advection's B_φ
+- **HLLD for isothermal MHD** (Mignone 2007, after Miyoshi & Kusano 2005), `BH_HLLD`: HLL state between the fast waves, ρ* and u*
+  held across the Alfvén waves, the outer and central tangential states from the jump conditions; GLM sets B_n at the face, and
+  orbital advection's frame is taken as a Galilean shift. MRI growth (`--mridisc`) ~1% nearer Balbus & Hawley (r = 10: −6.5%
+  against −7.2%). Costs 1.75× (more steps once turbulent: less damping leaves sharper structure and higher peak speeds).
+- **Orbital advection, fixed properly:** HLLD blew up within 20 steps of the noise seed, B_φ growing in the inner ring. The cause was
+  step 8's cancelling flux: a central difference under Heun's steps grows the grid-scale ripples by 1 + θ⁴/4 a step (θ ≈ 0.65 at the
+  inner ring); Rusanov's damping had hidden it. Now the shift leaves B_φ and ψ in place: ψ isn't carried by the flow (GLM), and
+  B_φ's carriage along the orbit already comes in through the r and z fluxes, which hold the full v_φ (by ∇·B = 0). No cancelling
+  flux. `--mridisc` unchanged within 0.1%.
+- 8 turbulent orbits, orbits 3–8:
+
+  | solver | Maxwell/Reynolds (r 7.5–9.5, 9.5–12, 12–15.5) | α_mag | time |
+  |---|---|---|---|
+  | Rusanov | 1.4, 1.5, 1.6 | 0.63, 0.72, 0.77 | 21 s |
+  | HLLD | 1.0, 1.2, 1.8 | 0.57, 0.66, 0.73 | 37 s |
+
+  So the solver isn't why the Reynolds stress is high either. Rusanov stays the default.
+- **The reference, corrected.** Steps 8–10 compared with "3–4" from shearing boxes (~4–5: Hawley et al. 1995; arXiv:2105.01091).
+  Global discs with vertical fields find ~3:1 and ~2:1, and note that the global Reynolds stress depends on how the mean v_φ is
+  taken, so those ratios may be lower limits (arXiv:1309.6916); another global run, ~3 (arXiv:1212.1306). So the ring's 1.0–1.8
+  is ~1.5–2× low against global runs, not 2–3×. Left to test: the π/2 wedge (only m = 4, 8, … in φ) and how δv_φ is taken.
