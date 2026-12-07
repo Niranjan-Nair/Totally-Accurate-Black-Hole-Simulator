@@ -77,3 +77,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
 ### Iteration 7 (feature): the Eddington limit
 - Fed past what its light allows, L = L_Edd (1 + ln(L₀/L_Edd)) (Shakura & Sunyaev 1973; Poutanen et al. 2007): ten times the supply
   gives 3.3 L_Edd, not 10. Test added. The disc's temperature follows the limited luminosity.
+
+### Iteration 8 (performance): measuring the app itself; column bake
+- `BH_STATS=1` prints the app's frame statistics once a second (GPU ms, gas ms, resolution, samples, canvas); `BH_TURN=1` keeps the camera
+  turning so every frame traces again.
+- The app on this Mac (2560 × 1600 window) with the user's prefs (gas map detail 3, budget 11 ms, 4 samples) and the quasar look:
+  22–30 fps, GPU 27–50 ms, and the live view drops to ~650 × 400. The bench at 1788 × 1118 (gas detail 1) adds to ~26 ms. The difference
+  is mostly the gas map at detail 3 (1536 × 1024 × 64, rebuilt every frame: 11–20 ms; detail 1: 2–3 ms) and the 11 ms budget, which
+  makes the app cut resolution to chase a frame rate it can't reach.
+- `bakeGasCol`: a thread a column of the gas map, with what is the same at every height worked out once: 8–12% off the bake (11.7 → 10.9 ms
+  at detail 3, 2.6 → 2.3 ms at detail 1); identical maps (≤ 1/255). `--nocolumns` for the old kernel.
+- The GPU's clocks make single timings vary by up to ±40%; comparisons are now alternated and repeated.

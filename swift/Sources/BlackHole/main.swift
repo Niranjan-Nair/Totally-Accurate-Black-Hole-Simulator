@@ -237,9 +237,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let box = NSView(frame: view.frame); view.autoresizingMask = [.width, .height]
         panel = PanelHost(Control(viewport))
         box.addSubview(view); box.addSubview(panel); window.contentView = box
-        viewport.input = { [unowned self] in view.input() }
+        // BH_STATS=1: print the frame statistics once a second (to measure the app itself); BH_TURN=1 also keeps the camera turning,
+        // so that every frame traces its rays again, as in flight
+        let env = ProcessInfo.processInfo.environment, logStats = env["BH_STATS"] != nil, turning = env["BH_TURN"] != nil
+        var logged = Date()
+        viewport.input = { [unowned self] in var i = view.input(); if turning { i.yaw += 0.5 }; return i }
         viewport.onFrame = { [unowned self] in
             updateHUD($0, $1, $2)
+            if logStats && Date().timeIntervalSince(logged) >= 1 { logged = Date(); print($2); fflush(stdout) }
             let was = panel.control.open; panel.follow()
             if was && !panel.control.open { window.makeFirstResponder(view) }
         }

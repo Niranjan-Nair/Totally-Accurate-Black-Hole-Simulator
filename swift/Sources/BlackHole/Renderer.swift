@@ -334,7 +334,7 @@ final class Renderer {
         for i in 0..<3 { for j in 0..<3 { for k in 0..<3 { let x: Double = c[k][i] * b[k][j]; m[i][j] += x } } }
         return m
     }
-    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
+    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
     private static func specialise(_ lib: MTLLibrary, _ c: [String: Double]) throws -> [String: MTLComputePipelineState] {
         let v = MTLFunctionConstantValues()
@@ -349,6 +349,8 @@ final class Renderer {
     }
 
     static var tiled = true
+    static var columns = !CommandLine.arguments.contains("--nocolumns")   // bakeGasCol: a thread a column of the gas map
+    static let verbose = ProcessInfo.processInfo.environment["BH_STATS"] != nil
     /// Keep the fine turbulence's field block-compressed (BC4: 4 bits a texel, half of r8). Reading it was most of the shading's time,
     /// and that time is in fetching it from memory: half the bytes, half the misses. The field is noise, and BC4's eight levels per
     /// 4 × 4 block leave an error of ~1/30 of its range, below what a sample of it adds to a pixel.
@@ -522,7 +524,8 @@ final class Renderer {
             e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
             e.setComputePipelineState(stage["bakeGas"]!)
         } else { e.setTexture(markMap ?? gas, index: 4) }   // (unread)
-        e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: gas.depth), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 4))
+        if Renderer.columns { e.setComputePipelineState(stage["bakeGasCol"]!); e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1)) }
+        else { e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: gas.depth), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 4)) }
         e.endEncoding()
         let b = cb.makeBlitCommandEncoder()!; b.generateMipmaps(for: gas); b.endEncoding()
         let l = cb.makeComputeCommandEncoder()!
@@ -742,6 +745,6 @@ final class Viewport: NSObject, MTKViewDelegate {
         let pace = wallpaper || prefs.fps <= 30 ? prefs.fps : gpuMs > 15.5 ? 30 : gpuMs < 12 ? prefs.fps : view.preferredFramesPerSecond
         if pace != view.preferredFramesPerSecond { view.preferredFramesPerSecond = pace }
         fps += 0.05 * (1 / max(dt, 1e-3) - fps)
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f)   %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h))
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f)   %d × %d", fps, gpuMs, r.flow.lastMs, src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) : ""))
     }
 }

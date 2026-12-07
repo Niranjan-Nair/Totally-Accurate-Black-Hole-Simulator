@@ -410,7 +410,7 @@ kernel void bakeRings(constant Uniforms &u [[buffer(0)]], device Ring *rings [[b
     c.mean = 0.5 * SIGMA * SIGMA * v;
     rings[id] = c;
 }
-static float clumps(float phi, float zeta, constant Ring &c, texture3d<float> noise) {
+template <typename R> static float clumps(float phi, float zeta, R c, texture3d<float> noise) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::repeat);
     float s = 0.0;
     for (int i = 0; i < 8; i++) {
@@ -504,6 +504,35 @@ kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [
     }
     float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id.xy).x : 0.0;   // (bakeMarks: the same for every height)
     out.write(float4(d, mk, 0.0, 0.0), id);
+}
+// The same, a thread a column: everything but the clumps and the layer is the same at every height, and worked out once
+kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> noise [[texture(0)]], texture3d<float, access::write> out [[texture(1)]],
+                       texture2d<float> swell [[texture(2)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
+                       texture2d<float> markMap [[texture(4)]], uint2 id [[thread_position_in_grid]]) {
+    float3 dim = float3(out.get_width(), out.get_height(), out.get_depth());
+    float2 t = (float2(id) + 0.5) / dim.xy;
+    float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
+    constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+    float2 w = swell.sample(smp, float2((lr - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
+    w.x *= mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));
+    float col = min(rim(r + w.y) / max(rim(r), 1e-4), 6.0);
+    if (FLOW > 0.0) {
+        constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
+        int H = int(flow.get_height());
+        float vr = log(r / fl.rmin) / (fl.dl * float(H)), v = clamp(vr, 0.002, 0.998), y = v * float(H) - 0.5;
+        int j = clamp(int(floor(y)), 0, H - 2);
+        float mean = mix(rowMean[j], rowMean[j + 1], saturate(y - float(j)));
+        float sig = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v)).x;
+        col *= pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));
+    }
+    float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id).x : 0.0;
+    Ring ring = rings[id.x];
+    for (uint k = 0; k < uint(dim.z); k++) {
+        float z = 8.0 * (float(k) + 0.5) / dim.z - 4.0;
+        if (abs(z) > 3.75) { out.write(float4(1.0), uint3(id, k)); continue; }
+        float d = clumps(phi, z, ring, noise) * min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0) * col;
+        out.write(float4(d, mk, 0.0, 0.0), uint3(id, k));
+    }
 }
 static inline float density(float phi, float r, float zeta, float foot, texture3d<float> gasMap) {
     constexpr sampler smp(filter::linear, mip_filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge);
