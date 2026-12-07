@@ -288,3 +288,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   | 10⁹ | 5 | −25.5 |
 
   The disc alone, with no colour correction and averaged over directions, as thin-disc fits to quasars use (Laor & Netzer 1989).
+
+## Iteration 26 (performance): a steadier benchmark; one more idea dropped
+- `--shadebench N`: shading alone, N frames in a row, reporting the median, quartiles and minimum. With nothing else on the GPU the
+  median holds within a few per cent; with the app open (it was, showing the bright quasar) frames vary by 2–10×, and only the
+  minimum is worth comparing.
+- Tried: leaving out the sub-grid eddies' texture read wherever they would change the density by under 3% rms. Fastest of 60 frames,
+  3 alternated pairs: 18.2–19.8 ms before, 19.1 ms at best after. No gain worth its change to the picture: dropped.
+- Where this leaves the target: the app held 30 fps with the quasar settings (iteration 12), and the changes since have been
+  neutral or faster (18, 20, 22). The remaining big cost is the sub-grid eddies (~60% of shading), which are the picture's fine
+  detail; cutting them would cost realism the loop is meant to keep.

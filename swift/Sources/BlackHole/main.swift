@@ -218,6 +218,16 @@ func renderStill(_ path: String) -> Never {
         print(String(format: "fastest ring %d (r %.2f M): %.1f /M   isco %.2f", top, g.rmin * exp((Double(top) + 0.5) * g.dl), p[top], renderer.disc.RIN))
         for j in [0, 5, 10, 20, 30, 45, 60, 100, 200, 300] { print(String(format: "  r %6.2f  %.1f", g.rmin * exp((Double(j) + 0.5) * g.dl), p[j])) }
     }
+    if let n = opt("--shadebench").flatMap(Int.init) {   // shading alone, n frames in a row: median and quartiles (steadier than one min)
+        let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = tex; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+        var ts: [Double] = []
+        for _ in 0..<n {
+            let cb = renderer.queue.makeCommandBuffer()!
+            _ = renderer.shade(cb, u, cache, canvas: (W, H), samples: num("--samples", 20), newSky: false, to: p)
+            cb.commit(); cb.waitUntilCompleted(); ts.append((cb.gpuEndTime - cb.gpuStartTime) * 1e3)
+        }
+        ts.sort(); print(String(format: "shadebench: median %.2f ms  (quartiles %.2f–%.2f, min %.2f) over %d frames", ts[n / 2], ts[n / 4], ts[3 * n / 4], ts[0], n))
+    }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
     if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
