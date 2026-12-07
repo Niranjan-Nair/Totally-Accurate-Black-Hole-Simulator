@@ -1,0 +1,34 @@
+# Loop: a quasar that comes out of the physics
+
+Goal (user, 2026-12-07): at 30 fps, the simulation becomes a quasar under the right conditions without being told what one is.
+Its inputs are what nature sets (the hole's mass, spin and charge; how much gas reaches it, and that gas's magnetic flux), and
+everything else (how bright, how hot, thin disc or hot flow, jets, winds, the dust round it) has to follow from published physics
+of black holes and their discs. No preset, label or branch anywhere says "quasar"; whether it looks like one is for the reader to judge.
+
+Iterations alternate between performance and features; each is pushed to the `experimental` branch.
+
+## Roadmap (features)
+1. Accretion state from the gas supply: ṁ = Ṁ/Ṁ_Edd; hot two-temperature flow where ṁ < ṁ_crit(r) (strong-ADAF principle,
+   Narayan & Yi 1995; ṁ_crit ≈ 1.3 α² (Esin, McClintock & Narayan 1997), ∝ r^−½ at large r (Abramowicz et al. 1995)); the thin disc
+   truncated at r_tr outside it; luminosity from the binding energy at r_tr (thin) and the ADAF's efficiency (hot); hot-flow density
+   from the self-similar ADAF (Narayan & Yi 1995; Mahadevan 1997).
+2. Jets from the magnetic flux the flow carries to the horizon (Blandford & Znajek 1977; P = κ Φ² Ω_H² / 4πc, Tchekhovskoy et al. 2010).
+3. The disc's thickness from radiation pressure (Shakura & Sunyaev 1973 zone A), up to a slim disc near Eddington (Abramowicz et al. 1988).
+4. Winds where the disc's own light can lift its gas (radiation-driven; Proga, Stone & Kallman 2000).
+5. Dust where the light is weak enough for grains to survive: the sublimation radius ∝ L^½ (Barvainis 1987).
+
+## Roadmap (performance)
+- Parallel reductions for the per-frame gas passes (flowRate, flowMeans: one thread a ring today).
+- Profile the trace and shade kernels; the frame is ~24 ms of rendering at 1788 × 1118.
+- Keep every new feature within 30 fps: measure after each.
+
+## Log
+
+### Iteration 1 (feature): the gas supply decides the flow
+- `KerrPhysics/Accretion.swift` + 5 tests. Input: Ṁ in M☉/yr ("Fed by a gas supply" in the panel; `supply` in settings). Out: ṁ = Ṁ/Ṁ_Edd,
+  the thin disc's inner edge r_tr (strong-ADAF principle with ṁ_crit ≈ 0.3 α², α = 0.3, ∝ r^−½ beyond 10³ R_S), efficiency, L/L_Edd.
+- Checks: L_Edd = 1.26×10³⁸ erg/s/M☉; Novikov–Thorne 15.6% at a = 0.9; the state change falls at 1–5% L_Edd for a ≤ 0.9 (seen at 1–4%:
+  Maccarone 2003); r_tr only recedes as Ṁ falls.
+- App: the disc's temperature comes from Ṁ; inside r_tr the gas is dark in the optical and thin, τ_es ≈ 40 ṁ (r/R_S)^−½.
+- At 10⁸ M☉: 0.5 M☉/yr gives ṁ = 0.22, L ≈ 0.35 L_Edd ≈ 4×10⁴⁵ erg/s, a blue-white disc to the ISCO; 3×10⁻³ M☉/yr gives no thin disc
+  inside 300 M (r_tr ~ 10⁵⁻⁶ M) and the hole goes dark in visible light.

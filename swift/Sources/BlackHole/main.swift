@@ -35,7 +35,12 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
     let rg = 1476.625 * cfg.mass, g = max(abs(ev.x), abs(ev.z)) * 2.0 * 2.997_924_58e8 * 2.997_924_58e8 / (rg * rg) / 9.81   // (per M² → per s², over 2 m, in g)
     let th = Kerr.hawkingKelvin(a: cfg.spin, q: cfg.charge, massSolar: cfg.mass)
     let tide = g < 1e-6 ? String(format: "tides %.1e g head to foot", g) : g < 1000 ? String(format: "tides %.3g g head to foot", g) : String(format: "tides %.2g g: spaghettified", g)
-    return tide + String(format: "   Hawking temperature %.1e K", th)
+    var s = tide + String(format: "   Hawking temperature %.1e K", th)
+    if let st = disc.state {   // what the gas supply has made of the flow (KerrPhysics Accretion)
+        s += String(format: "\nFed %.2g Suns a year (%.2g of Eddington's rate): shines %.2g× the Eddington limit, %.3g×10⁴⁵ erg/s, %.1f%% efficient", cfg.supply, st.mdot, st.eddington, st.luminosity / 1e45, 100 * st.efficiency)
+        s += st.thinDisc ? (st.hotFlow ? String(format: "   thin disc from %.0f M, hot flow inside", st.truncation) : "   thin disc to the innermost stable orbit") : "   hot flow only, no thin disc"
+    }
+    return s
 }
 func renderStill(_ path: String) -> Never {
     prefs.gas = min(max(Int(num("--gas", Double(prefs.gas))), 0), 3)

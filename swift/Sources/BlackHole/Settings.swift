@@ -1,5 +1,6 @@
 // Everything you can change while the app runs, and where it is kept. Both apps read and write the same file.
 import Foundation
+import KerrPhysics
 
 /// What the black hole, its disc and the picture are like. Every wallpaper has its own.
 struct Settings: Codable, Equatable {
@@ -10,6 +11,7 @@ struct Settings: Codable, Equatable {
     var charge = 0.0              // Q/M; spin² + charge² < 1 (real black holes are neutral: plasma shorts out any charge)
     var mass = 1e8                // M☉ (Gargantua: 100 million Suns)
     var light = 2.5e-6            // luminosity / Eddington (with the mass, this sets the disc's temperature: here a warm golden white)
+    var supply = 0.0              // gas reaching the hole, M☉ per year: with it, KerrPhysics Accretion sets the brightness and the flow; 0: set by hand
     // the disc
     var edge = 30.0               // outer edge, M (the most the model allows)
     var height = 0.02             // scale height / radius of the gas (as thin as the model allows)
@@ -69,6 +71,10 @@ struct Settings: Codable, Equatable {
     var sane: Settings {
         var s = self
         s.spin = min(max(spin, -Settings.maxSpin), Settings.maxSpin); s.charge = min(max(charge, 0), 0.999 * sqrt(1 - s.spin * s.spin))   // (negative spin: the hole turns against the disc)
+        if supply > 0 {   // the light follows from how much gas arrives (Ṁ = light · L_Edd / η c², as Kerr.diskPeakTemperature takes it)
+            let st = Accretion.state(supply: supply, mSun: mass, a: s.spin, q: s.charge, j: torque, rOut: edge)
+            s.light = min(st.mdot * Kerr.efficiency(a: s.spin, q: s.charge, j: torque) / 0.1, 10)
+        }
         s.edge = min(max(edge, 12), 1000); s.height = min(max(height, 0.005), 0.15); s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s
     }

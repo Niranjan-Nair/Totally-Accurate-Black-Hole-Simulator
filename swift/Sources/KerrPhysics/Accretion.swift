@@ -1,0 +1,66 @@
+// How a black hole takes in the gas that reaches it: which kind of flow forms, where, and how much light it gives.
+// Nothing here is told what kind of object it makes. It is given the hole and how much gas arrives, and the published
+// physics of accretion decides the rest (docs/quasar-loop.md).
+import Foundation
+
+public enum Accretion {
+    // cgs
+    static let G = 6.674e-8, c = 2.998e10, mSun = 1.989e33, year = 3.156e7
+    /// Electron-scattering opacity of ionised hydrogen, cm² g⁻¹ (the usual Eddington limit's)
+    public static let kappaES = 0.4
+    /// Viscosity parameter of hot, two-temperature flows (Narayan, Mahadevan & Quataert 1998 use 0.1–0.3; 0.3 here)
+    public static let alphaHot = 0.3
+
+    /// Eddington luminosity, erg s⁻¹: radiation pressure on electrons balances gravity on protons
+    public static func eddingtonLuminosity(mSun m: Double) -> Double { 4 * .pi * G * m * mSun * c / kappaES }
+    /// Ṁ_Edd ≡ L_Edd / (0.1 c²), M☉ yr⁻¹: the scale ṁ is measured in (Narayan & Yi 1995's convention)
+    public static func eddingtonRate(mSun m: Double) -> Double { eddingtonLuminosity(mSun: m) / (0.1 * c * c) * year / mSun }
+
+    /// The largest ṁ at which a hot, two-temperature flow can exist at r (M): above it the ions pass their heat to the electrons, which
+    /// radiate it, faster than the gas falls in, and the flow collapses to a thin disc. ṁ_crit ≈ 0.3 α² inside about 10³ Schwarzschild
+    /// radii, falling as r^−½ beyond (Narayan, Mahadevan & Quataert 1998; Abramowicz et al. 1995). With α = 0.3 a hot flow gives way
+    /// at L ≈ 3% L_Edd, where black-hole binaries are seen to change state (1–4%: Maccarone 2003).
+    public static func criticalRate(r: Double, alpha: Double = alphaHot) -> Double {
+        let rs = r / 2, flat = 0.3 * alpha * alpha
+        return rs <= 1e3 ? flat : flat * (rs / 1e3).squareRoot().reciprocal
+    }
+
+    public struct State: Equatable {
+        public let mdot: Double          // Ṁ / Ṁ_Edd
+        public let truncation: Double    // M: the thin disc's inner edge (the ISCO when there is no hot flow; ∞ when there is no thin disc)
+        public let efficiency: Double    // L / Ṁc²
+        public let luminosity: Double    // erg s⁻¹
+        public let eddington: Double     // L / L_Edd
+        public var thinDisc: Bool { truncation.isFinite }
+        public var hotFlow: Bool { truncation > isco * 1.0001 }
+        let isco: Double
+    }
+
+    /// The flow that forms when `supply` M☉ yr⁻¹ reaches a hole of `mSun`, spin `a`, charge `q`. Where a hot flow can exist it does
+    /// (the strong-ADAF principle: Narayan & Yi 1995), so the thin disc starts where ṁ first exceeds ṁ_crit(r), at the ISCO if it does
+    /// there. The thin disc radiates its binding energy at its inner edge, 1 − E(r_tr) (Novikov & Thorne 1973, with the inner edge's
+    /// torque j), the hot flow inside it a share ṁ/ṁ_crit of what it is given (radiatively inefficient: Narayan & Yi 1995; Xie & Yuan 2012
+    /// find about that, between 10⁻³ and 10⁻¹ ṁ_crit).
+    public static func state(supply: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0, rOut: Double = .infinity) -> State {
+        let mdot = max(supply, 0) / eddingtonRate(mSun: m), rin = Kerr.isco(a: a, q: q)
+        let crit = criticalRate(r: rin)
+        var rtr: Double
+        if mdot >= crit { rtr = rin }
+        else {   // beyond 10³ R_S, ṁ_crit ∝ r^−½: the radius where it has fallen to ṁ
+            rtr = max(2e3 * (crit / max(mdot, 1e-300)) * (crit / max(mdot, 1e-300)), 2e3)
+            if rtr > rOut { rtr = .infinity }
+        }
+        let thin = rtr.isFinite ? (rtr <= rin * 1.0001 ? Kerr.efficiency(a: a, q: q, j: j) : 1 - Kerr.circularEL(rtr, a: a, q: q).e) : 0
+        let inner = Kerr.efficiency(a: a, q: q, j: 0) - thin   // what the hot flow inside is given
+        let eff = thin + max(inner, 0) * min(1, mdot / crit)
+        let mdotCgs = max(supply, 0) * mSun / year, L = eff * mdotCgs * c * c
+        return State(mdot: mdot, truncation: rtr, efficiency: eff, luminosity: L, eddington: L / eddingtonLuminosity(mSun: m), isco: rin)
+    }
+
+    /// The supply that gives a thin disc reaching the ISCO the luminosity `eddington` L_Edd (to set the gas from a measured luminosity)
+    public static func supply(forEddington f: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0) -> Double {
+        f * eddingtonLuminosity(mSun: m) / (Kerr.efficiency(a: a, q: q, j: j) * c * c) * year / mSun
+    }
+}
+
+private extension Double { var reciprocal: Double { 1 / self } }

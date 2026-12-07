@@ -83,6 +83,9 @@ struct Disc {
     static let BLO = log(300.0), BHI = log(1.0e6)   // colour table's range in ln T
     let RH = Kerr.horizon(a: cfg.spin, q: cfg.charge)
     var RIN = 0.0, EI = 0.0, LI = 0.0, ETA = 0.0, FPEAK = 0.0, TPEAK = 0.0
+    /// what the gas supply makes of the flow (nil: the brightness was set by hand); the thin disc starts at RTR, a hot, faint flow inside it
+    var state: Accretion.State?
+    var RTR = 0.0, MDOT = 0.0
     /// the returning light's flux, in the units of Kerr.diskFlux (nil: none)
     var back: ((Double) -> Double)?
     private var refY = 1.0
@@ -107,6 +110,8 @@ struct Disc {
         returned = Disc.returning()
         if let r = returned { let rin = Kerr.isco(a: a, q: q); back = { $0 >= rin ? r.at($0) : 0 } }
         RIN = Kerr.isco(a: a, q: q)
+        if cfg.supply > 0 { state = Accretion.state(supply: cfg.supply, mSun: cfg.mass, a: a, q: q, j: j, rOut: cfg.edge) }
+        RTR = state.map { min($0.truncation, 1e6) } ?? RIN; MDOT = state?.mdot ?? 0
         let el = Kerr.circularEL(RIN, a: a, q: q); EI = el.e; LI = el.l; ETA = Kerr.efficiency(a: a, q: q, j: j)
         var peak = 0.0, r = RIN
         while r < max(cfg.edge, 40 * RIN) { peak = max(peak, Kerr.diskFlux(r, a: a, q: q, j: j)); r *= 1.002 }
@@ -120,6 +125,7 @@ struct Disc {
     private func flux(_ r: Double) -> Double { Kerr.diskFlux(r, a: cfg.spin, q: cfg.charge, j: cfg.torque) + (back?(r) ?? 0) }
     /// effective temperature, K, from the horizon out
     func teff(_ r: Double) -> Double {
+        if r < RTR * 0.999 && RTR > RIN * 1.0001 { return 0 }   // a hot flow: what little it radiates, it radiates in the radio and X-rays
         if r >= RIN { return TPEAK * pow(max(flux(r), 0) / FPEAK, 0.25) }
         let edge = TPEAK * pow(max(flux(RIN * 1.0001), 0) / FPEAK, 0.25)
         return edge * Kerr.plungeTemperature(r, a: cfg.spin, q: cfg.charge)

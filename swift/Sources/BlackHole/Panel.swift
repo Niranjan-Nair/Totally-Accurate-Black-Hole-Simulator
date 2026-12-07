@@ -181,7 +181,12 @@ struct PanelView: View {
             slider("Spin", $m.look.spin, -Settings.maxSpin...Settings.maxSpin, "0 doesn't rotate; ±1 would be the fastest possible. Negative: the hole turns against the disc", f("%.3f"))
             slider("Electric charge", $m.look.charge, 0...0.99, "Spin and charge share a limit, so raising one can lower the other", f("%.2f"))
             slider("Mass", log($m.look.mass), 6...10, "Heavier black holes have cooler, redder discs") { $0 < 9 ? String(format: "%.3g million Suns", pow(10, $0 - 6)) : String(format: "%.1f billion Suns", pow(10, $0 - 9)) }
-            slider("Brightness of the disc", log($m.look.light), -6...0, "Compared with the most it could shine (the Eddington limit). Brighter is hotter and bluer") { String(format: "%.2g%% of the limit", pow(10, $0 + 2)) }
+            Toggle("Fed by a gas supply", isOn: Binding(get: { m.look.supply > 0 }, set: { m.look.supply = $0 ? 1 : 0 })).toggleStyle(.switch).controlSize(.small).help("Set how much gas reaches the hole; the physics of accretion then decides how bright it is and what kind of flow forms")
+            if m.look.supply > 0 {
+                slider("Gas falling in", log($m.look.supply), -9...2, "Mass reaching the hole each year. Accretion physics sets the rest: brightness, temperature, thin disc or hot flow") { String(format: "%.2g Suns a year", pow(10, $0)) }
+            } else {
+                slider("Brightness of the disc", log($m.look.light), -6...0, "Compared with the most it could shine (the Eddington limit). Brighter is hotter and bluer") { String(format: "%.2g%% of the limit", pow(10, $0 + 2)) }
+            }
         }
         Group {
             head("Disc") {

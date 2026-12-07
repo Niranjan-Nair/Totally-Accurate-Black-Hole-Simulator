@@ -1,0 +1,48 @@
+import XCTest
+@testable import KerrPhysics
+
+final class AccretionTests: XCTestCase {
+    func testEddington() {
+        // 4πGM m_p c / σ_T = 1.26 × 10³⁸ erg/s per M☉ for hydrogen
+        XCTAssertEqual(Accretion.eddingtonLuminosity(mSun: 1) / 1.26e38, 1, accuracy: 0.01)
+        // Ṁ_Edd = L_Edd / 0.1c² ≈ 2.2 M☉/yr for 10⁸ M☉
+        XCTAssertEqual(Accretion.eddingtonRate(mSun: 1e8), 2.22, accuracy: 0.03)
+    }
+
+    func testThinDiscWhenFedFast() {
+        let s = Accretion.state(supply: 1, mSun: 1e8, a: 0.9)
+        XCTAssertTrue(s.thinDisc); XCTAssertFalse(s.hotFlow)
+        XCTAssertEqual(s.truncation, Kerr.isco(a: 0.9), accuracy: 1e-9)
+        XCTAssertEqual(s.efficiency, Kerr.efficiency(a: 0.9, j: 0), accuracy: 1e-12)   // Novikov–Thorne: 15.6% at a = 0.9
+        XCTAssertEqual(s.efficiency, 0.156, accuracy: 0.002)
+    }
+
+    func testStateChangeWhereBinariesChange() {
+        // the luminosity at the last thin-disc ṁ: between 1% and 4% of Eddington (Maccarone 2003), for spins up to 0.9; it scales
+        // with the efficiency, so a near-maximal spin changes state brighter (8.7% at 0.998)
+        for a in [0.0, 0.5, 0.9] {
+            let crit = Accretion.criticalRate(r: Kerr.isco(a: a))
+            let m = 10.0, sup = crit * Accretion.eddingtonRate(mSun: m)
+            let s = Accretion.state(supply: sup * 1.0001, mSun: m, a: a)
+            XCTAssertFalse(s.hotFlow, "a = \(a)")
+            XCTAssert(s.eddington > 0.01 && s.eddington < 0.05, "a = \(a): L/L_Edd = \(s.eddington)")
+            let below = Accretion.state(supply: sup * 0.9999, mSun: m, a: a)
+            XCTAssertTrue(below.hotFlow)
+        }
+    }
+
+    func testTruncationRecedesAsSupplyFalls() {
+        var last = 0.0
+        for e in stride(from: -2.5, through: -7.0, by: -0.5) {
+            let s = Accretion.state(supply: pow(10, e), mSun: 10, a: 0.5)
+            XCTAssertGreaterThanOrEqual(s.truncation, last); last = s.truncation
+            if s.hotFlow { XCTAssertLessThan(s.efficiency, Kerr.efficiency(a: 0.5, j: 0)) }   // a hot flow wastes its heat
+        }
+        XCTAssertEqual(Accretion.state(supply: 1e-9, mSun: 4e6, a: 0.5, rOut: 1000).truncation, .infinity)   // Sgr A*-like: no thin disc
+    }
+
+    func testSupplyRoundTrip() {
+        let sup = Accretion.supply(forEddington: 0.3, mSun: 1e9, a: 0.7)
+        XCTAssertEqual(Accretion.state(supply: sup, mSun: 1e9, a: 0.7).eddington, 0.3, accuracy: 1e-9)
+    }
+}
