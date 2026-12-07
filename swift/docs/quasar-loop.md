@@ -403,3 +403,15 @@ Iterations alternate between performance and features; each is pushed to the `ex
   before. `BH_NOSUB=1` turns the split off.
 - Checked: the field-winding test is unchanged; with no stirring or field, the mean Σ by radius agrees with the unsplit run within
   0.1–0.4% at every radius (the split's included) and the inflow to 4 figures. 124 tests pass.
+
+## Improvements, 8 (feature): slim discs, up to H/R 0.3, with an empty funnel over the hole (item 5)
+- The cap on the disc's thickness is 0.3 (was 0.15), as slim discs fed near or past Eddington's rate reach (Abramowicz et al. 1988), in
+  the physics (Settings.sane) and the panel's slider.
+- Iteration 29's radial spokes came from the gas reaching up over the hole: the model's gas goes to 4H, and at H/R 0.3 that is 1.2 r,
+  right over the axis, where the disc's azimuth stops meaning anything. The simulations of such discs find a funnel along the axis
+  all but empty of gas, within ~30–40° of it (Sądowski et al. 2015; Sądowski & Narayan 2016): the gas now fades out between 40° and
+  30° from the axis. A thin disc (4H < 0.6 r for H/R ≤ 0.15) is unchanged.
+- shots/27-slim-disc-funnel.png: 10⁸ Suns fed 30 Suns a year, H/R 0.3, from 60° above (the hole at the bottom of the funnel, no spokes)
+  and from 17° (an opaque wall: edge-on, a slim disc hides the hole).
+- The bright quasar (10⁹ Suns, 5 Suns a year) now has its own thickness, 0.22, not the old cap's 0.15
+  (shots/28-quasar-thickness-0.15-vs-0.22.png); the trace costs the same (3.5 ms against 3.6 ms at 900 × 560).

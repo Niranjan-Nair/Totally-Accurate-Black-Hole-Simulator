@@ -404,6 +404,9 @@ static inline float above(float z, float e) {   // the share of the column above
     return e * t * (0.4361836 + t * (-0.1201676 + t * 0.937298)) + 0.01064 / 2.528;
 }
 static inline float layer(float z) { z = abs(z); return layer(z, fall(z)); }
+// A disc thick enough to reach up over the hole (slim, fed past Eddington's rate) leaves the axis empty: its simulations find a funnel,
+// all but empty of gas, within ~30–40° of it (Sądowski et al. 2015; Sądowski & Narayan 2016). (A thin disc never gets near it.)
+static inline float funnel(float3 x, float r) { return smoothstep(0.866, 0.766, abs(x.z) / max(r, 1e-3)); }
 static inline float above(float z) { z = abs(z); return above(z, fall(z)); }
 static inline float below(float z) { return z > 0.0 ? 1.0 - above(z) : above(z); }
 
@@ -1101,7 +1104,7 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
     // (Cunningham & Bardeen 1973). The clumps, the eddies and the corona's shadows all turn with it.
     float when = c.ta + c.td * t, om = kep(max(r, RIN)).x;
     n.back = om * when; n.when = when; n.q = float3(atan2(x.y, x.x) + u.view.w - n.back, r, z); n.g = max(g.x, 1e-3); n.T = g.x * g.y;
-    n.thick = r < ROUT && g.x > 0.0 ? whole * layer(az, e) / H : 0.0;
+    n.thick = r < ROUT && g.x > 0.0 ? whole * layer(az, e) * funnel(x, r) / H : 0.0;
     n.heat = up * (1.0 - up / max(whole, 1e-3)) + 2.0 / 3.0;
     float foot = c.footAt(t);
     n.foot = pixa * length(x - u.C.xyz) * foot;
@@ -1441,7 +1444,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
             h.xb = x + tb * (dt * g.v + tb * (c2 + tb * c3)); h.pb = p + tb * (dt * g.a + tb * (e2 + tb * e3));
             h.fb = beamOf(mix(ex1, dx1, tb), mix(ex2, dx2, tb), mix(g.v, g1.v, tb), h.xb, u.C.xyz, pixa); h.tb = mix(T, T1, tb);
             float3 m = 0.5 * (h.xa + h.xb); float rm = max(length(m), 0.5);
-            float hm = hr(rm) * rm; tau += depth(rm) * layer(0.5 * (x.z + x1.z) / hm) / hm * min((tb - ta) * dt, 4.0 * hm);
+            float hm = hr(rm) * rm; tau += depth(rm) * layer(0.5 * (x.z + x1.z) / hm) * funnel(0.5 * (x + x1), rm) / hm * min((tb - ta) * dt, 4.0 * hm);
             // Too long now: end the piece exactly where it got too long (found by halving), and go on with a new one from there. Ended at
             // the end of the step instead, the next pixel's ray, a step's length different, would be cut into pieces somewhere else,
             // and the small errors of the cubics change where that changes: sharp-edged arcs across the gas, fixed on the screen.

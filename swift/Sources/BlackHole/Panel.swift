@@ -190,7 +190,7 @@ struct PanelView: View {
             }
             slider("Size", log($m.look.edge), log10(12)...log10(1000), "Outer edge, in units of the black hole's mass. Real discs go on for hundreds to thousands; the gas flow is simulated out to 60") { String(format: "%.0f M", pow(10, $0)) }
             if m.look.supply > 0 { Text(String(format: "Thickness %.3f, from the light's pressure", cfg.height)).font(.caption).foregroundColor(.secondary) } else {
-            slider("Thickness", log($m.look.height), log10(0.005)...log10(0.15), "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973)") { String(format: "%.3f", pow(10, $0)) }
+            slider("Thickness", log($m.look.height), log10(0.005)...log10(0.3), "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973); slim discs, fed near or past Eddington’s rate, up to ~0.3 (Abramowicz et al. 1988)") { String(format: "%.3f", pow(10, $0)) }
             }
             slider("Opacity", $m.look.depth, 1...40, "", f("%.0f"))
             slider("Cloudiness", $m.look.contrast, 0...1.5, "0 is a smooth disc", f("%.2f"))

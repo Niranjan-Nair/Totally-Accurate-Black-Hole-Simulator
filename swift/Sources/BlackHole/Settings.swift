@@ -110,14 +110,14 @@ struct Settings: Codable, Equatable {
         if supply > 0 {   // the light follows from how much gas arrives (Ṁ = light · L_Edd / η c², as Kerr.diskPeakTemperature takes it)
             let st = Accretion.state(supply: supply, mSun: mass, a: s.spin, q: s.charge, j: torque, rOut: edge)
             s.light = min(st.mdot * Kerr.efficiency(a: s.spin, q: s.charge, j: torque) / 0.1, st.hotFlow ? 10 : st.eddington)   // (past Eddington: as bright as it gets)
-            s.height = Accretion.thickness(st, a: s.spin, q: s.charge, cap: 0.15)   // (0.15: the most the renderer allows)
+            s.height = Accretion.thickness(st, a: s.spin, q: s.charge, cap: 0.3)   // (slim discs, up to H/R ≈ 0.3: Abramowicz et al. 1988)
             // the hot flow, if there is one, as dense as the gas falling in makes it: the renderer's profile goes as r^−1.1 (as GRMHD fits
             // do), so it is matched to the self-similar ADAF's at 10 M
             s.hotMass = mass; s.ne0 = Accretion.hotDensity(mdot: st.mdot, mSun: mass, r: 10) * pow(10, 1.1)
             // the disc ends where its own gravity takes over (Toomre Q < 1) and it breaks up into stars, if that is nearer than its edge
             if st.thinDisc { s.edge = min(edge, max(Settings.selfGravity(supply, mass, s.spin, s.charge), 12)) }
         }
-        s.edge = min(max(s.edge, 12), 1000); s.height = min(max(s.height, 0.005), 0.15); s.fov   // (s.: what the supply set above, not the slider's) = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
+        s.edge = min(max(s.edge, 12), 1000); s.height = min(max(s.height, 0.005), 0.3); s.fov   // (s.: what the supply set above, not the slider's) = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s
     }
 }
