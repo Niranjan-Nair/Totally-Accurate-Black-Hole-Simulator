@@ -32,3 +32,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - App: the disc's temperature comes from Ṁ; inside r_tr the gas is dark in the optical and thin, τ_es ≈ 40 ṁ (r/R_S)^−½.
 - At 10⁸ M☉: 0.5 M☉/yr gives ṁ = 0.22, L ≈ 0.35 L_Edd ≈ 4×10⁴⁵ erg/s, a blue-white disc to the ISCO; 3×10⁻³ M☉/yr gives no thin disc
   inside 300 M (r_tr ~ 10⁵⁻⁶ M) and the hole goes dark in visible light.
+
+### Iteration 2 (performance): where the shading time goes
+- Measured at 1788 × 1118, 8 samples per M (`--bench --samples 8`): shade 15.4 ms, of which the sub-grid turbulence (`eddy`) is 11 ms and
+  its reads of the 16 MB field texture ~8.6 ms (scattered reads at the finest mip). Markers, corona shadows: < 0.5 ms each.
+- Stochastic texture filtering (Pharr et al. 2024): each sample reads one mip level, chosen at random in proportion, not two blended.
+  Unbiased; the pictures differ by ≤ 1/255 at the 99th percentile. Shade 15.7 → 13.5 ms (quasar look), 12.5 → 11.4 ms (default look).
+- The app's frame budget is 28 ms (30 fps): the time saved goes into samples and resolution.
+- Next performance targets: the trace (17.9 ms at full resolution, every frame while the camera moves), and the field's cache misses.

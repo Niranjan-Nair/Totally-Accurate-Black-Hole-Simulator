@@ -948,9 +948,13 @@ static inline float along(float3 q, float3 w, constant Uniforms &u) {
 //   along the ray. stretch: (direction, length).
 // q: (φ, r, ζ). Returns the change in ln ρ, and its variance.
 static float2 eddy(float3 q, float back, float size, float4 stretch, constant Uniforms &u, texture3d<float> field) {   // back: as Node's
-    constexpr sampler rep(filter::linear, mip_filter::linear, address::repeat);
+    // Stochastic texture filtering (Pharr, Wronski, Salvi & Fajardo 2024): each sample reads one mip level, the lower or the higher, chosen
+    // at random in proportion to how near it is, instead of both blended. The average over the many samples a pixel takes is the same;
+    // the reads are halved, and they were most of this function's cost (the field is 16 MB, read all over).
+    constexpr sampler rep(filter::linear, mip_filter::nearest, address::repeat);
     float r = q.y, H = HR * r, lr = log(r), x = lr / HR, zeta = q.z;   // x: radial distance, in H (locally)
     float la = log2(max(size / (0.0163 * H), 1.0));   // blur, in mip levels (of the finest cells: 2.08 H / 128)
+    float pick = floor(la) + step(fract(sin(dot(q, float3(12.9898, 78.233, 37.719)) + 0.5 * back) * 43758.5453), fract(la));
     if (la >= 5.0 || r <= 1.0 || abs(zeta) > 4.5) return 0.0;   // (by then the blur leaves under 2% of them)
     float g0 = lr / ZONE, rk = max(r, RIN), sq = sqrt(rk - Q2), om = sq / (rk * rk + A * sq);   // (Ω, as kep)
     int j = clamp(int(g0), 0, 6); float f = saturate(5.0 * (g0 - float(j)) - 2.0) * 0.5 * M_PI_F;   // (zones blend over a fifth of their width, ~1 H)
@@ -964,7 +968,7 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
         // in cells: the field is the same every way in them, so turning it there leaves the eddies' shape be, but means it repeats
         // straight up nowhere (only up and out together, where the shear has carried the copy elsewhere on the orbit)
         float3 t = float3(512.0 * turn, 32.0 * x, 61.54 * zeta) + float3(512.0 * g.y, 256.0 * g.x, 128.0 * (5.0 * g.x + 3.0 * g.y));
-        n += w * field.sample(rep, float3(t.x, 0.852 * t.y - 0.525 * t.z, 0.525 * t.y + 0.852 * t.z) * (1.0 / float3(512, 256, 128)), level(la)).x;
+        n += w * field.sample(rep, float3(t.x, 0.852 * t.y - 0.525 * t.z, 0.525 * t.y + 0.852 * t.z) * (1.0 / float3(512, 256, 128)), level(pick)).x;
         ww += w * w;
     }
     if (ww <= 0.0) return 0.0;
