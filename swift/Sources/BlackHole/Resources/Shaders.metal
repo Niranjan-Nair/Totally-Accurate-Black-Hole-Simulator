@@ -1178,7 +1178,8 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
         float dt;
         if (far) dt = min(0.3 * r, r - (ROUT + 1.0)) / max(sqrt(v2), 1e-3);
         else {
-            dt = min(STEPMAX, max(r < RH ? 0.1 : 0.025, NSTEP * abs(r - RH)));
+            // (far out, where the bending is slight, steps a fixed fraction of r: a ray crossing a disc 1000 M across took hundreds of 3 M steps)
+            dt = min(max(STEPMAX, 0.08 * r), max(r < RH ? 0.1 : 0.025, NSTEP * abs(r - RH)));
             if (g.r > RH) dt = max(dt, 0.2 * smoothstep(20.0, 60.0, v2));   // (by then they go round in near-circles, which takes no care)
             dt /= max(sqrt(v2), fall ? 0.05 : 1.0);   // those are distances, and rays speed up as they plunge
             if (fall) dt = min(dt, 0.2 * length(p) / max(length(g.a), 1e-6));   // a slow ray can still be bending hard

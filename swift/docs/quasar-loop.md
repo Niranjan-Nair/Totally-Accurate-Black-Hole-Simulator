@@ -49,3 +49,9 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Known limit: the renderer has one H/R for the whole disc; real zone-A discs have constant H, so H/R falls outward as 1/r.
 - Known limit: with ṁ_crit flat inside 10³ R_S, the thin disc's edge jumps from the ISCO to ≳ 2000 M as ṁ falls through ṁ_crit
   (evaporation models jump too, to ~ 300 R_S: Meyer, Liu & Meyer-Hofmeister 2000; observed hard states show 10–100 r_g).
+
+### Iteration 4 (performance): ray steps grow with radius
+- Inside the disc's extent, steps were capped at 3 M, so a ray leaving a 1000 M disc took ~330 RK4 steps. Now the cap is max(3 M, 0.08 r):
+  bending there is slight, and the gas pieces are still cut where they get too long (by bisection on the step's cubic), as before.
+- Trace at 1788 × 1118: 17.7 → 8.4 ms (quasar look, 22 M out, 1000 M disc); 53.8 → 14.3 ms (60 M out, 5° above the plane).
+  Pictures: 99.9th-percentile difference ≤ 1/255 (one pixel off by 13/255 in the grazing view). 108 tests pass.
