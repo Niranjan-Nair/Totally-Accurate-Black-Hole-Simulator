@@ -535,3 +535,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   with radius, so a radial wavenumber builds up as it grows, and dr = 0.125 resolves it less well than dz does the vertical one).
   At r = 14 the seeded mode grows slowly and field arriving from inside, where it grows faster, adds to it: too fast.
 - Next (performance): orbital advection again, now with the damping zones at the inner edge.
+
+## 3-D gas, step 7 (performance): orbital advection, now stable
+- Step 5's FARGO (φ-fluxes relative to each ring's orbit, the ring shifted by Ω dt; B_φ's and ψ's spurious transport cancelled in
+  their fluxes) re-applied on top of step 6's damping zones: it now runs. On by default; `BH_NOFARGO` turns it off. So the damping
+  zones were what it needed: the inner edge's B_φ runaway doesn't start.
+- Same physics: growth with/without, r = 8: 0.798/0.798 Ω; r = 10: 0.806/0.790; r = 12: 0.721/0.723. (r = 14, where the seeded mode
+  is slow and field from inside dominates, moves: +33% against +18%.)
+- Steps for 2.5 orbits (of r = 10): 7,921 against 9,774. In the quiet first orbit 725 against 2,310 (3.2× fewer, as the rates
+  predicted); once turbulent, 7,196 against 7,464 (4%): then the fast magnetosonic speed across the thin vertical cells (dz = H/32,
+  against dr = H/8 and r dφ ≈ H/4) sets the step. Wall time 4.2 → 3.8 s (the shift costs a pass).
+- So the next gain is in the grid's shape, not the scheme: the vertical cells are 4–8× thinner than the others.

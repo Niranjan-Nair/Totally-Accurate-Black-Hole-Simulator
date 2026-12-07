@@ -10,15 +10,16 @@ import Foundation
 import Metal
 
 final class MHDDisc {
-    struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float }
-    let queue: MTLCommandQueue, step: MTLComputePipelineState
+    struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
+    let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState
+    var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
     var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
 
     static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct D { int4 n; float4 g; float dt, cs, ch, alpha; int stage; float va2, bz0, zone; };
+    struct D { int4 n; float4 g; float dt, cs, ch, alpha; int stage; float va2, bz0, zone; float fargo, pad0, pad1, pad2; };
     struct C { float d, mr, mp, mz, br, bp, bz, psi; };
     struct W { float4 a, b; };
     static inline int idx(int i, int j, int k, int4 n) { return (k * n.y + j) * n.x + i; }
@@ -32,11 +33,11 @@ final class MHDDisc {
         float4 a = m - l, b = r - m, s = min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b));
         return select(float4(0.0), sign(a) * s, a * b > 0.0);
     }
-    static void flux(W L, W R, int ax, float cs, float ch, thread float *F) {
+    static void flux(W L, W R, int ax, float cs, float ch, float vf, thread float *F) {   // vf: the frame's speed along the face normal (orbital advection)
         float cs2 = cs * cs, FL[8], FR[8], UL[8], UR[8], smax = 0.0;
         for (int s = 0; s < 2; s++) {
             W w = s == 0 ? L : R; float d = w.a.x; float3 v = w.a.yzw, B = w.b.xyz;
-            float vn = v[ax], Bn = B[ax], B2 = dot(B, B), pt = cs2 * d + 0.5 * B2;
+            float vn = v[ax] - vf, Bn = B[ax], B2 = dot(B, B), pt = cs2 * d + 0.5 * B2;
             float a2 = cs2, b2 = B2 / d, cf = sqrt(0.5 * (a2 + b2 + sqrt(max((a2 + b2) * (a2 + b2) - 4.0 * a2 * Bn * Bn / d, 0.0))));
             smax = max(smax, abs(vn) + cf);
             thread float *f = s == 0 ? FL : FR; thread float *u = s == 0 ? UL : UR;
@@ -50,6 +51,9 @@ final class MHDDisc {
         float bl = L.b[ax], br = R.b[ax], pl = L.b.w, pr = R.b.w;
         F[4 + ax] = 0.5 * (pl + pr) - 0.5 * ch * (br - bl);
         F[7] = ch * ch * (0.5 * (bl + br)) - 0.5 * ch * (pr - pl);
+        // the shift carries everything along the orbit, but the field's component along the face normal (B_φ) and ψ have no such
+        // transport in their equations: their fluxes give it back, so that it cancels
+        F[4 + ax] += vf * 0.5 * (bl + br); F[7] += vf * 0.5 * (pl + pr);
     }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
@@ -67,7 +71,7 @@ final class MHDDisc {
                 float4 ta = mc(w[c0].a, w[c0 + 1].a, w[c0 + 2].a), tb = mc(w[c0].b, w[c0 + 1].b, w[c0 + 2].b);
                 W L, R; L.a = w[c0].a + 0.5 * sa; L.b = w[c0].b + 0.5 * sb; R.a = w[c0 + 1].a - 0.5 * ta; R.b = w[c0 + 1].b - 0.5 * tb;
                 L.a.x = max(L.a.x, 1e-6); R.a.x = max(R.a.x, 1e-6);
-                float F[8]; flux(L, R, ax, p.cs, p.ch, F);
+                float F[8]; flux(L, R, ax, p.cs, p.ch, ax == 1 ? p.fargo * sqrt(rc) / (rc - 2.0) : 0.0, F);   // (φ faces: relative to the circular orbit)
                 float sg = side == 0 ? 1.0 : -1.0;
                 if (ax == 0) {
                     float rf = rc + (side == 0 ? -0.5 : 0.5) * dr, a1 = rf / rc, a2 = a1 * a1;
@@ -105,6 +109,28 @@ final class MHDDisc {
         C r; r.d = max(o[0], 1e-6); r.mr = o[1]; r.mp = o[2]; r.mz = o[3]; r.br = o[4]; r.bp = o[5]; r.bz = o[6]; r.psi = o[7];
         out[idx(i, j, k, n)] = r;
     }
+    // Orbital advection's shift (Masset 2000; for MHD, Stone & Gardiner 2010): each ring moved along its orbit by Ω(r) dt, whole cells
+    // exactly, the fraction left by a conservative MC-limited remap
+    kernel void discShift(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device C *out [[buffer(3)]], uint3 id [[thread_position_in_grid]]) {
+        int4 n = p.n; int i = int(id.x), j = int(id.y), k = int(id.z);
+        if (i >= n.x || j >= n.y || k >= n.z) return;
+        float rc = p.g.x + (float(i) + 0.5) * p.g.y, s = p.dt / (sqrt(rc) * (rc - 2.0)) / p.g.z, N = floor(s), f = s - N;
+        int jn = j - int(N);
+        float q[4][8];
+        for (int o = 0; o < 4; o++) {   // cells jn − 2 … jn + 1
+            C c = at(U, i, jn - 2 + o, k, p); float v[8] = {c.d, c.mr, c.mp, c.mz, c.br, c.bp, c.bz, c.psi};
+            for (int m = 0; m < 8; m++) q[o][m] = v[m];
+        }
+        float r[8];
+        for (int m = 0; m < 8; m++) {   // what crosses face jn + ½ (from cell jn) and jn − ½ (from jn − 1), moving +φ by f of a cell
+            float a1 = q[1][m] - q[0][m], b1 = q[2][m] - q[1][m], a2 = q[2][m] - q[1][m], b2 = q[3][m] - q[2][m];
+            float s1 = a1 * b1 > 0.0 ? sign(a1) * min(min(2.0 * abs(a1), 2.0 * abs(b1)), 0.5 * abs(a1 + b1)) : 0.0;
+            float s2 = a2 * b2 > 0.0 ? sign(a2) * min(min(2.0 * abs(a2), 2.0 * abs(b2)), 0.5 * abs(a2 + b2)) : 0.0;
+            r[m] = q[2][m] + f * (q[1][m] + 0.5 * (1.0 - f) * s1) - f * (q[2][m] + 0.5 * (1.0 - f) * s2);
+        }
+        C c; c.d = max(r[0], 1e-6); c.mr = r[1]; c.mp = r[2]; c.mz = r[3]; c.br = r[4]; c.bp = r[5]; c.bz = r[6]; c.psi = r[7];
+        out[idx(i, j, k, n)] = c;
+    }
     """
 
     init(dev: MTLDevice, n: (Int, Int, Int), r: (Double, Double), wedge: Double, Lz: Double, cs: Double) throws {
@@ -112,6 +138,7 @@ final class MHDDisc {
         r0 = r.0; dr = (r.1 - r.0) / Double(n.0); dphi = wedge / Double(n.1); dz = Lz / Double(n.2)
         let lib = try dev.makeLibrary(source: MHDDisc.source, options: nil)
         step = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discStep")!)
+        shift = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discShift")!)
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }
     var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
@@ -124,7 +151,8 @@ final class MHDDisc {
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let c = u[(k * n.1 + j) * n.0 + i], d = Double(max(c[0], 1e-6))
             let b2: Double = Double(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]) / d, f = (cs * cs + b2).squareRoot()
-            let a: Double = (abs(Double(c[1])) / d + f) / dr, b: Double = (abs(Double(c[2])) / d + f) / (r(i) * dphi), e: Double = (abs(Double(c[3])) / d + f) / dz
+            let vk: Double = fargo ? r(i) * MHDDisc.omega(r(i)) : 0
+            let a: Double = (abs(Double(c[1])) / d + f) / dr, b: Double = (abs(Double(c[2]) / d - vk) + f) / (r(i) * dphi), e: Double = (abs(Double(c[3])) / d + f) / dz
             m = max(m, a, b, e)
         } } }
         return m
@@ -132,11 +160,13 @@ final class MHDDisc {
     func advance(by span: Double, cfl: Double = 0.3) {
         let end = t + span, hmin = min(dr, r0 * dphi, dz)
         while t < end - 1e-9 {
-            let dt0 = cfl / maxRate(), left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
+            let rate = maxRate()
+            guard rate.isFinite, rate > 0 else { print(String(format: "mridisc: the gas went bad at t = %.1f (after %d steps)", t, steps)); t = .infinity; return }
+            let dt0 = cfl / rate, left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
             e.setComputePipelineState(step)
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
-                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone))
+                      ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0)
             let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
             for _ in 0..<min(k, 50) {
                 let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
@@ -146,7 +176,15 @@ final class MHDDisc {
                 p.stage = 1
                 e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[b], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[c], offset: 0, index: 3)
                 e.dispatchThreads(g, threadsPerThreadgroup: tg)
-                cur = c; t += dt; steps += 1
+                cur = c
+                if fargo {   // (into a, free now: it was only the stages' base)
+                    e.setComputePipelineState(shift)
+                    e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[c], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 3)
+                    e.dispatchThreads(g, threadsPerThreadgroup: tg)
+                    e.setComputePipelineState(step)
+                    cur = a
+                }
+                t += dt; steps += 1
             }
             e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
         }
@@ -178,12 +216,13 @@ final class MHDDisc {
         } } }
         let orbit = 2 * Double.pi / om; _ = q
         let rs = [8.0, 10.0, 12.0, 14.0], clock = Date()
-        var ts: [Double] = [], bs: [[Double]] = []
+        var ts: [Double] = [], bs: [[Double]] = [], firstOrbit = 0
         while disc.t < 2.5 * orbit {
             disc.advance(by: orbit / 32)
             let b = ([rs[0] - 1.5] + rs).map { disc.rms(4, $0 - 0.2, $0 + 0.2) }
             if !b[2].isFinite { print("mridisc: blew up"); return }
             ts.append(disc.t); bs.append(b)
+            if firstOrbit == 0 && disc.t >= orbit - 1e-6 { firstOrbit = disc.steps }
         }
         // each radius in its own linear stage: from 3× its first value to 5% of B_z, and before the turbulence from further in
         // (B_r > 10% of B_z one band inside) reaches it
@@ -203,6 +242,6 @@ final class MHDDisc {
             print(String(format: "mridisc: r = %4.1f (q %.2f): B_r grows at %.3f Ω over %d points; Balbus & Hawley for this mode: %.3f Ω (%+.1f%%)",
                          r, qr, got, xs.count, want, 100 * (got / want - 1)))
         }
-        print(String(format: "mridisc: %d steps, %.1f s", disc.steps, Date().timeIntervalSince(clock)))
+        print(String(format: "mridisc: %d steps (%d in the first orbit, quiet; %d after), %.1f s", disc.steps, firstOrbit, disc.steps - firstOrbit, Date().timeIntervalSince(clock)))
     }
 }
