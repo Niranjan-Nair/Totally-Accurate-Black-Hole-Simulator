@@ -438,3 +438,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - The cost is what the setting turns on elsewhere: spreading a pixel's samples over 3 × 3 pixels (`spread`), so that flat eddies cut at
   a slant don't show as rows of slices. Cheaper would mean those artefacts back, so nothing is kept. The earlier "eddy() is 60% of
   shading" was this, misattributed.
+
+## Improvements, 11: drawing the opaque wind, looked at and not done (item 6, continued)
+- Its photosphere is 30,000–250,000 M out (10⁸ Suns fed 100–400 Suns a year), far past the 1000 M scene and the furthest the camera
+  can fly (~1.6 × the disc's edge). The camera is always deep inside the wind (τ ~ 40–140 at r_sph), so drawn honestly the view
+  would be diffuse glow, with the disc hidden, whenever a hole is fed past Eddington's rate. Drawing it as the faint scattering glow
+  it isn't would be wrong (iteration 9).
+- What is worth drawing is the view from outside: a ball at T_ph, with the hole seen only down the funnel, pole-on. That needs a
+  distant-view mode (camera beyond r_ph, the disc and hole as a small source inside it). Left for later; the readout states it.
