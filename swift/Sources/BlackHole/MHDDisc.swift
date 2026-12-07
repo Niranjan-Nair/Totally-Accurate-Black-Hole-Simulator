@@ -16,6 +16,7 @@ final class MHDDisc {
     static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
+    var strat = false   // vertical gravity (a stratified disc)
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
     var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
 
@@ -28,11 +29,18 @@ final class MHDDisc {
     static inline int idx(int i, int j, int k, int4 n) { return (k * n.y + j) * n.x + i; }
     // r: past the edges, the equilibrium disc at that radius (what the damping zones relax towards: de Val-Borro et al. 2006); with
     // the zones off, the edge cells repeated. φ (a wedge) and z: periodic
+    // the equilibrium density: 1, or with vertical gravity (pad1: stratified; Davis, Stone & Pessah 2010) the isothermal Gaussian
+    // ρ = exp(−z²/2H²), H = c_s/Ω(r) (for Paczyński–Wiita the vertical frequency is the orbital one, Ω² = 1/(r(r − 2)²))
+    static inline float zOf(int k, constant D &p) { return (float(k) + 0.5) * p.g.w - 0.5 * float(p.n.z) * p.g.w; }
+    static inline float eqd(float r, float z, constant D &p) {
+        if (p.pad1 <= 0.0) return 1.0;
+        float om2 = 1.0 / (r * (r - 2.0) * (r - 2.0)); return exp(-0.5 * z * z * om2 / (p.cs * p.cs));
+    }
     static inline C at(device const C *U, int i, int j, int k, constant D &p) {
         int4 n = p.n; j = (j % n.y + n.y) % n.y; k = (k % n.z + n.z) % n.z;
         if ((i < 0 || i >= n.x) && p.zone > 0.0) {
             float r = p.g.x + (float(i) + 0.5) * p.g.y; C c;
-            c.d = 1.0; c.mr = 0.0; c.mp = sqrt(r) / (r - 2.0); c.mz = 0.0; c.br = 0.0; c.bp = 0.0; c.bz = p.bz0; c.psi = 0.0;
+            c.d = eqd(r, zOf(k, p), p); c.mr = 0.0; c.mp = c.d * sqrt(r) / (r - 2.0); c.mz = 0.0; c.br = 0.0; c.bp = 0.0; c.bz = p.bz0; c.psi = 0.0;
             return c;
         }
         return U[idx(clamp(i, 0, n.x - 1), j, k, n)];
@@ -172,6 +180,7 @@ final class MHDDisc {
         C u = U[idx(i, j, k, n)];
         float d = max(u.d, 1e-6), vp = u.mp / d, pt = p.cs * p.cs * d + 0.5 * (u.br * u.br + u.bp * u.bp + u.bz * u.bz);
         dU[1] += (u.mp * vp - u.bp * u.bp + pt) / rc - d / ((rc - 2.0) * (rc - 2.0));   // (Paczyński–Wiita: g = M/(r − 2M)²)
+        if (p.pad1 > 0.0) dU[3] -= d * zOf(k, p) / (rc * (rc - 2.0) * (rc - 2.0));   // (vertical gravity, −Ω² z: stratified)
         float uu[8] = {u.d, u.mr, u.mp, u.mz, u.br, u.bp, u.bz, u.psi}, o[8];
         for (int c = 0; c < 8; c++) o[c] = uu[c] + p.dt * dU[c];
         if (p.stage == 1) {
@@ -188,7 +197,7 @@ final class MHDDisc {
             if (p.zone > 0.0 && rc < rin + p.zone) { float x = (rin + p.zone - rc) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rin) * (rin - 2.0); }
             if (p.zone > 0.0 && rc > rout - p.zone) { float x = (rc - rout + p.zone) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rout) * (rout - 2.0); }
             if (R > 0.0) {
-                float lam = p.dt * R / tau, x0[8] = {1.0, 0.0, sqrt(rc) / (rc - 2.0), 0.0, 0.0, 0.0, p.bz0, 0.0};
+                float lam = p.dt * R / tau, e0 = eqd(rc, zOf(k, p), p), x0[8] = {e0, 0.0, e0 * sqrt(rc) / (rc - 2.0), 0.0, 0.0, 0.0, p.bz0, 0.0};
                 for (int c = 0; c < 8; c++) o[c] = (o[c] + lam * x0[c]) / (1.0 + lam);
             }
         }
@@ -271,7 +280,7 @@ final class MHDDisc {
     func encode(_ e: MTLComputeCommandEncoder, count: Int, dt: Double, cfl: Double, hmin: Double) {
         e.setComputePipelineState(step)
         var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
-                  ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0)
+                  ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0, pad1: strat ? 1 : 0)
         let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
         for _ in 0..<count {
             let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
@@ -417,21 +426,26 @@ final class MHDDisc {
     /// unstratified net-flux runs give α_mag ≈ 0.4 once resolved and Maxwell/Reynolds ≈ 3–4 (Sorathia et al. 2012; Hawley, Guan &
     /// Krolik 2011)
     static func turbulence(dev: MTLDevice, orbits: Double) {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om
+        // (BH_STRAT: vertical gravity, ±2H high, as Davis, Stone & Pessah 2010 (periodic in z); 64 heights unless BH_GRID says)
+        let strat = ProcessInfo.processInfo.environment["BH_STRAT"] != nil
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = (strat ? 4 : 1) * cs / om
         let beta = ProcessInfo.processInfo.environment["BH_BETA"].flatMap(Double.init) ?? 80, vA = (2 / beta).squareRoot() * cs   // (β = 2c_s²/v_A²; 80 by default)
         // (BH_GRID "nr,nφ,nz": the cells' shape; the default, 96 × 64 × 32, is H/8 × ~H/4 × H/32 at r = 10)
         // (BH_WEDGE: how much of the orbit, in quarters (1 by default); the cells around it scale with it, so their shape stays)
         let wq = ProcessInfo.processInfo.environment["BH_WEDGE"].flatMap(Int.init) ?? 1
-        let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? "96,64,32").split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
+        let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? (strat ? "96,64,64" : "96,64,32")).split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
         print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
-        disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
+        disc.bz0 = vA; disc.strat = strat; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
         let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-3) * cs)
+        func zc(_ k: Int) -> Double { (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz }
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)) + eps * rnd(), eps * rnd(), 0, 0, Float(vA), 0)
+            let r = disc.r(i), d = strat ? exp(-0.5 * zc(k) * zc(k) * omega(r) * omega(r) / (cs * cs)) : 1
+            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)
         } } }
+        var midB = 0.0, midP = 0.0, topB = 0.0, topP = 0.0   // (stratified: magnetic against gas pressure, |z| < H and |z| > 1.5H, r 9.5–12)
         let bands: [(Double, Double)] = [(7.5, 9.5), (9.5, 12), (12, 15.5)], orbit = 2 * Double.pi / om
         var sums = [[Double]](repeating: [0, 0, 0, 0], count: 3), samples = 0, clock = Date()
         print("  orbit    α_Maxwell (3 bands: r 7.5–9.5, 9.5–12, 12–15.5)     α_Reynolds")
@@ -449,6 +463,7 @@ final class MHDDisc {
                         let x = c[(k * n.1 + j) * n.0 + i], d = Double(x[0]), br = Double(x[4]), bp = Double(x[5]), bz = Double(x[6])
                         now[b][0] -= br * bp; now[b][1] += d * Double(x[1]) / d * (Double(x[2]) / d - mv)
                         now[b][2] += cs * cs * d; now[b][3] += 0.5 * (br * br + bp * bp + bz * bz)
+                        if strat && b == 1 && disc.t / orbit > 3 { let z = abs(zc(k)) * om / cs; if z < 1 { midB += 0.5 * (br * br + bp * bp + bz * bz); midP += cs * cs * d } else if z > 1.5 { topB += 0.5 * (br * br + bp * bp + bz * bz); topP += cs * cs * d } }
                     }
                 }
             }
@@ -460,6 +475,7 @@ final class MHDDisc {
             if o > ProcessInfo.processInfo.environment["BH_AVGFROM"].flatMap(Double.init) ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] } }; samples += 1 }
         }
         guard samples > 0 else { return }
+        if strat && midB > 0 && topB > 0 { print(String(format: "mridiscturb: β (gas over magnetic pressure), r 9.5–12, orbits 3+: |z| < H %.1f, |z| > 1.5H %.2f", midP / midB, topP / topB)) }
         for (b, band) in bands.enumerated() {
             let m = sums[b][0] / sums[b][2], r = sums[b][1] / sums[b][2]
             print(String(format: "mridiscturb: r %.1f–%.1f: α = %.3f (Maxwell %.3f, Reynolds %.3f): Maxwell/Reynolds %.1f (≈ 3–4), α_mag = %.2f (≈ 0.4)",

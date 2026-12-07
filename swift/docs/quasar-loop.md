@@ -784,3 +784,23 @@ Iterations alternate between performance and features; each is pushed to the `ex
   reading is that where the 3-D field applies (R_cyl ≈ 2.6–6.6 M for spin 0.94) the flow is optically thick at 230 GHz: there the
   brightness is the electron temperature, whatever B is. Not isolated, but either way the flux fit (n_e0, R_high) stands with the
   3-D field, and step 22's polarisation comes with the right total flux.
+
+## 3-D gas, step 24 (feature): vertical gravity, and the stress ratio comes right
+- `BH_STRAT`: vertical gravity −Ω²z (for Paczyński–Wiita the vertical frequency equals the orbital one), the isothermal Gaussian
+  ρ = exp(−z²/2H²), H = c_s/Ω(r), as the equilibrium the radial ghosts and damping zones hold to, ±2H high, periodic in z (the
+  stratified setup of Davis, Stone & Pessah 2010). 96 × 64 × 64 (16 heights per H).
+- Quiet check (no field, no seed, 1 orbit): stresses 0, the Gaussian holds.
+- 8 orbits, net vertical field β = 80 at the midplane, orbits 3–8:
+
+  | | Maxwell/Reynolds (r 7.5–9.5, 9.5–12, 12–15.5) | α_mag | α |
+  |---|---|---|---|
+  | unstratified (steps 8–14) | 1.0–2.0 | 0.57–0.80 | 0.2–0.4 |
+  | stratified | 4.4, 4.3, 4.6 | 0.43, 0.42, 0.44 | 0.21, 0.25, 0.12 |
+  | published | ~3–5 (Hawley et al. 1995; Davis et al. 2010; arXiv:2105.01091) | ~0.4 (Hawley et al. 2011) | |
+
+  Both now match. Steps 8–14 ruled out resolution, the inner edge, the solver and the wedge; it was the unstratified slab, as step 14
+  concluded: without vertical gravity the net field drives channel flows whose radial streams carry an outsized Reynolds stress.
+- Caveats: α includes the channel burst at orbits 2–3 (α > 1) and then falls (0.3 at orbit 4 to ~0.08 at 8); with periodic z
+  and net flux, longer runs are needed for a steady state. β is low throughout (≈ 2.3 at |z| < H, 1.5 at |z| > 1.5H): the
+  corona more magnetised than the midplane, as stratified simulations find (Miller & Stone 2000), but the midplane more strongly
+  magnetised than typical zero-net-flux runs (β ~ 10–100). The app's 3-D gas is still unstratified; next: whether to switch it.
