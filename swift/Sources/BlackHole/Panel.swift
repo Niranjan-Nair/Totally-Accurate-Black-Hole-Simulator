@@ -39,16 +39,9 @@ final class Control: ObservableObject {
     /// A real black hole, with what is measured of it (KerrPhysics Sources): the two the Event Horizon Telescope imaged, as its radio
     /// picture from as far as their light comes from (seen, scaled, through a window a few hundred µas wide); the rest as discs
     func preset(_ src: Sources.Source) {
-        var l = look
-        let cam = Sources.camera(src, eht: true)
-        l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0
-        if src.disk == 3 {
-            l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.jet = src.jet; l.nu = 2.3e11; l.tbRef = 5e9   // (their rings peak at a few 10⁹ K)
-        } else {
-            l.hot = false; l.light = src.mdot.v; l.fcol = src.fcol
-        }
+        let (l, f) = look.preset(src)
         look = l
-        viewport.flight = Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180)
+        viewport.flight = f
     }
 
     // ── wallpapers ──

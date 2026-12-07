@@ -953,7 +953,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
 }
 static inline float rKS(float3 p) { float q = dot(p, p) - A * A; return sqrt(0.5 * (q + sqrt(q * q + 4.0 * A * A * p.z * p.z))); }
 static inline float depth(float r) {   // optical depth through the disc, top to bottom: thins out at both ends
-    float t = mix(TAUP, TAU, exp(-max(RIN - r, 0.0) / 0.3)) * rim(r);
+    float t = mix(TAUP * min(TAU, 1.0), TAU, exp(-max(RIN - r, 0.0) / 0.3)) * rim(r);   // (no disc, no plunging gas either)
     if (RTR > RIN * 1.0001) {   // inside the thin disc: a hot flow, thin to electron scattering, τ ≈ 12 ṁ/α (r/R_S)^−½ (Narayan & Yi 1995), α = 0.3
         float hot = 40.0 * MDOT * rsqrt(max(0.5 * r, 1.0));
         t = mix(min(t, hot), t, smoothstep(0.9 * RTR, RTR, r));

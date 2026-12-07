@@ -13,6 +13,12 @@ if let l = opt("--look") {
           let d = try? JSONSerialization.data(withJSONObject: over(base, new)), let s = try? JSONDecoder().decode(Settings.self, from: d) else { fputs("--look wants JSON, with the names in Settings.swift\n", stderr); exit(1) }
     cfg = s.sane
 }
+// --preset NAME: one of the real black holes, as the panel's menu sets it up (over --look)
+var presetFlight: Flight?
+if let n = opt("--preset") {
+    guard let src = Sources.all.first(where: { $0.name == n }) else { fputs("--preset: one of \(Sources.all.map(\.name))\n", stderr); exit(1) }
+    let (l, f) = cfg.preset(src); cfg = l; presetFlight = f
+}
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
 let wallStill = opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
 if let w = wallStill { cfg = w.look.sane; prefs.gas = Saved.load().wall.gas }
@@ -63,6 +69,7 @@ func renderStill(_ path: String) -> Never {
     let ss = max(1, Int(num("--ss", 2))), W = sz[0] * ss, H = sz[1] * ss
     guard max(W, H) <= 16384 else { fputs("too big: size × ss must stay within 16384\n", stderr); exit(1) }
     var fl = wallStill?.flight ?? Flight(dist: num("--dist", Cfg.START), tilt: num("--tilt", Cfg.START_TILT))
+    if let f = presetFlight { fl = f }
     let fall = num("--fall", 0)
     if fall > 0 { var k = Input(); k.fall = true; for _ in 0..<Int(fall * 60) { fl.step(1 / 60, k, renderer.disc) } }
     if let lim = opt("--slingpath").flatMap(Double.init) {   // --slingpath seconds: where the slingshot goes, each second (r, height, crossing the plane)

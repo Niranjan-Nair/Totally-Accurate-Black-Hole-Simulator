@@ -76,6 +76,25 @@ struct Settings: Codable, Equatable {
         let r = Accretion.selfGravityRadius(supply: supply, mSun: mass, a: a, q: q); sgCache = (key, r); return r
     }
     /// the same, with nothing the physics can't cope with
+    /// One of the real black holes, as measured: its mass, spin and tilt, and its own measured feeding (so the gas supply is turned off:
+    /// left on, it would set the brightness and the hot flow's density in place of the measurements), and the camera it is seen from.
+    func preset(_ src: Sources.Source) -> (Settings, Flight) {
+        var l = self
+        let cam = Sources.camera(src, eht: true)
+        l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0; l.supply = 0
+        if src.disk == 3 {
+            l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.jet = src.jet; l.nu = 2.3e11
+            // white at the ring's measured brightness temperature, T_b = S c² / (2 k ν² Ω), from the EHT's total 230 GHz flux and a ring
+            // about a third as wide as it is across: M87* 0.5 Jy, 42 µas (2019 paper IV) → 8×10⁹ K; Sgr A* 2.4 Jy, 51.8 µas (2022 paper III)
+            // → 2.6×10¹⁰ K
+            l.tbRef = src.name == "Sgr A*" ? 2.6e10 : 8e9
+        } else {
+            l.hot = false; l.light = src.mdot.v; l.fcol = src.fcol
+            if src.disk == 0 { l.depth = 0; l.light = 1e-12 }   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
+        }
+        return (l.sane, Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180))
+    }
+
     var sane: Settings {
         var s = self
         s.spin = min(max(spin, -Settings.maxSpin), Settings.maxSpin); s.charge = min(max(charge, 0), 0.999 * sqrt(1 - s.spin * s.spin))   // (negative spin: the hole turns against the disc)

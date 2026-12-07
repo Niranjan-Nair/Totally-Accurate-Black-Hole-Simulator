@@ -345,3 +345,15 @@ Iterations alternate between performance and features; each is pushed to the `ex
   preferences (frame budget 11 ms, 60 fps target): 32 fps at 1788 × 1118 while starting, then 30–60 fps at the live view's
   640 × 400, GPU 9.7–15.7 ms a frame, of it the gas 3–7 ms. The 30 fps goal holds. The low live resolution is the 11 ms budget
   (the default is 28 ms), which trades resolution for frame rate.
+
+## Improvements, 3: the real-black-hole presets show again
+- The presets set mass, spin and the measured feeding but left the gas supply on, so with a supply set (the quasar's 5 Suns a year)
+  the physics overrode them: the hot flows came out millions of times too dense and Gaia BH3, which has no gas, got a disc. Choosing
+  a preset now turns the supply off. (It had been hidden by the bug fixed in "Improvements, 1", which kept the supply from acting fully.)
+- Gaia BH3 (nothing falling in) gets no disc at all: optical depth 0, and the plunging gas's depth now scales with the disc's when that
+  is under 1 (unchanged for every disc of depth ≥ 1).
+- The radio presets' white level is each ring's measured brightness temperature, T_b = S c²/(2kν²Ω) from the EHT's flux and ring size
+  (M87* 0.5 Jy, 42 µas → 8×10⁹ K; Sgr A* 2.4 Jy, 51.8 µas → 2.6×10¹⁰ K), in place of 5×10⁹ K by eye for both.
+- New: `--preset NAME` for stills, applied the same way as the menu. shots/25-presets.png: all five from the bright-quasar settings.
+- Still wrong: Sgr A*'s 230 GHz emission is far too extended (bright out to several ring radii); its hot flow's density profile needs
+  checking against the EHT's models.
