@@ -1,0 +1,349 @@
+import AppKit
+import MetalKit
+import IOKit.ps
+import KerrPhysics
+
+let args = CommandLine.arguments
+func opt(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+func num(_ name: String, _ d: Double) -> Double { opt(name).flatMap(Double.init) ?? d }
+
+// (the app's settings go into effect once it runs; stills start from the defaults, changed by e.g. --look '{"spin": 0.5, "edge": 30}')
+if let l = opt("--look") {
+    guard let new = try? JSONSerialization.jsonObject(with: Data(l.utf8)), let base = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())),
+          let d = try? JSONSerialization.data(withJSONObject: over(base, new)), let s = try? JSONDecoder().decode(Settings.self, from: d) else { fputs("--look wants JSON, with the names in Settings.swift\n", stderr); exit(1) }
+    cfg = s.sane
+}
+// (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
+let wallStill = opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
+if let w = wallStill { cfg = w.look.sane; prefs.gas = Saved.load().wall.gas }
+let isWallpaper = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" && opt("--render") == nil
+if isWallpaper { let s = Saved.load(); cfg = s.wallpaper.look.sane; prefs = s.wall }
+
+let shader = resource("Shaders", "metal").path
+let renderer: Renderer
+do { renderer = try Renderer(shaderPath: shader) } catch { fputs("Could not start the renderer: \(error)\n", stderr); exit(1) }
+
+// ── stills: BlackHole --render out.png [--size 3024x1964] [--ss 2] [--dist 22] [--tilt 0.2] [--time 0] [--fall seconds] [--speed 0.5] [--slingshot seconds] [--look JSON] [--gas 0–3] [--yaw r] [--pitch r] [--wall NAME] [--evolve M] ──
+/// What the tides would do to a person 2 m tall, and the hole's Hawking temperature (KerrPhysics Observer and Kerr)
+func tides(_ c: Cam, _ disc: Disc) -> String? {
+    guard c.dist > disc.RH * 1.01 else { return nil }
+    // the camera's chart is ingoing Kerr–Schild with t reversed or not: whichever makes its velocity a unit timelike vector
+    let x = c.C, e = [c.eF, c.eB, c.eU]
+    let sig = [-1.0, 1.0].min { abs(Kerr.dot(Kerr.metricS(x, a: cfg.spin, q: cfg.charge, sig: $0), c.uo, c.uo) + 1) < abs(Kerr.dot(Kerr.metricS(x, a: cfg.spin, q: cfg.charge, sig: $1), c.uo, c.uo) + 1) }!
+    let ev = Kerr.sym3Eigenvalues(Kerr.tidalTensorS(x, u: c.uo, e: e, a: cfg.spin, q: cfg.charge, sig: sig))
+    guard ev.x.isFinite, ev.z.isFinite else { return nil }
+    let rg = 1476.625 * cfg.mass, g = max(abs(ev.x), abs(ev.z)) * 2.0 * 2.997_924_58e8 * 2.997_924_58e8 / (rg * rg) / 9.81   // (per M² → per s², over 2 m, in g)
+    let th = Kerr.hawkingKelvin(a: cfg.spin, q: cfg.charge, massSolar: cfg.mass)
+    let tide = g < 1e-6 ? String(format: "tides %.1e g head to foot", g) : g < 1000 ? String(format: "tides %.3g g head to foot", g) : String(format: "tides %.2g g: spaghettified", g)
+    return tide + String(format: "   Hawking temperature %.1e K", th)
+}
+func renderStill(_ path: String) -> Never {
+    prefs.gas = min(max(Int(num("--gas", Double(prefs.gas))), 0), 3)
+    let sz = (opt("--size") ?? "3024x1964").split(separator: "x").compactMap { Int($0) }
+    guard sz.count == 2, sz[0] > 0, sz[1] > 0 else { fputs("--size wants WIDTHxHEIGHT\n", stderr); exit(1) }
+    let ss = max(1, Int(num("--ss", 2))), W = sz[0] * ss, H = sz[1] * ss
+    guard max(W, H) <= 16384 else { fputs("too big: size × ss must stay within 16384\n", stderr); exit(1) }
+    var fl = wallStill?.flight ?? Flight(dist: num("--dist", Cfg.START), tilt: num("--tilt", Cfg.START_TILT))
+    let fall = num("--fall", 0)
+    if fall > 0 { var k = Input(); k.fall = true; for _ in 0..<Int(fall * 60) { fl.step(1 / 60, k, renderer.disc) } }
+    let sling = num("--slingshot", 0)
+    if sling > 0 { fl = Flight.slingshot(renderer.disc); for _ in 0..<Int(sling * 60) { fl.step(1 / 60, Input(), renderer.disc) }; renderer.bars = 1 }
+    fl.yaw += num("--yaw", 0); fl.pitch += num("--pitch", 0)   // (turned from where the camera looks by itself, radians)
+    if fl.mode == .free { fl.beta = num("--speed", 0) * D3(cos(fl.pitch) * cos(fl.yaw), cos(fl.pitch) * sin(fl.yaw), sin(fl.pitch)) }
+    // --windtest: a weak field, A = ε cos 2φ (purely radial, B_φ = 0), wound up by the shear with nothing else going on: no dynamo,
+    // stirring, viscosity or resistivity. Frozen in, A(r, φ, t) = A₀(φ − Ω(r) t) exactly, so rms B_φ / rms B_r = |r dΩ/dr| t.
+    let wind = args.contains("--windtest")
+    if wind {
+        cfg.magnet = -1; cfg.stir = 0; cfg.alpha = 0; cfg.resist = 0
+        let f = renderer.flow, Wf = FlowGrid.W, Hf = FlowGrid.H
+        f.seed(renderer.disc); f.dirty = false; f.debt = 0
+        var px = [Float](repeating: 0, count: Wf * Hf * 4)
+        f.now.getBytes(&px, bytesPerRow: Wf * 16, from: MTLRegionMake2D(0, 0, Wf, Hf), mipmapLevel: 0)
+        for j in 0..<Hf { for i in 0..<Wf { px[(j * Wf + i) * 4 + 3] = Float(1e-6 * cos(2 * 2 * Double.pi * (Double(i) + 0.5) / Double(Wf))) } }
+        f.now.replace(region: MTLRegionMake2D(0, 0, Wf, Hf), mipmapLevel: 0, withBytes: px, bytesPerRow: Wf * 16)
+    }
+    // --quiet: nothing put into the flow but 10⁻³ noise at the start (no stirring, no field loops): whatever eddies there are, it made
+    if args.contains("--quiet") { cfg.stir = 0; cfg.magnet = cfg.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
+    do {   // --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
+        let want = max(12, num("--evolve", 12)), pso = renderer.flowPSO, every = num("--vortices", 0)
+        var next = every
+        let t0 = Date()
+        while renderer.flow.time < want - 1e-6 {
+            renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(20, next - renderer.flow.time) : 20)
+            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, noise: renderer.flowNoise); cb.commit(); cb.waitUntilCompleted()
+            if every > 0 && renderer.flow.time >= next - 1e-6 {   // --vortices M: the eddy census every M
+                print(FlowField(renderer.flow, renderer.disc).report(time: renderer.flow.time)); next += every
+            }
+        }
+        if every > 0 { print(String(format: "(%.0f M of flow in %.1f s)", renderer.flow.time, Date().timeIntervalSince(t0))) }
+        if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
+    }
+    let cam = fl.camera()
+    var u = renderer.uniforms(cam, time: num("--time", 0) * cfg.speed, refWidth: num("--ref", Double(sz[0])))
+    let cache = RayCache(renderer.dev, pixels: W * H); cache.w = W; cache.h = H
+    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: W, height: H, mipmapped: false)
+    d.usage = [.renderTarget]; d.storageMode = .shared
+    let tex = renderer.dev.makeTexture(descriptor: d)!
+    var traceMs = 1e9, shadeMs = 1e9, bakeMs = 1e9
+    if args.contains("--bench") {   // the disc's map is made every frame: time it at a few moments (the picture is of --time)
+        for i in 1...6 {
+            let cb = renderer.queue.makeCommandBuffer()!
+            renderer.bake(cb, renderer.uniforms(cam, time: (num("--time", 0) + 0.37 * Double(i)) * cfg.speed, refWidth: num("--ref", Double(sz[0]))))
+            cb.commit(); cb.waitUntilCompleted(); bakeMs = min(bakeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3)
+        }
+    }
+    for pass in 0..<(args.contains("--bench") ? 12 : 2) {   // (the first pass meters the exposure)
+        var t = 0.0
+        do { let cb = renderer.queue.makeCommandBuffer()!; renderer.bake(cb, u); cb.commit(); cb.waitUntilCompleted() }
+        var wanted: MTLBuffer!
+        repeat {
+            t = 0
+            for y in stride(from: 0, to: H, by: 1024) {   // in strips, so a huge still can't trip the GPU watchdog
+                let cb = renderer.queue.makeCommandBuffer()!
+                wanted = renderer.trace(cb, u, into: cache, rows: y..<min(y + 1024, H))
+                cb.commit(); cb.waitUntilCompleted(); t += cb.gpuEndTime - cb.gpuStartTime
+            }
+            if pass == 0 && args.contains("--rooms") { print("overflow pieces wanted:", wanted.contents().load(as: UInt32.self), "room:", cache.room, "pixels:", W * H) }
+        } while cache.grow(wanted.contents().load(as: UInt32.self))
+        traceMs = min(traceMs, t * 1e3)
+        let p = MTLRenderPassDescriptor(), frames = args.contains("--bench") ? 2 : 1
+        p.colorAttachments[0].texture = tex; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+        var sums: MTLBuffer!, error: Error?
+        for _ in 0..<frames {
+            let cb = renderer.queue.makeCommandBuffer()!
+            sums = renderer.shade(cb, u, cache, canvas: (W, H), samples: num("--samples", 20), newSky: true, to: p)
+            cb.commit(); cb.waitUntilCompleted(); shadeMs = min(shadeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3); error = error ?? cb.error
+        }
+        if pass == 0 { renderer.expose(renderer.reading(sums), dt: 0); u = renderer.uniforms(cam, time: num("--time", 0) * cfg.speed, refWidth: num("--ref", Double(sz[0]))) }
+        if let e = error { fputs("GPU error: \(e)\n", stderr); exit(1) }
+    }
+    if args.contains("--flowstats") {   // the fluid grid's over-density Σ/Σ₀ by radius: how much structure the flow has grown
+        let t = renderer.flow.now, W = FlowGrid.W, H = FlowGrid.H; var px = [Float](repeating: 0, count: W * H * 4)
+        t.getBytes(&px, bytesPerRow: W * 16, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)
+        let g = FlowGrid.grid(renderer.disc)
+        for j in stride(from: 0, to: H, by: 32) {
+            let r = g.rmin * exp((Double(j) + 0.5) * g.dl), s0 = pow(max(r, g.rmin) / renderer.disc.RIN, -0.5)
+            var m = 0.0, v = 0.0, lo = 1e9, hi = -1e9, vr = 0.0
+            for i in 0..<W { let o = (j * W + i) * 4, x = Double(px[o]) / s0; m += x; v += x * x; lo = min(lo, x); hi = max(hi, x); vr += Double(px[o + 1] / px[o]) }
+            m /= Double(W); print(String(format: "r %6.2f  mean %.3f  rms %.3f  min %.3f  max %.3f  v_r %+.4f", r, m, sqrt(max(v / Double(W) - m * m, 0)), lo, hi, vr / Double(W)))
+        }
+        // the field: from the vector potential in the fourth channel, as the shader works it out
+        let d = renderer.disc, dphi = 2 * Double.pi / Double(W), cs0 = max(cfg.height, 0.05)
+        func A(_ i: Int, _ j: Int) -> Double { Double(px[(min(max(j, 0), H - 1) * W + (i + W) % W) * 4 + 3]) }
+        func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - g.beta) * pow(r - d.RH, g.beta)) }
+        print("  r      β (gas/field)   α_Maxwell   α_Reynolds   B_φ/B_r (rms)")
+        for j in stride(from: 16, to: H - 16, by: 32) {
+            let r = g.rmin * exp((Double(j) + 0.5) * g.dl), vk = sqrt(r * grav(r)), cs = cs0 * vk
+            var pg = 0.0, pb = 0.0, mx = 0.0, rey = 0.0, br2 = 0.0, bp2 = 0.0, vpm = 0.0, sm = 0.0
+            for i in 0..<W { let o = (j * W + i) * 4; vpm += Double(px[o + 2] / px[o]) / r; sm += Double(px[o]) }
+            vpm /= Double(W)
+            for i in 0..<W {
+                let o = (j * W + i) * 4, sig = Double(px[o]), vr = Double(px[o + 1]) / sig, vp = Double(px[o + 2]) / (sig * r)
+                let br = (A(i + 1, j) - A(i - 1, j)) / (2 * r * dphi), bp = -(A(i, j + 1) - A(i, j - 1)) / (2 * r * g.dl)
+                pg += sig * cs * cs; pb += 0.5 * (br * br + bp * bp); mx -= br * bp; rey += sig * vr * (vp - vpm); br2 += br * br; bp2 += bp * bp
+            }
+            print(String(format: "%6.2f   %10.3g   %10.3g   %10.3g   %8.2f", r, pb > 0 ? pg / pb : .infinity, mx / pg, rey / pg, sqrt(bp2 / max(br2, 1e-300))))
+        }
+        if wind {   // the measured winding against |r dΩ/dr| t, Ω from the gas's own mean orbit
+            print("  r     B_φ/B_r measured   |r dΩ/dr| t")
+            func om(_ j: Int) -> Double { let r = g.rmin * exp((Double(j) + 0.5) * g.dl); var m = 0.0; for i in 0..<W { let o = (j * W + i) * 4; m += Double(px[o + 2] / px[o]) / (r * r) }; return m / Double(W) }
+            for j in stride(from: 96, to: H - 40, by: 32) {
+                let r = g.rmin * exp((Double(j) + 0.5) * g.dl)
+                var br2 = 0.0, bp2 = 0.0
+                for i in 0..<W { let br = (A(i + 1, j) - A(i - 1, j)) / (2 * r * dphi), bp = -(A(i, j + 1) - A(i, j - 1)) / (2 * r * g.dl); br2 += br * br; bp2 += bp * bp }
+                let want = abs((om(j + 2) - om(j - 2)) / (4 * g.dl)) * renderer.flow.time   // r dΩ/dr = dΩ/d ln r
+                print(String(format: "%6.2f   %10.3f   %10.3f   (%+.1f%%)", r, sqrt(bp2 / br2), want, 100 * (sqrt(bp2 / br2) / want - 1)))
+            }
+        }
+        print("flow time", renderer.flow.time)
+    }
+    print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
+    if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    let big = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: srgb, bitmapInfo: info)!
+    tex.getBytes(big.data!, bytesPerRow: W * 4, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)
+    let out = CGContext(data: nil, width: sz[0], height: sz[1], bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: info)!
+    out.interpolationQuality = .high
+    out.draw(big.makeImage()!, in: CGRect(x: 0, y: 0, width: sz[0], height: sz[1]))
+    do { try NSBitmapImageRep(cgImage: out.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path)) }
+    catch { fputs("\(error.localizedDescription)\n", stderr); exit(1) }
+    exit(0)
+}
+if let path = opt("--render") { renderStill(path) }
+
+// ── the app ──
+final class SpaceView: MTKView {
+    var keys = Set<UInt16>(), drag = D2(), tapped = Set<UInt16>(), shift = false
+    var onKey: (UInt16) -> Void = { _ in }
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with e: NSEvent) {
+        guard !e.isARepeat, !e.modifierFlags.contains(.command) else { return }
+        keys.insert(e.keyCode); tapped.insert(e.keyCode); onKey(e.keyCode)
+    }
+    override func keyUp(with e: NSEvent) { keys.remove(e.keyCode) }
+    override func flagsChanged(with e: NSEvent) { shift = e.modifierFlags.contains(.shift) }
+    override func mouseDragged(with e: NSEvent) { drag += D2(e.deltaX, e.deltaY) * 0.003 }
+    func input() -> Input {
+        // (a tap shorter than a frame still counts)
+        func k(_ c: UInt16) -> Double { keys.contains(c) || tapped.contains(c) ? 1 : 0 }
+        defer { tapped = []; drag = D2() }
+        return Input(fwd: k(13) - k(1), side: k(2) - k(0), yaw: k(123) - k(124), pitch: k(126) - k(125), drag: drag,
+                     boost: shift, fall: k(3) > 0, reset: k(15) > 0, sling: k(5) > 0)
+    }
+    override func resignFirstResponder() -> Bool { releaseAll(); return true }   // (typing a name mustn't leave a key held down)
+    func releaseAll() { keys = []; tapped = []; shift = false }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let viewport = Viewport(renderer)
+    var window: NSWindow!, view: SpaceView!, panel: PanelHost!
+    let hud = NSTextField(labelWithString: "")
+    var showHelp = true
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Black Hole"; window.center(); window.delegate = self; window.isReleasedWhenClosed = false
+        window.collectionBehavior = .fullScreenPrimary; window.minSize = NSSize(width: 480, height: 300)
+        view = SpaceView(frame: window.contentLayoutRect, device: renderer.dev)
+        view.colorPixelFormat = .bgra8Unorm; view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        view.preferredFramesPerSecond = prefs.fps; view.delegate = viewport
+        hud.font = .monospacedSystemFont(ofSize: 12, weight: .regular); hud.textColor = NSColor(white: 1, alpha: 0.75)
+        hud.maximumNumberOfLines = 0; hud.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hud)
+        NSLayoutConstraint.activate([hud.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -14)])
+        let box = NSView(frame: view.frame); view.autoresizingMask = [.width, .height]
+        panel = PanelHost(Control(viewport))
+        box.addSubview(view); box.addSubview(panel); window.contentView = box
+        viewport.input = { [unowned self] in view.input() }
+        viewport.onFrame = { [unowned self] in
+            updateHUD($0, $1, $2)
+            let was = panel.control.open; panel.follow()
+            if was && !panel.control.open { window.makeFirstResponder(view) }
+        }
+        view.onKey = { [unowned self] in
+            if $0 == 4 { showHelp.toggle() }          // H
+            if $0 == 49 { viewport.paused.toggle() }  // space
+        }
+        window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func span(_ t: Double) -> String {
+        let units: [(Double, String)] = [(31557600, "year"), (86400, "day"), (3600, "hour"), (60, "min"), (1, "s")]
+        let i = units.firstIndex { t >= $0.0 } ?? 4, u = units[i]
+        func name(_ n: Double, _ k: Int) -> String { String(format: "%.0f ", n) + units[k].1 + (k < 3 && n != 1 ? "s" : "") }
+        if i == 4 { return String(format: t < 10 ? "%.1f s" : "%.0f s", t) }
+        let low = units[i + 1], whole = floor(t / u.0), rest = floor((t - whole * u.0) / low.0)
+        return rest > 0 && whole < 1000 ? name(whole, i) + " " + name(rest, i + 1) : name(whole, i)
+    }
+    func updateHUD(_ c: Cam, _ f: Flight, _ stats: String) {
+        var s = ""
+        if f.mode != .free || showHelp {
+            s = String(format: "r = %.2f M", c.dist)
+            if length(f.beta) > 0 { s += String(format: "   speed %.0f%%", 100 * length(f.beta)) }
+            if f.mode != .free { s += c.dist < renderer.disc.RH ? "   inside the event horizon" : f.sling ? "   slingshot" : "   falling" }
+            if c.slow > 0 { s += "   1 hour here = \(span(3600 * c.slow)) on Earth" }
+            if f.mode != .free && c.slow > 0 { let m = 4.925e-6 * cfg.mass; s += "\nOn board: \(span(f.ship * m))   On Earth: \(span(f.home * m))" }   // (an M is that many seconds)
+            if f.mode == .stopped { s += " — end of the fall (R to return)" }
+        }
+        if showHelp, let t = tides(c, renderer.disc) { s += "\n" + t }
+        if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   R reset   Space freeze disc   H hide this\nSettings and wallpapers: top right corner" }
+        if hud.stringValue != s { hud.stringValue = s }
+    }
+    @objc func settings() { panel.control.pinned.toggle() }
+    func applicationWillTerminate(_ n: Notification) { panel.control.flush() }
+    func windowDidResignKey(_ n: Notification) { view.releaseAll() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
+}
+
+// ── the wallpaper: the same view in a window behind the desktop icons ──
+final class WallpaperApp: NSObject, NSApplicationDelegate {
+    let viewport = Viewport(renderer, wallpaper: true)
+    var window: NSWindow!, view: MTKView!, item: NSStatusItem!
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        // (made at full size: what is drawn in a window that started out empty never reaches the screen)
+        let frame = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.ignoresMouseEvents = true; window.isReleasedWhenClosed = false; window.backgroundColor = .black
+        view = MTKView(frame: NSRect(origin: .zero, size: frame.size), device: renderer.dev)
+        view.colorPixelFormat = .bgra8Unorm; view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        view.preferredFramesPerSecond = prefs.fps; view.delegate = viewport
+        window.contentView = view
+        (view.layer as? CAMetalLayer)?.maximumDrawableCount = 2   // (at a dozen frames a second, two are plenty)
+        fit(); window.orderFront(nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(fit), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(shown), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "circle.circle.fill", accessibilityDescription: "Black Hole Wallpaper")
+        item.menu = NSMenu()
+        reload()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(reload), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [unowned self] _ in rest() }
+        NSApp.deactivate()   // leave the keyboard with whatever was in use
+        malloc_zone_pressure_relief(nil, 0)   // give back what working out the turbulence took: freed, but otherwise kept on hand
+    }
+    @objc func shown() { if window.occlusionState.contains(.visible) { viewport.refresh(); go() } }
+    /// Paused by hand: the picture stays as it is, and the memory behind it is given back until it carries on
+    private var stopped = false
+    @objc func pause() {
+        stopped.toggle()
+        if stopped { view.isPaused = true; viewport.release(); malloc_zone_pressure_relief(nil, 0) } else { viewport.refresh(); go() }
+        reload()
+    }
+    private func go() { if !stopped { view.isPaused = false } }
+    @objc func pick(_ m: NSMenuItem) {
+        var s = Saved.load(); s.current = m.representedObject as? UUID; s.save(); reload()
+    }
+    /// takes over whatever the settings file says now
+    @objc func reload() {
+        let s = Saved.load(), w = s.wallpaper, menu = item.menu!
+        menu.removeAllItems()
+        for v in s.wallpapers {
+            let m = menu.addItem(withTitle: v.name, action: #selector(pick(_:)), keyEquivalent: "")
+            m.target = self; m.representedObject = v.id; m.state = v.id == w.id ? .on : .off
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: stopped ? "Resume" : "Pause", action: #selector(pause), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Turn Off Black Hole Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        viewport.pace = s.wallSpeed; onBattery = s.onBattery
+        var new = w; new.name = ""   // (a new name is no reason to draw it again)
+        if prefs != s.wall { prefs = s.wall; viewport.restart(); go() }
+        if new != current { current = new; viewport.show(w.look, from: w.flight); go() }
+    }
+    private var current: Wallpaper?, onBattery = false
+    @objc func fit() { if let s = NSScreen.screens.first { window.setFrame(s.frame, display: true); go() } }
+    /// Holds still on battery, and while the app itself is in use and needs the GPU.
+    private var ticks = 0
+    func rest() {
+        // give back what has been freed since (starting up, a new view or look): kept on hand otherwise, it can be hundreds of MB.
+        // (Every half minute: when there is nothing to give back, it costs next to nothing.)
+        ticks += 1; if ticks % 30 == 0 { malloc_zone_pressure_relief(nil, 0) }
+        let source = IOPSGetProvidingPowerSourceType(IOPSCopyPowerSourcesInfo().takeRetainedValue()).takeUnretainedValue() as String
+        let busy = NSRunningApplication.runningApplications(withBundleIdentifier: "local.blackhole").contains { $0.isActive }
+        if stopped { return }
+        let hold = (source == kIOPMBatteryPowerKey && !onBattery || busy) && viewport.ready   // (never before there is a finished picture to hold)
+        if view.isPaused != hold { view.isPaused = hold }
+    }
+}
+
+let app = NSApplication.shared
+if isWallpaper {
+    let wallpaper = WallpaperApp()
+    app.setActivationPolicy(.accessory); app.delegate = wallpaper
+    withExtendedLifetime(wallpaper) { app.run() }
+    exit(0)
+}
+let delegate = AppDelegate()
+app.setActivationPolicy(.regular)
+app.delegate = delegate
+let bar = NSMenu(), appItem = NSMenuItem(), viewItem = NSMenuItem(), appMenu = NSMenu(), viewMenu = NSMenu(title: "View")
+let se = appMenu.addItem(withTitle: "Settings", action: #selector(AppDelegate.settings), keyEquivalent: ","); se.target = delegate
+appMenu.addItem(withTitle: "Quit Black Hole", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+let fs = viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+fs.keyEquivalentModifierMask = [.command, .control]
+appItem.submenu = appMenu; viewItem.submenu = viewMenu; bar.addItem(appItem); bar.addItem(viewItem)
+app.mainMenu = bar
+app.run()

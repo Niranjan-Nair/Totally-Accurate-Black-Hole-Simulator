@@ -1,0 +1,34 @@
+#!/bin/sh
+# Builds "Black Hole.app" and "Black Hole Wallpaper.app" in this folder, from the Swift package (swift build), with the shader, the
+# star catalogue and the Milky Way in each app's Resources. Needs only Xcode or its command line tools. `swift test` runs the physics tests.
+set -e
+cd "$(dirname "$0")"
+swift build -c release --product BlackHole
+BIN="$(swift build -c release --show-bin-path)"
+APP="Black Hole.app/Contents"
+mkdir -p "$APP/MacOS" "$APP/Resources"
+rm -f "$APP/MacOS/BlackHole"   # a running copy keeps its own file
+cp "$BIN/BlackHole" "$APP/MacOS/"
+cp Sources/BlackHole/Resources/Shaders.metal Sources/BlackHole/Resources/stars.bin Sources/BlackHole/Resources/milkyway.jpg "$APP/Resources/"
+cat > "$APP/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Black Hole</string>
+<key>CFBundleIdentifier</key><string>local.blackhole</string>
+<key>CFBundleExecutable</key><string>BlackHole</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>2.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+P
+codesign --force -s - "${APP%/Contents}" 2>/dev/null
+# the wallpaper is the same program under another name
+WALL="Black Hole Wallpaper.app"
+rm -rf "$WALL"; cp -R "${APP%/Contents}" "$WALL"
+plutil -replace CFBundleIdentifier -string local.blackhole.wallpaper "$WALL/Contents/Info.plist"
+plutil -replace CFBundleName -string "Black Hole Wallpaper" "$WALL/Contents/Info.plist"
+plutil -insert LSUIElement -bool true "$WALL/Contents/Info.plist"
+codesign --force -s - "$WALL" 2>/dev/null
+echo "Built: $(pwd)/Black Hole.app and Black Hole Wallpaper.app"

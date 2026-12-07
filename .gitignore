@@ -1,3 +1,7 @@
 # built apps (made by app/build.sh)
 *.app/
 .DS_Store
+swift/.build/
+swift/.swiftpm/
+swift/work/
+swift/*.app
