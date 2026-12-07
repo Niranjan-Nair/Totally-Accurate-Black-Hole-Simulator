@@ -252,6 +252,7 @@ final class Renderer {
     let starCount: Int
     private var gas, light: MTLTexture, far = false
     let flow: FlowGrid, flowNoise: MTLTexture, flowRows: MTLBuffer   // the gas dynamics, the noise that stirs it, each ring's mean
+    var deep: MHDDisc?, deepMap: MTLTexture?   // the 3-D gas (Settings.deep) and its density map: n_r × 4 n_φ, density over its ring's mean
     // The eddy census (Diagnostics.swift), made about once a second off the main thread, and the largest eddies, to ring in the gas
     struct Marker { var rc: Float = 0, phic: Float = 0, dr: Float = 0, dphi: Float = 0, t: Float = 0, p0: Float = 0, p1: Float = 0, p2: Float = 0 }
     static let maxMarks = 24
@@ -537,7 +538,7 @@ final class Renderer {
             "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
             "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": cfg.supply > 0 ? Accretion.coronaHeating(eddington: cfg.light) : 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
-            "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
+            "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "DEEP": cfg.deep ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.supply > 0 ? 0 : cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
             "JETON": jet.x > 0 ? 1 : 0, "RJET": Pr > 0 ? 1 : 0, "LNJ0": radio.lnJ, "LNB0": radio.lnB, "LNCJ": log(Jet.cj), "LNCA": log(Jet.ca), "JETX": jet.x, "JETY": jet.y, "JETZ": jet.z, "OMF": Jet.fieldOmega(a: cfg.spin, q: cfg.charge), "GMAX": Jet.gammaMax, "JZ0": Jet.zFrom, "JZ1": Jet.zTo,
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
@@ -648,7 +649,18 @@ final class Renderer {
         let moved = flow.step(fcb, to: Double(u.film.w), disc, flowPSO, shift: stage["shiftFlow"]!, noise: flowNoise, rate: stage["flowRate"]!)
         takeSnapshot(fcb)
         fcb.commit()
-        var same: [UInt8] = moved ? [1] : []
+        var deepMoved = false
+        if cfg.deep {
+            if deep == nil || !(deep!.t.isFinite) { deep = MHDDisc.forApp(dev: dev) }
+            if let deep {
+                if deepMap == nil {
+                    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
+                    d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; deepMap = dev.makeTexture(descriptor: d)
+                }
+                deepMoved = deep.tick(budget: 0.004, map: deepMap)
+            }
+        } else if deep != nil { deep = nil }
+        var same: [UInt8] = moved || deepMoved ? [1] : []
         same += withUnsafeBytes(of: marksGen) { Array($0) }
         same += withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } }
         same += withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
@@ -674,6 +686,7 @@ final class Renderer {
         e.setBuffer(rings, offset: 0, index: 1)
         e.setTexture(noise, index: 0); e.setBuffer(flowRows, offset: 0, index: 4)
         e.setComputePipelineState(stage["bakeGas"]!); e.setTexture(swell, index: 2); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
+        e.setTexture(cfg.deep ? deepMap ?? swell : swell, index: 5)   // (unread without DEEP)
         e.setTexture(gas, index: 1)
         if gas.pixelFormat == .rg16Float {   // the markers, flat: made first, for bakeGas to copy into each height
             if markMap?.width != gas.width || markMap?.height != gas.height {

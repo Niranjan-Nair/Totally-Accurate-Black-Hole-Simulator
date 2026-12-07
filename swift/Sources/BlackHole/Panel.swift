@@ -205,10 +205,11 @@ struct PanelView: View {
             slider("Speed", $m.look.speed, 0...60, "Simulated time, M per second", f("%.0f"))
         }
         Group {
-            head("Gas physics") { var l = m.look; l.flow = d.flow; l.stir = d.stir; l.alpha = d.alpha; l.magnet = d.magnet; l.resist = d.resist; l.fieldLines = d.fieldLines; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }
+            head("Gas physics") { var l = m.look; l.flow = d.flow; l.stir = d.stir; l.alpha = d.alpha; l.magnet = d.magnet; l.resist = d.resist; l.fieldLines = d.fieldLines; l.deep = d.deep; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }
             slider("Simulated flow", $m.look.flow, 0...1.5, "How much the fluid simulation's spiral waves and streams shape the clouds: 0 is none", percent)
             slider("Stirring", $m.look.stir, 0...3, "Stands in for the magnetic turbulence that drives the disc's flow", f("%.2f"))
             Toggle("Simulate the plunge", isOn: $m.look.plunge).toggleStyle(.switch).controlSize(.small).help("Also simulate the gas falling in from the innermost stable orbit. Its fast fall makes the gas simulation about 2.5× slower")
+            Toggle("3-D gas (experimental)", isOn: $m.look.deep).toggleStyle(.switch).controlSize(.small).help("A 3-D magnetised gas simulation of the inner disc (r 6–18 M, scaled by the innermost stable orbit) shapes its density: its turbulence grows by itself, from the magnetorotational instability, rather than being stirred in. Takes about a minute to grow; about 4 ms of GPU a frame")
             Toggle("Ring the eddies", isOn: $m.look.markEddies).toggleStyle(.switch).controlSize(.small).help("Counts the eddies in the flow (shown bottom left) and rings the largest in the gas. E")
             slider("Magnetic field", $m.look.magnet, 0...3, "The gas carries a magnetic field: the disc's shear winds it up, it pushes back on the gas, and its stress carries spin outwards. 100% is as strong as 3-D simulations of discs settle to. Also sets the polarisation in the radio view", percent)
             if m.look.magnet > 0 {

@@ -31,6 +31,7 @@ struct Settings: Codable, Equatable {
     var magnet = 1.0              // the gas's magnetic field, next to what 3-D simulations of the MRI settle to (β ~ 10–100); 0: none
     var resist = 0.02             // resistivity, as η/(c_s²/Ω): lets field lines reconnect
     var fieldLines = false        // draw the field lines into the gas
+    var deep = false              // the 3-D gas (MHDDisc) shapes the inner disc's density (experimental)
     var markEddies = true         // ring the largest eddies in the gas (and count them all)
     var solver = 1.0              // the fluid's Riemann solver: 1 HLLC with the MC limiter; 0 Rusanov with minmod (the first version)
     var epicycles = false         // true: the fluid's gravity gives Kerr's epicyclic frequencies and shear exactly (flowGrav), at the cost of steps up to 2.5× shorter round a fast-spinning hole

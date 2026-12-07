@@ -671,3 +671,18 @@ Iterations alternate between performance and features; each is pushed to the `ex
   | 2 ms | 5.2 M a second (2.0 orbits a minute) | 2.0 ms | 3 |
 
   Every frame queued a batch: nothing waited. At 4 ms the turbulence grows in ~1 minute of viewing and turns over every ~10 s.
+
+## 3-D gas, step 16 (feature): the "3-D gas (experimental)" switch
+- Off by default (`deep` in the settings; panel: Gas physics → "3-D gas (experimental)"). On, the app runs the turbulent 3-D ring
+  of `--mridiscturb` (r 6–18 M, Paczyński–Wiita, a quarter of the orbit, h = 0.1, β = 80) with step 15's non-blocking tick, 4 ms of
+  GPU a frame, started from weak noise: the MRI grows by itself in ~2 orbits at r = 10 (about a minute of viewing).
+- Before each batch, two small passes write its density, averaged through the height, over its ring's mean, into a 96 × 256 map
+  (the quarter-orbit repeated). The gas map multiplies by it in place of the 2-D flow's own factor over the ring's radii; the
+  2-D flow isn't touched (no feedback into its dynamics). The damped edges fade out (R 6.6–7.6 and 16–17).
+- **The radius mapping is an approximation:** Paczyński–Wiita puts the innermost stable orbit at 6 M whatever the spin, so the ring
+  is laid over the disc by r/r_isco (R = 6 r/r_isco). Exact for a non-spinning hole; for a spinning one it keeps the structure the
+  right distance from the inner edge in units of that edge, not in M.
+- Stills: `--deep N` evolves it N orbits first (default 4; 14–18 s). `shots/27-deep-gas.png`: the bright quasar seen from 45 M,
+  2-D flow (top) against 3-D (bottom). Finer, sharper arcs near the hole; subtle, because this disc is opaque and thick, so density
+  structure barely changes its brightness.
+- Only density is used: the 3-D velocities and field don't yet reach the Doppler colours or the radio polarisation.

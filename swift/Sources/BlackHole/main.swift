@@ -118,6 +118,20 @@ func renderStill(_ path: String) -> Never {
     if let b = opt("--bump")?.split(separator: ",").compactMap({ Double($0) }), b.count == 3 { FlowGrid.bump = (b[0], b[1], b[2]); renderer.flow.dirty = true }
     if args.contains("--quiet") { cfg.stir = 0; cfg.magnet = cfg.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
     if args.contains("--untiled") { Renderer.tiled = false }
+    if cfg.deep {   // --deep N: the 3-D gas, N orbits at r = 10 M before the picture (4 by default: turbulent by 2–3)
+        if let disc = MHDDisc.forApp(dev: renderer.dev) {
+            let orbits = num("--deep", 4), t0 = Date()
+            disc.advance(by: orbits * 2 * Double.pi / MHDDisc.omega(10))
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
+            d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
+            renderer.deepMap = renderer.dev.makeTexture(descriptor: d)
+            disc.tick(budget: 0, map: renderer.deepMap)
+            while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+            disc.inFlight = true   // (held: the picture keeps this map, no more steps)
+            renderer.deep = disc
+            print(String(format: "3-D gas: %.0f orbits at r = 10 in %.1f s", orbits, Date().timeIntervalSince(t0)))
+        }
+    }
     do {   // --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
         let want = max(12, num("--evolve", 12)), pso = renderer.flowPSO, every = num("--vortices", 0), often = num("--track", 0)   // --track M: follow the eddies, a census every M
         var next = every, nextTrack = often

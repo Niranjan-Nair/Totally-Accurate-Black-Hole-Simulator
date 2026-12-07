@@ -11,7 +11,7 @@ import Metal
 
 final class MHDDisc {
     struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
-    let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
+    let queue: MTLCommandQueue, rowMeanK: MTLComputePipelineState, mapK: MTLComputePipelineState, means: MTLBuffer, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
     var lastRate = 0.0, wall = 0.0, gpu = 0.0, stepTime = 0.0, inFlight = false
     static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
@@ -120,6 +120,20 @@ final class MHDDisc {
         F[1 + ax] += vf * G[0];
         F[4 + ax] = pm; F[7] = ch * ch * Bm;
     }
+    // For the picture: each ring's mean density over φ and z (discRowMean), then each column's density averaged over z, over that mean
+    // (discMap), into a map n_r wide and 2π/wedge × n_φ round (the wedge repeated)
+    kernel void discRowMean(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device float *mean [[buffer(4)]], uint i [[thread_position_in_grid]]) {
+        int4 n = p.n; if (int(i) >= n.x) return;
+        float s = 0.0; for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) s += U[idx(int(i), j, k, n)].d;
+        mean[i] = s / float(n.y * n.z);
+    }
+    kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
+                        texture2d<float, access::write> out [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
+        int4 n = p.n; if (int(id.x) >= n.x || id.y >= out.get_height()) return;
+        int j = int(id.y) % n.y; float s = 0.0;
+        for (int k = 0; k < n.z; k++) s += U[idx(int(id.x), j, k, n)].d;
+        out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6)), id);
+    }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
         int4 n = p.n; int i = int(id.x), j = int(id.y), k = int(id.z);
@@ -223,6 +237,9 @@ final class MHDDisc {
         step = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discStep")!)
         shift = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discShift")!)
         rateK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRate")!)
+        rowMeanK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRowMean")!)
+        mapK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discMap")!)
+        means = dev.makeBuffer(length: n.0 * 4, options: .storageModePrivate)!
         best = dev.makeBuffer(length: 4, options: .storageModeShared)!
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }
@@ -276,8 +293,17 @@ final class MHDDisc {
     /// For the app: queue one batch of steps without waiting, sized to about `budget` seconds of GPU time from the last finished
     /// batch's own time per step (10 steps the first time), the step from the last finished batch's rate scan. Returns false while the
     /// previous batch is still running (nothing queued: the gas then runs slower, the frame isn't held)
-    @discardableResult func tick(budget: Double, cfl: Double = 0.3) -> Bool {
+    @discardableResult func tick(budget: Double, cfl: Double = 0.3, map: MTLTexture? = nil) -> Bool {
         guard !inFlight, t.isFinite else { return false }
+        if let map {   // (the finished state, into the picture's map, first: the steps then overwrite the buffers)
+            let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
+            var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: 0, cs: Float(cs), ch: 0, alpha: 0, stage: 0, va2: 0, bz0: 0, zone: 0, fargo: 0, pad0: 0)
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(means, offset: 0, index: 4)
+            e.setComputePipelineState(rowMeanK); e.dispatchThreads(MTLSize(width: n.0, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+            e.setComputePipelineState(mapK); e.setTexture(map, index: 0)
+            e.dispatchThreads(MTLSize(width: map.width, height: map.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            e.endEncoding(); cb.commit()
+        }
         let rate = lastRate == 0 ? maxRate() : lastRate
         guard rate.isFinite, rate > 0 else { t = .infinity; return false }
         let k = stepTime > 0 ? min(max(Int(budget / stepTime), 1), 64) : 10, dt = cfl / rate
@@ -476,5 +502,20 @@ final class MHDDisc {
         print(String(format: "mriticks: %.1f M a second (%.2f orbits at r = 10 a minute), %.2f ms of GPU a frame, %d of %d frames queued a batch, %.0f steps a batch",
                      (disc.t - t0) / wall, (disc.t - t0) / wall * 60 / (2 * Double.pi / om), (disc.gpu - g0) / Double(frames) * 1e3, queued, frames,
                      disc.stepTime > 0 ? budget / disc.stepTime : 0))
+    }
+
+    /// The app's 3-D gas (Settings.deep): the turbulent ring of --mridiscturb (r 6–18 M in Paczyński–Wiita gravity, a quarter of the
+    /// orbit, h = 0.1, β = 80), started from weak noise: the MRI takes ~2 orbits at r = 10 (~1 minute at 4 ms a frame) to grow
+    static func forApp(dev: MTLDevice) -> MHDDisc? {
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = (2.0 / 80).squareRoot() * cs, n = (96, 64, 32)
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
+        disc.bz0 = vA
+        var seed: UInt64 = 5
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let u = disc.cells, eps = Float(1e-3 * cs)
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, eps * rnd(), Float(r * omega(r)) + eps * rnd(), eps * rnd(), 0, 0, Float(vA), 0)
+        } } }
+        return disc
     }
 }

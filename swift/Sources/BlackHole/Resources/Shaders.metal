@@ -518,9 +518,20 @@ kernel void bakeMarks(texture2d<float> flow [[texture(3)]], constant Flow &fl [[
     }
     out.write(float4(mk), id);
 }
+// The 3-D gas (DEEP; MHDDisc): its density over its ring's mean, averaged through the disc's height, in place of the 2-D flow's over
+// the 3-D ring's radii. The ring runs in Paczyński–Wiita gravity, r 6–18 M, whose innermost stable orbit is 6 M: it's laid over the
+// disc by r/r_isco (R = 6 r/r_isco), the radii that matter being so measured from the innermost stable orbit. Its damped edges
+// (the wave-killing zones) fade out. Returns (the factor, how much of the 2-D flow's factor stays)
+static inline float2 deepFactor(float r, float phi, float isco, texture2d<float> deep) {
+    float R = 6.0 * r / isco, w = smoothstep(6.6, 7.6, R) * (1.0 - smoothstep(16.0, 17.0, R));
+    if (w <= 0.0) return float2(1.0, 1.0);
+    constexpr sampler ds(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+    float f = deep.sample(ds, float2((R - 6.0) / 12.0, phi / (2.0 * M_PI_F))).x;
+    return float2(pow(clamp(f, 0.03, 30.0), w), 1.0 - w);
+}
 kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [[texture(0)]], texture3d<float, access::write> out [[texture(1)]],
                     texture2d<float> swell [[texture(2)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
-                    texture2d<float> markMap [[texture(4)]], uint3 id [[thread_position_in_grid]]) {
+                    texture2d<float> markMap [[texture(4)]], texture2d<float> deep [[texture(5)]], uint3 id [[thread_position_in_grid]]) {
     float3 dim = float3(out.get_width(), out.get_height(), out.get_depth()), t = (float3(id) + 0.5) / dim;
     float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
     if (abs(8.0 * t.z - 4.0) > 3.75) { out.write(float4(1.0), id); return; }   // (no gas there)
@@ -541,15 +552,16 @@ kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [
         int j = clamp(int(floor(y)), 0, H - 2);
         float mean = mix(rowMean[j], rowMean[j + 1], saturate(y - float(j)));
         float sig = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v)).x;
-        d *= pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));   // (fading out before the grid's edge, if the disc goes further)
-    }
+        float2 dp = DEEP > 0.0 ? deepFactor(r, phi, fl.isco, deep) : float2(1.0);
+        d *= dp.x * pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), dp.y * FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));   // (fading out before the grid's edge, if the disc goes further)
+    } else if (DEEP > 0.0) d *= deepFactor(r, phi, fl.isco, deep).x;
     float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id.xy).x : 0.0;   // (bakeMarks: the same for every height)
     out.write(float4(d, mk, 0.0, 0.0), id);
 }
 // The same, a thread a column: everything but the clumps and the layer is the same at every height, and worked out once
 kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> noise [[texture(0)]], texture3d<float, access::write> out [[texture(1)]],
                        texture2d<float> swell [[texture(2)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
-                       texture2d<float> markMap [[texture(4)]], uint2 id [[thread_position_in_grid]]) {
+                       texture2d<float> markMap [[texture(4)]], texture2d<float> deep [[texture(5)]], uint2 id [[thread_position_in_grid]]) {
     float3 dim = float3(out.get_width(), out.get_height(), out.get_depth());
     float2 t = (float2(id) + 0.5) / dim.xy;
     float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
@@ -564,8 +576,9 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
         int j = clamp(int(floor(y)), 0, H - 2);
         float mean = mix(rowMean[j], rowMean[j + 1], saturate(y - float(j)));
         float sig = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v)).x;
-        col *= pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));
-    }
+        float2 dp = DEEP > 0.0 ? deepFactor(r, phi, fl.isco, deep) : float2(1.0);
+        col *= dp.x * pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), dp.y * FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));
+    } else if (DEEP > 0.0) col *= deepFactor(r, phi, fl.isco, deep).x;
     float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id).x : 0.0;
     Ring ring = rings[id.x];
     // the big clumps change with height 5× more slowly than the small eddies (1/16 against 1/3.2 of the noise per H): looked up every
