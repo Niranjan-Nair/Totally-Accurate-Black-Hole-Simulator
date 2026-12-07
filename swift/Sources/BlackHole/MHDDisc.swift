@@ -11,7 +11,9 @@ import Metal
 
 final class MHDDisc {
     struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
-    let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState
+    let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
+    var lastRate = 0.0, wall = 0.0
+    static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
     var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
@@ -115,6 +117,18 @@ final class MHDDisc {
         C r; r.d = max(o[0], 1e-6); r.mr = o[1]; r.mp = o[2]; r.mz = o[3]; r.br = o[4]; r.bp = o[5]; r.bz = o[6]; r.psi = o[7];
         out[idx(i, j, k, n)] = r;
     }
+    // The fastest signal crossing a cell, per unit time (the three directions' Courant rates added, as for an unsplit scheme), its
+    // maximum over the grid kept by an atomic max on the float's bits (positive floats order as their bits do; NaN sorts above ∞, so a
+    // bad cell shows)
+    kernel void discRate(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device atomic_uint *best [[buffer(4)]], uint3 id [[thread_position_in_grid]]) {
+        int4 n = p.n; int i = int(id.x), j = int(id.y), k = int(id.z);
+        if (i >= n.x || j >= n.y || k >= n.z) return;
+        C c = U[idx(i, j, k, n)];
+        float d = max(c.d, 1e-6), rc = p.g.x + (float(i) + 0.5) * p.g.y, f = sqrt(p.cs * p.cs + (c.br * c.br + c.bp * c.bp + c.bz * c.bz) / d);
+        float vk = p.fargo * sqrt(rc) / (rc - 2.0);
+        float rate = (abs(c.mr) / d + f) / p.g.y + (abs(c.mp / d - vk) + f) / (rc * p.g.z) + (abs(c.mz) / d + f) / p.g.w;
+        atomic_fetch_max_explicit(best, as_type<uint>(rate), memory_order_relaxed);
+    }
     // Orbital advection's shift (Masset 2000; for MHD, Stone & Gardiner 2010): each ring moved along its orbit by Ω(r) dt, whole cells
     // exactly, the fraction left by a conservative MC-limited remap
     kernel void discShift(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device C *out [[buffer(3)]], uint3 id [[thread_position_in_grid]]) {
@@ -145,6 +159,8 @@ final class MHDDisc {
         let lib = try dev.makeLibrary(source: MHDDisc.source, options: nil)
         step = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discStep")!)
         shift = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discShift")!)
+        rateK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRate")!)
+        best = dev.makeBuffer(length: 4, options: .storageModeShared)!
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }
     var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
@@ -166,7 +182,7 @@ final class MHDDisc {
     func advance(by span: Double, cfl: Double = 0.3) {
         let end = t + span, hmin = min(dr, r0 * dphi, dz)
         while t < end - 1e-9 {
-            let rate = maxRate()
+            let rate = MHDDisc.cpuRate || lastRate == 0 ? maxRate() : lastRate
             if ProcessInfo.processInfo.environment["BH_DBG"] != nil {
                 let u = cells; var best = [Float](repeating: 0, count: 8), wh = [(Int, Int, Int)](repeating: (0, 0, 0), count: 8)
                 for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let c = u[(k * n.1 + j) * n.0 + i]
@@ -199,7 +215,16 @@ final class MHDDisc {
                 }
                 t += dt; steps += 1
             }
+            if !MHDDisc.cpuRate {   // (the next chunk's rate, worked out on the GPU as this one's last pass)
+                best.contents().storeBytes(of: UInt32(0), as: UInt32.self)
+                e.setComputePipelineState(rateK)
+                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(best, offset: 0, index: 4)
+                e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            }
+            let w0 = Date()
             e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            wall += Date().timeIntervalSince(w0)
+            if !MHDDisc.cpuRate { lastRate = Double(Float(bitPattern: best.contents().load(as: UInt32.self))) }
         }
     }
     /// rms of component c over the cells with r in [a, b]
@@ -310,6 +335,6 @@ final class MHDDisc {
             print(String(format: "mridiscturb: r %.1f–%.1f: α = %.3f (Maxwell %.3f, Reynolds %.3f): Maxwell/Reynolds %.1f (≈ 3–4), α_mag = %.2f (≈ 0.4)",
                          band.0, band.1, m + r, m, r, m / r, sums[b][0] / sums[b][3]))
         }
-        print(String(format: "mridiscturb: %d steps, %.0f s", disc.steps, Date().timeIntervalSince(clock))); clock = Date()
+        print(String(format: "mridiscturb: %d steps, %.1f s (%.1f s waiting on the GPU)", disc.steps, Date().timeIntervalSince(clock), disc.wall)); clock = Date()
     }
 }

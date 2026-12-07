@@ -605,3 +605,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
     between reruns).
   Left to test: the scheme's dissipation in the global geometry (Rusanov, the most diffusive Riemann solver: an HLLD solver, Miyoshi
   & Kusano 2005, is the standard better one), and the π/2 wedge, which allows only m = 4, 8, … in φ.
+
+## 3-D gas, step 11 (performance, small): the time step's scan on the GPU
+- The fastest-signal scan that sets each chunk's step (every 10 steps) is now a GPU pass at the end of the chunk, an atomic max on
+  the float's bits (NaN sorts above ∞, so a bad cell still shows), instead of a CPU loop over all 196,608 cells. `BH_CPURATE` brings
+  the CPU loop back. Results are identical to the last digit (8 turbulent orbits, both ways).
+- Saving: about 2 s of a 33 s run (the CPU loop's share); the run is GPU-bound. Timings this step are inflated: another project's
+  programs were using the GPU (the same run took 20 s at step 9). Re-measure on an idle GPU.
