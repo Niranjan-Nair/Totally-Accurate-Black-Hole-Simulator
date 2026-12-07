@@ -906,3 +906,23 @@ Iterations alternate between performance and features; each is pushed to the `ex
   can't be resolved here: at β = 1600 the fastest MRI wavelength, 2π v_A/Ω ≈ 0.22 H, is under 2 cells at 8 per H. The
   MRI peaks an orbit later, so the app's double-budget warm-up runs 3.5 orbits, not 2.5. Render: `shots/29-deep-beta400.png`.
 - The gradual mass loss (to ~0.27 by 16 orbits) is the same either way; it is the open question from step 30.
+
+## 3-D gas, step 32 (measurement): where the ring's gas goes
+- `BH_MASSPROF` prints the mass by radius (bins 6–7 | 7–7.5 | 7.5–9.5 | 9.5–12 | 12–15.5 | 15.5–17 | 17–18, each over its start)
+  every 4 orbits, and the whole ring's. App setup (stratified, β = 400, 96 × 64 × 32):
+
+  | orbits | flat profile (default): bins · total | steady profile (`BH_STEADY`): bins · total |
+  |---|---|---|
+  | 4 | — · 0.81 | 0.95 0.69 0.42 0.41 0.52 0.55 0.80 · 0.55 |
+  | 8 | 1.05 0.92 0.88 0.51 0.41 0.67 0.95 · 0.62 | 0.89 0.65 0.39 0.27 0.40 0.64 0.89 · 0.48 |
+  | 12 | 0.99 0.90 0.73 0.37 0.41 0.71 0.94 · 0.59 | 0.91 0.72 0.39 0.26 0.33 0.61 0.87 · 0.46 |
+  | 16 | 1.05 1.00 0.66 0.27 0.41 0.75 0.96 · 0.58 | 0.91 0.75 0.43 0.26 0.32 0.66 0.93 · 0.48 |
+
+- **Answer.** The ring loses 40–50% of its gas once, while the MRI grows and its first channel flows (laminar radial streams)
+  carry gas into the edges' damping zones, which absorb it; after orbit ~8 the total holds (0.58–0.62, 0.46–0.48). Not an
+  ongoing drain, and not the initial profile's viscous evolution: starting from the steady accretion disc instead (νΣ
+  constant, Σ ∝ r^−3/2, midplane ρ ∝ r^−3, rotation reduced by its pressure gradient, B_z ∝ r^−3/2 for constant β; Shakura &
+  Sunyaev 1973) loses as much, sooner. That profile stays as an option (`BH_STEADY`, exact at rest: stresses 0 over an orbit),
+  not the default. Steady-state stresses with it: α 0.02–0.05, Maxwell/Reynolds 3.2–4.8, α_mag 0.19–0.32.
+- The app's maps are relative to each radius's mean, so the one-off loss doesn't show. Step 30's thick β = 1600 run was still in
+  its slower growth phase at 12 orbits, which is why its band was still losing gas.

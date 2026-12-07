@@ -17,6 +17,7 @@ final class MHDDisc {
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
     var strat = false   // vertical gravity (a stratified disc)
+    var steady = false  // (stratified) the steady accretion disc's profile, ρ₀ ∝ r^−3, not a flat one (step 32)
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
     var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
 
@@ -35,15 +36,22 @@ final class MHDDisc {
     // With the full Paczyński–Wiita potential Φ = −1/(R − 2), R = √(r² + z²), and rotation on cylinders at the midplane's rate
     // (Ω²r = 1/(r − 2)²), the isothermal disc ρ = exp(−(Φ(R) − Φ(r))/c_s²) is in exact balance at every height (radially:
     // c_s² ∂ln ρ/∂r = −∂Φ/∂r(r, z) + Ω²r), thin or thick; for z ≪ r it is the Gaussian
+    // pad2 (stratified only): the steady accretion disc's profile instead of a flat one: νΣ constant with α and c_s constant
+    // (Shakura & Sunyaev 1973; Lynden-Bell & Pringle 1974) is Σ ∝ r^−3/2, so the midplane ρ₀ ∝ Σ/H ∝ r^−3 (normalised at r = 10);
+    // its pressure gradient makes the rotation slightly sub-Keplerian on every cylinder, v_φ² = r/(r − 2)² − 3c_s², and B_z ∝ r^−3/2
+    // keeps β the same at every radius (a B_z depending on r alone is divergence-free)
+    static inline float rho0(float r, constant D &p) { return p.pad2 > 0.0 ? pow(r / 10.0, -3.0) : 1.0; }
     static inline float eqd(float r, float z, constant D &p) {
         if (p.pad1 <= 0.0) return 1.0;
-        float R = sqrt(r * r + z * z); return exp(-(1.0 / (r - 2.0) - 1.0 / (R - 2.0)) / (p.cs * p.cs));
+        float R = sqrt(r * r + z * z); return rho0(r, p) * exp(-(1.0 / (r - 2.0) - 1.0 / (R - 2.0)) / (p.cs * p.cs));
     }
+    static inline float vphi(float r, constant D &p) { return p.pad2 > 0.0 ? sqrt(max(r / ((r - 2.0) * (r - 2.0)) - 3.0 * p.cs * p.cs, 1e-12)) : sqrt(r) / (r - 2.0); }
+    static inline float bzOf(float r, constant D &p) { return p.pad2 > 0.0 ? p.bz0 * pow(r / 10.0, -1.5) : p.bz0; }
     static inline C at(device const C *U, int i, int j, int k, constant D &p) {
         int4 n = p.n; j = (j % n.y + n.y) % n.y; k = (k % n.z + n.z) % n.z;
         if ((i < 0 || i >= n.x) && p.zone > 0.0) {
             float r = p.g.x + (float(i) + 0.5) * p.g.y; C c;
-            c.d = eqd(r, zOf(k, p), p); c.mr = 0.0; c.mp = c.d * sqrt(r) / (r - 2.0); c.mz = 0.0; c.br = 0.0; c.bp = 0.0; c.bz = p.bz0; c.psi = 0.0;
+            c.d = eqd(r, zOf(k, p), p); c.mr = 0.0; c.mp = c.d * vphi(r, p); c.mz = 0.0; c.br = 0.0; c.bp = 0.0; c.bz = bzOf(r, p); c.psi = 0.0;
             return c;
         }
         return U[idx(clamp(i, 0, n.x - 1), j, k, n)];
@@ -209,7 +217,7 @@ final class MHDDisc {
             if (p.zone > 0.0 && rc < rin + p.zone) { float x = (rin + p.zone - rc) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rin) * (rin - 2.0); }
             if (p.zone > 0.0 && rc > rout - p.zone) { float x = (rc - rout + p.zone) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rout) * (rout - 2.0); }
             if (R > 0.0) {
-                float lam = p.dt * R / tau, e0 = eqd(rc, zOf(k, p), p), x0[8] = {e0, 0.0, e0 * sqrt(rc) / (rc - 2.0), 0.0, 0.0, 0.0, p.bz0, 0.0};
+                float lam = p.dt * R / tau, e0 = eqd(rc, zOf(k, p), p), x0[8] = {e0, 0.0, e0 * vphi(rc, p), 0.0, 0.0, 0.0, bzOf(rc, p), 0.0};
                 for (int c = 0; c < 8; c++) o[c] = (o[c] + lam * x0[c]) / (1.0 + lam);
             }
         }
@@ -292,7 +300,7 @@ final class MHDDisc {
     func encode(_ e: MTLComputeCommandEncoder, count: Int, dt: Double, cfl: Double, hmin: Double) {
         e.setComputePipelineState(step)
         var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
-                  ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0, pad1: strat ? 1 : 0)
+                  ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0, pad1: strat ? 1 : 0, pad2: steady && strat ? 1 : 0)
         let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
         for _ in 0..<count {
             let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
@@ -450,18 +458,21 @@ final class MHDDisc {
         let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? (strat ? "96,64,64" : "96,64,32")).split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
         print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
-        disc.bz0 = vA; disc.strat = strat; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
+        let steady = strat && ProcessInfo.processInfo.environment["BH_STEADY"] != nil
+        disc.bz0 = vA; disc.strat = strat; disc.steady = steady; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
         let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-3) * cs)
         func zc(_ k: Int) -> Double { (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz }
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i), z = zc(k), d = strat ? exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs)) : 1
-            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)
+            let r = disc.r(i), z = zc(k), d = (steady ? pow(r / 10, -3) : 1) * (strat ? exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs)) : 1)
+            let vp = steady ? max(r / ((r - 2) * (r - 2)) - 3 * cs * cs, 1e-12).squareRoot() : r * omega(r), bz = steady ? vA * pow(r / 10, -1.5) : vA
+            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * vp) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(bz), 0)
         } } }
         var strictSum = [0.0, 0.0, 0.0]
         var midB = 0.0, midP = 0.0, topB = 0.0, topP = 0.0   // (stratified: magnetic against gas pressure, |z| < H and |z| > 1.5H, r 9.5–12)
         let bands: [(Double, Double)] = [(7.5, 9.5), (9.5, 12), (12, 15.5)], orbit = 2 * Double.pi / om
+        var prof0: [Double] = []   // (BH_MASSPROF: bins r 6–7 | 7–7.5 | 7.5–9.5 | 9.5–12 | 12–15.5 | 15.5–17 | 17–18)
         var sums = [[Double]](repeating: [0, 0, 0, 0], count: 3), samples = 0, clock = Date(), mass0 = 0.0   // (mass: r 9.5–12, against its first sample; ⟨B_z⟩ there, over the start's)
         print("  orbit    α_Maxwell (3 bands: r 7.5–9.5, 9.5–12, 12–15.5)     α_Reynolds")
         while disc.t < orbits * orbit {
@@ -486,6 +497,13 @@ final class MHDDisc {
             }
             let o = disc.t / orbit
             if mass0 == 0 { mass0 = now[1][2] }
+            if ProcessInfo.processInfo.environment["BH_MASSPROF"] != nil, Int((o * 8).rounded()) % 32 == 0 || prof0.isEmpty {
+                // (the gas mass by radius, each bin over its own at the start, and the whole ring's: where the gas goes)
+                let edges = [6.0, 7.0, 7.5, 9.5, 12, 15.5, 17, 18.01]; var m = [Double](repeating: 0, count: edges.count - 1)
+                for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let r = disc.r(i); if let b = (0..<m.count).first(where: { r >= edges[$0] && r < edges[$0 + 1] }) { m[b] += Double(c[(k * n.1 + j) * n.0 + i][0]) * r } } } }
+                if prof0.isEmpty { prof0 = m }
+                print(String(format: "  mass %5.1f orbits:", o), zip(m, prof0).map { String(format: "%.2f", $0 / $1) }.joined(separator: " "), String(format: " total %.2f", m.reduce(0, +) / prof0.reduce(0, +)))
+            }
             if Int((o * 8).rounded()) % 8 == 0 {
                 print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f     mass %.2f  β %.1f  ⟨B_z⟩ %.2f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
                              now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2], now[1][2] / mass0, now[1][2] / max(now[1][3], 1e-30), bzSum / max(cnt, 1) / vA))
