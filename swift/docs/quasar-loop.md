@@ -635,3 +635,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   Global discs with vertical fields find ~3:1 and ~2:1, and note that the global Reynolds stress depends on how the mean v_φ is
   taken, so those ratios may be lower limits (arXiv:1309.6916); another global run, ~3 (arXiv:1212.1306). So the ring's 1.0–1.8
   is ~1.5–2× low against global runs, not 2–3×. Left to test: the π/2 wedge (only m = 4, 8, … in φ) and how δv_φ is taken.
+
+## 3-D gas, step 13 (performance, not kept): each face's flux once
+- `--mridiscbench`: GPU time per M of simulated time on the turbulent ring (3 orbits in, then 5 × 100 M, median). Baseline
+  18–29 ms per M (another project's programs were sharing the GPU, so only back-to-back comparisons mean anything).
+- Tried splitting the step into three face-flux passes (each face worked out once, written to memory) and an update pass reading them
+  back: 36–42 ms against 23–29 ms, back to back. The arithmetic saved is less than the extra memory traffic (8 floats per face written
+  and read). Reverted; the benchmark stays.

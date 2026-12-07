@@ -12,7 +12,7 @@ import Metal
 final class MHDDisc {
     struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
     let queue: MTLCommandQueue, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
-    var lastRate = 0.0, wall = 0.0
+    var lastRate = 0.0, wall = 0.0, gpu = 0.0
     static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
@@ -287,6 +287,7 @@ final class MHDDisc {
             let w0 = Date()
             e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
             wall += Date().timeIntervalSince(w0)
+            gpu += cb.gpuEndTime - cb.gpuStartTime
             if !MHDDisc.cpuRate { lastRate = Double(Float(bitPattern: best.contents().load(as: UInt32.self))) }
         }
     }
@@ -399,5 +400,24 @@ final class MHDDisc {
                          band.0, band.1, m + r, m, r, m / r, sums[b][0] / sums[b][3]))
         }
         print(String(format: "mridiscturb: %d steps, %.1f s (%.1f s waiting on the GPU)", disc.steps, Date().timeIntervalSince(clock), disc.wall)); clock = Date()
+    }
+
+    /// --mridiscbench: GPU time a step on the turbulent ring's grid (a few orbits in, so the field and flow are turbulent), 5 runs of
+    /// 100 steps at a fixed dt, median
+    static func bench(dev: MTLDevice) {
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs, n = (96, 64, 32)
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
+        disc.bz0 = vA
+        var seed: UInt64 = 5
+        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        let u = disc.cells
+        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(1e-3 * cs) * rnd(), Float(r * omega(r)) + Float(1e-3 * cs) * rnd(), Float(1e-3 * cs) * rnd(), 0, 0, Float(vA), 0)
+        } } }
+        disc.advance(by: 3 * 2 * Double.pi / om)
+        var ts: [Double] = []
+        for _ in 0..<5 { let g0 = disc.gpu; let t0 = disc.t; disc.advance(by: 0.05 * 100); _ = t0; ts.append((disc.gpu - g0)) }
+        ts.sort()
+        print(String(format: "mridiscbench: %.3f ms of GPU an M of simulated time (median of 5), %d steps in all", ts[2] / 5 * 1e3, disc.steps))
     }
 }
