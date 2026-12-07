@@ -10,10 +10,15 @@ struct FlowField {
     let W: Int, H: Int, r: [Double], omega: [Double]     // per ring: radius, mean angular velocity
     var sigma: [Double], w: [Double] = [], q: [Double] = []         // per cell: Σ, ω' / Ω, Q' / Ω²
 
+    /// (only when the GPU is done with the flow: reading a texture it is writing can corrupt it)
     init(_ flow: FlowGrid, _ d: Disc) {
+        var px = [Float](repeating: 0, count: FlowGrid.W * FlowGrid.H * 4)
+        flow.now.getBytes(&px, bytesPerRow: FlowGrid.W * 16, from: MTLRegionMake2D(0, 0, FlowGrid.W, FlowGrid.H), mipmapLevel: 0)
+        self.init(px, d)
+    }
+    /// From a copy of the flow's cells (Σ, Σv_r, Σ r v_φ, A), row by row
+    init(_ px: [Float], _ d: Disc) {
         W = FlowGrid.W; H = FlowGrid.H
-        var px = [Float](repeating: 0, count: W * H * 4)
-        flow.now.getBytes(&px, bytesPerRow: W * 16, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)
         let g = FlowGrid.grid(d), dphi = 2 * Double.pi / Double(W)
         let rs = (0..<H).map { g.rmin * exp((Double($0) + 0.5) * g.dl) }
         r = rs
@@ -51,7 +56,8 @@ struct FlowField {
     /// Connected anticyclonic cores (Q' < 0, ω' < −threshold Ω), at least `least` cells, round the orbit as one
     func census(threshold: Double = 0.1, least: Int = 8) -> [Vortex] {
         var seen = [Bool](repeating: false, count: W * H), out = [Vortex]()
-        for j0 in 2..<(H - 2) { for i0 in 0..<W {
+        let top = Int(Double(H) * 0.9)   // (not in the outermost rings, where the flow is relaxed to the reservoir)
+        for j0 in 2..<top { for i0 in 0..<W {
             let k0 = j0 * W + i0
             guard !seen[k0], q[k0] < 0, w[k0] < -threshold else { continue }
             var v = Vortex(), stack = [(i0, j0, i0)], wsum = 0.0   // (i unwrapped, for the extent round the orbit)
@@ -62,7 +68,7 @@ struct FlowField {
                 v.rc += r[j]; wsum += 1
                 for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let ni = iu + di, nj = j + dj
-                    guard nj >= 2, nj < H - 2 else { continue }
+                    guard nj >= 2, nj < top else { continue }
                     let nk = nj * W + (ni % W + W) % W
                     if !seen[nk], q[nk] < 0, w[nk] < -threshold { seen[nk] = true; stack.append((ni, nj, ni)) }
                 }
@@ -94,6 +100,31 @@ struct FlowField {
         } }
         _ = rect
         try? NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// The mean disc by radius: Σ, Ω, κ²/Ω² (κ² = (1/r³) d(r⁴Ω²)/dr) and the vortensity ζ = κ²/(2ΩΣ). The Rossby wave instability
+    /// needs an extremum of 1/ζ (Lovelace et al. 1999, eq. 6, for an isothermal disc)
+    func profile() -> String {
+        var s = "   r       Σ       Ω       κ²/Ω²    ζ = κ²/(2ΩΣ)"
+        let sm = (0..<H).map { j in (0..<W).reduce(0.0) { $0 + sigma[j * W + $1] } / Double(W) }
+        let dl = log(r[1] / r[0])
+        for j in stride(from: 2, to: H - 2, by: 8) {
+            let l4 = { (k: Int) in pow(r[k], 4) * omega[k] * omega[k] }
+            let k2 = (l4(j + 1) - l4(j - 1)) / (2 * dl * r[j]) / pow(r[j], 3)
+            s += String(format: "\n%6.2f  %7.4f  %7.4f  %7.3f   %8.4f", r[j], sm[j], omega[j], k2 / (omega[j] * omega[j]), k2 / (2 * omega[j] * sm[j]))
+        }
+        return s
+    }
+
+    /// Azimuthal modes of Σ on the ring nearest r0: |Σ_m| / Σ_0 for m = 1 … 8 (the Rossby wave instability grows a few low m)
+    func modes(at r0: Double) -> [Double] {
+        let j = r.indices.min { abs(r[$0] - r0) < abs(r[$1] - r0) }!
+        let s0 = (0..<W).reduce(0.0) { $0 + sigma[j * W + $1] } / Double(W)
+        return (1...8).map { m in
+            var c = 0.0, s = 0.0
+            for i in 0..<W { let a = 2 * Double.pi * Double(m) * (Double(i) + 0.5) / Double(W); c += sigma[j * W + i] * cos(a); s += sigma[j * W + i] * sin(a) }
+            return 2 * sqrt(c * c + s * s) / Double(W) / s0
+        }
     }
 
     /// The census, as text: how many eddies, where, how big, how strong

@@ -4,13 +4,14 @@ import simd
 import KerrPhysics
 
 /// The fluid grid's step and geometry, as the shader's Flow
-struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0; var stage: Int32 = 0 }
+struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0; var stage: Int32 = 0 }
 
 /// The disc's gas dynamics (from the Rust renderer: render.rs step_gas, hydro.frag): Σ, Σ v_r, Σ r v_φ on a log-polar grid,
 /// stepped on the GPU by the coordinate time that passes. Three textures, for the two Heun stages.
 final class FlowGrid {
     static let W = 768, H = 320   // azimuth, radius
     static var seedNoise = 0.1     // the starting disc's random ripples in Σ
+    static let reach = 60.0        // M: the furthest the grid goes (a bigger disc has the flow's structure inside that, fading out past it)
     let tex: [MTLTexture]
     private(set) var cur = 0, time = 0.0
     var dirty = true, debt = 12.0   // (12 M to stir up turbulence before the first picture)
@@ -23,33 +24,44 @@ final class FlowGrid {
     /// Inner radius, logarithmic cell size and pseudo-Kerr exponent β = r_isco / r₊ − 1
     static func grid(_ d: Disc) -> (rmin: Double, dl: Double, beta: Double) {
         let rmin = d.RH + 0.45 * (d.RIN - d.RH)
-        return (rmin, log(cfg.edge / rmin) / Double(H), d.RIN / d.RH - 1)
+        return (rmin, log(min(cfg.edge, FlowGrid.reach) / rmin) / Double(H), d.RIN / d.RH - 1)
     }
     func params(_ d: Disc) -> FlowParams {
         let g = FlowGrid.grid(d)
         var p = FlowParams(); p.rmin = Float(g.rmin); p.dl = Float(g.dl); p.rh = Float(d.RH); p.beta = Float(g.beta); p.isco = Float(d.RIN)
         p.cs = Float(max(cfg.height, 0.05)); p.force = Float(0.6 * cfg.stir); p.alpha = Float(cfg.alpha); p.time = Float(time)
-        p.field = Float(cfg.magnet); p.eta = Float(cfg.resist)
+        p.field = Float(cfg.magnet); p.eta = Float(cfg.resist); p.fargo = cfg.fargo ? 1 : 0; p.solver = Float(cfg.solver)
         return p
     }
     /// A Keplerian disc, Σ ∝ r^−½, seeded with small ripples (as render.rs)
+    /// A Keplerian disc, Σ ∝ r^−½ (times `bump`, if set), seeded with small ripples (as render.rs). Its orbit is balanced against
+    /// the pressure gradient, v_φ² = v_K² + (r/Σ) d(Σ c_s²)/dr, so it starts in equilibrium and only the ripples can grow.
+    static var bump: (amp: Double, r0: Double, w: Double)?   // a Gaussian ring, ×(1 + (amp − 1) e^{−(r−r0)²/2w²}): the Rossby wave instability test (Li et al. 2000)
     func seed(_ d: Disc) {
         let g = FlowGrid.grid(d), W = FlowGrid.W, H = FlowGrid.H
         func grav(_ r: Double) -> Double { 1 / (pow(r, 2 - g.beta) * pow(r - d.RH, g.beta)) }
+        func sig0(_ r: Double) -> Double {
+            var x = pow(r / d.RIN, -0.5)
+            if let b = FlowGrid.bump { x *= 1 + (b.amp - 1) * exp(-(r - b.r0) * (r - b.r0) / (2 * b.w * b.w)) }
+            return x
+        }
+        let csr = max(cfg.height, 0.05)
+        func press(_ r: Double) -> Double { let c = csr * sqrt(r * grav(r)); return sig0(r) * c * c }
         var data = [Float](repeating: 0, count: W * H * 4); var s: UInt32 = 0x2545_F491
         for j in 0..<H {
-            let r = g.rmin * exp((Double(j) + 0.5) * g.dl), vk = sqrt(r * grav(r))
+            let r = g.rmin * exp((Double(j) + 0.5) * g.dl), h = 1e-3 * r
+            let v2 = r * grav(r) + r / sig0(r) * (press(r + h) - press(r - h)) / (2 * h), vp = sqrt(max(v2, 0))
             for i in 0..<W {
                 s ^= s << 13; s ^= s >> 17; s ^= s << 5
-                let sigma = pow(r / d.RIN, -0.5) * (1 + FlowGrid.seedNoise * 2 * (Double(s) / Double(UInt32.max) - 0.5)), o = (j * W + i) * 4
-                data[o] = Float(sigma); data[o + 2] = Float(sigma * r * vk); data[o + 3] = 0   // (no field yet: the dynamo makes it)
+                let sigma = sig0(r) * (1 + FlowGrid.seedNoise * 2 * (Double(s) / Double(UInt32.max) - 0.5)), o = (j * W + i) * 4
+                data[o] = Float(sigma); data[o + 2] = Float(sigma * r * vp); data[o + 3] = 0   // (no field yet: the dynamo makes it)
             }
         }
         tex[cur].replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: data, bytesPerRow: W * 16)
         time = 0
     }
     /// Advances the gas to the disc's clock `now` (M). Returns true if it moved.
-    @discardableResult func step(_ cb: MTLCommandBuffer, to now: Double, _ d: Disc, _ pso: MTLComputePipelineState, noise: MTLTexture) -> Bool {
+    @discardableResult func step(_ cb: MTLCommandBuffer, to now: Double, _ d: Disc, _ pso: MTLComputePipelineState, shift: MTLComputePipelineState, noise: MTLTexture) -> Bool {
         if dirty { seed(d); dirty = false; debt = max(debt, 12); last = nil }
         let elapsed = (last.map { min(max(now - $0, 0), 2) } ?? 0) + debt
         last = now; debt = 0
@@ -71,7 +83,11 @@ final class FlowGrid {
             e.setTexture(tex[a], index: 0); e.setTexture(tex[a], index: 1); e.setTexture(tex[b], index: 3); e.dispatchThreads(grid, threadsPerThreadgroup: tg)
             p.stage = 1; e.setBytes(&p, length: MemoryLayout<FlowParams>.stride, index: 0)   // U' = ½ U + ½ (U* + dt L(U*))
             e.setTexture(tex[b], index: 0); e.setTexture(tex[a], index: 1); e.setTexture(tex[c], index: 3); e.dispatchThreads(grid, threadsPerThreadgroup: tg)
-            cur = c; time += dt
+            if cfg.fargo {   // then the orbit, as a shift (into b: no longer needed)
+                e.setComputePipelineState(shift); e.setTexture(tex[c], index: 0); e.setTexture(tex[b], index: 3); e.dispatchThreads(grid, threadsPerThreadgroup: tg)
+                e.setComputePipelineState(pso); cur = b
+            } else { cur = c }
+            time += dt
         }
         e.endEncoding()
         return true
@@ -132,6 +148,45 @@ final class Renderer {
     let starCount: Int
     private var gas, light: MTLTexture, far = false
     let flow: FlowGrid, flowNoise: MTLTexture, flowRows: MTLBuffer   // the gas dynamics, the noise that stirs it, each ring's mean
+    // The eddy census (Diagnostics.swift), made about once a second off the main thread, and the largest eddies, to ring in the gas
+    struct Marker { var rc: Float = 0, phic: Float = 0, dr: Float = 0, dphi: Float = 0, t: Float = 0, p0: Float = 0, p1: Float = 0, p2: Float = 0 }
+    static let maxMarks = 24
+    private(set) var eddies = 0, eddyTime = -1.0
+    private var marks = [Marker](), counting = false, marksGen = 0
+    /// … at once (for stills)
+    func countEddiesNow() {
+        let vs = FlowField(flow, disc).census(), t = flow.time, W = FlowGrid.W
+        marks = vs.prefix(Renderer.maxMarks).map { v in
+            Marker(rc: Float(v.rc), phic: Float((Double(v.iMin + v.iMax) / 2 + 0.5) / Double(W) * 2 * .pi), dr: Float(v.rMax - v.rMin),
+                   dphi: Float(Double(v.iMax - v.iMin + 1) / Double(W) * 2 * .pi), t: Float(t))
+        }
+        eddies = vs.count; eddyTime = t; marksGen += 1
+    }
+    /// Counts the eddies in the flow as it is now, in the background; the count and the rings follow when it is done
+    func countEddies() { if !counting && cfg.flow > 0 { counting = true; snapshotWanted = true } }
+    private var snapshotWanted = false
+    private lazy var snapshot = dev.makeBuffer(length: FlowGrid.W * FlowGrid.H * 16, options: .storageModeShared)!
+    /// The census's copy of the flow, made by the GPU after this frame's steps; counted in the background once the frame is done
+    private func takeSnapshot(_ cb: MTLCommandBuffer) {
+        guard snapshotWanted else { return }
+        snapshotWanted = false
+        let W = FlowGrid.W, H = FlowGrid.H, buf = snapshot, d = disc, t = flow.time
+        let b = cb.makeBlitCommandEncoder()!
+        b.copy(from: flow.now, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: W, height: H, depth: 1),
+               to: buf, destinationOffset: 0, destinationBytesPerRow: W * 16, destinationBytesPerImage: W * H * 16)
+        b.endEncoding()
+        cb.addCompletedHandler { [self] _ in
+            let px = Array(UnsafeBufferPointer(start: buf.contents().assumingMemoryBound(to: Float.self), count: W * H * 4))
+            DispatchQueue.global(qos: .utility).async { [self] in
+                let vs = FlowField(px, d).census()
+                let m = vs.prefix(Renderer.maxMarks).map { v in
+                    Marker(rc: Float(v.rc), phic: Float((Double(v.iMin + v.iMax) / 2 + 0.5) / Double(W) * 2 * .pi), dr: Float(v.rMax - v.rMin),
+                           dphi: Float(Double(v.iMax - v.iMin + 1) / Double(W) * 2 * .pi), t: Float(t))
+                }
+                DispatchQueue.main.async { [self] in eddies = vs.count; eddyTime = t; marks = Array(m); marksGen += 1; counting = false }
+            }
+        }
+    }
     private var baked: ([UInt8], MTLComputePipelineState?) = ([], nil)   // what the gas map was last made from
     var bars = 0.0
     private var frame = 0, starlight: MTLBuffer
@@ -225,7 +280,7 @@ final class Renderer {
         for i in 0..<3 { for j in 0..<3 { for k in 0..<3 { let x: Double = c[k][i] * b[k][j]; m[i][j] += x } } }
         return m
     }
-    private static let kernels = ["stepFlow", "flowMeans", "bakeRings", "bakeGas", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
+    private static let kernels = ["stepFlow", "shiftFlow", "flowMeans", "bakeRings", "bakeGas", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
     private static func specialise(_ lib: MTLLibrary, _ c: [String: Double]) throws -> [String: MTLComputePipelineState] {
         let v = MTLFunctionConstantValues()
@@ -240,6 +295,7 @@ final class Renderer {
     }
 
     var flowPSO: MTLComputePipelineState { stage["stepFlow"]! }
+    var shiftPSO: MTLComputePipelineState { stage["shiftFlow"]! }
     private var wanted: (Settings, () -> Void)?, building = false
     /// Puts new settings into effect, at once if nothing needs compiling. If they change faster than that, only the latest count.
     func apply(_ s: Settings, done: @escaping () -> Void) { wanted = (s.sane, done); build() }
@@ -268,9 +324,9 @@ final class Renderer {
         }
     }
 
-    private static func gasTexture(_ dev: MTLDevice, _ size: (Int, Int, Int), mips: Int = 6) -> MTLTexture {
+    private static func gasTexture(_ dev: MTLDevice, _ size: (Int, Int, Int), mips: Int = 6, format: MTLPixelFormat = .rg16Float) -> MTLTexture {   // (rg: density, and where markers are)
         let d = MTLTextureDescriptor()
-        d.textureType = .type3D; d.pixelFormat = MTLPixelFormat.r16Float; (d.width, d.height, d.depth) = size; d.mipmapLevelCount = mips
+        d.textureType = .type3D; d.pixelFormat = format; (d.width, d.height, d.depth) = size; d.mipmapLevelCount = mips
         d.storageMode = .private; d.usage = [.shaderRead, .shaderWrite]
         return dev.makeTexture(descriptor: d)!
     }
@@ -279,9 +335,9 @@ final class Renderer {
         func around(_ n: Double) -> Double { max(1, (n * 0.05 / cfg.height).rounded()) }   // (a whole number, as patterns have to meet up with themselves)
         return ["A": cfg.spin, "Q2": cfg.charge * cfg.charge, "ROUT": cfg.edge, "TAU": cfg.depth, "HR": cfg.height, "SIGMA": cfg.contrast, "ZONE": zone,
             "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
-            "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": Cfg.RESC,
+            "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
-            "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
+            "HOT": cfg.hot ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
     }
@@ -324,11 +380,15 @@ final class Renderer {
         if gas.width != size.0 { gas = Renderer.gasTexture(dev, size) }
         var level: UInt32 = gas.width > 1024 ? 2 : gas.width > 512 ? 1 : 0   // the light needs no more detail than that
         let lw = gas.width >> level
-        if light.width != lw { light = Renderer.gasTexture(dev, (lw, gas.height >> level, gas.depth >> level), mips: 1) }
+        if light.width != lw { light = Renderer.gasTexture(dev, (lw, gas.height >> level, gas.depth >> level), mips: 1, format: .r16Float) }
         // nothing to do if the gas hasn't moved: the disc is frozen, and neither the map nor the settings have changed
         var u = u
-        let moved = flow.step(cb, to: Double(u.film.w), disc, stage["stepFlow"]!, noise: flowNoise)
-        let same = (moved ? [UInt8(1)] : []) + withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } } + withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
+        let moved = flow.step(cb, to: Double(u.film.w), disc, stage["stepFlow"]!, shift: stage["shiftFlow"]!, noise: flowNoise)
+        takeSnapshot(cb)
+        var same: [UInt8] = moved ? [1] : []
+        same += withUnsafeBytes(of: marksGen) { Array($0) }
+        same += withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } }
+        same += withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
         if same == baked.0 && baked.1 === stage["bakeGas"] { return }
         baked = (same, stage["bakeGas"])
         let e = cb.makeComputeCommandEncoder()!
@@ -346,6 +406,9 @@ final class Renderer {
         e.setTexture(noise, index: 0); e.setBuffer(flowRows, offset: 0, index: 4)
         e.setComputePipelineState(stage["bakeGas"]!); e.setTexture(swell, index: 2); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
         e.setTexture(gas, index: 1)
+        var nm = Int32(cfg.markEddies ? marks.count : 0)
+        if marks.isEmpty { var none = Marker(); e.setBytes(&none, length: MemoryLayout<Marker>.stride, index: 5) } else { e.setBytes(marks, length: marks.count * MemoryLayout<Marker>.stride, index: 5) }
+        e.setBytes(&nm, length: 4, index: 6)
         e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: gas.depth), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 4))
         e.endEncoding()
         let b = cb.makeBlitCommandEncoder()!; b.generateMipmaps(for: gas); b.endEncoding()
@@ -455,6 +518,7 @@ final class Viewport: NSObject, MTKViewDelegate {
     private var live: RayCache?, full: RayCache?
     private var traces = 0                     // which set of full-resolution rays is being traced, so a late reading can't spoil a newer one
     private var last: Flight?, still = 0, rowsDone = 0, scale = 0.5, time = 0.0, clock = CACurrentMediaTime()
+    private var counted = 0.0
     private var gpuDone = 0.0, liveSamples = 8.0, liveWanted: UInt32 = 0
     private var gpuMs = 0.0, fps = 60.0, samples = 9.0, shown: RayCache?
     private let inFlight = DispatchSemaphore(value: 2)
@@ -502,7 +566,8 @@ final class Viewport: NSObject, MTKViewDelegate {
         let top = wallpaper ? min(Viewport.maxScale, fit) : Viewport.maxScale
         scale = min(scale, top)
         r.bake(cb, u)
-        if cfg.hot && !paused && cfg.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
+        if cfg.hot && !paused && cfg.speed > 0 { last = nil }
+        if now - counted > 1 { counted = now; r.countEddies() }   // (the census, about once a second)   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
         var traced = false, wanted: MTLBuffer?, fullDone = false
         var like = cfg; like.exposure = lit.exposure; like.glare = lit.glare; like.speed = lit.speed; like.flare = lit.flare; like.grain35 = lit.grain35; like.wide = lit.wide   // (these don't change what the rays meet)
         // made only when there are rays to trace: once the wallpaper has its full picture up, it lets this go

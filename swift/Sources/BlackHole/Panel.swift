@@ -189,8 +189,8 @@ struct PanelView: View {
                 l.edge = d.edge; l.height = d.height; l.depth = d.depth; l.contrast = d.contrast; l.grain = d.grain; l.fray = d.fray; l.swell = d.swell; l.ragged = d.ragged; l.shadows = d.shadows; l.speed = d.speed
                 m.look = l
             }
-            slider("Size", $m.look.edge, 12...30, "Outer edge, in units of the black hole's mass", f("%.0f M"))
-            slider("Thickness", $m.look.height, 0.02...0.08, "", f("%.3f"))
+            slider("Size", log($m.look.edge), log10(12)...log10(1000), "Outer edge, in units of the black hole's mass. Real discs go on for hundreds to thousands; the gas flow is simulated out to 60") { String(format: "%.0f M", pow(10, $0)) }
+            slider("Thickness", log($m.look.height), log10(0.005)...log10(0.15), "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973)") { String(format: "%.3f", pow(10, $0)) }
             slider("Opacity", $m.look.depth, 1...40, "", f("%.0f"))
             slider("Cloudiness", $m.look.contrast, 0...1.5, "0 is a smooth disc", f("%.2f"))
             slider("Small clouds", $m.look.grain, 0...1, "Small eddies, as opposed to big clumps", percent)
@@ -206,6 +206,7 @@ struct PanelView: View {
             head("Gas physics") { var l = m.look; l.flow = d.flow; l.stir = d.stir; l.alpha = d.alpha; l.magnet = d.magnet; l.resist = d.resist; l.fieldLines = d.fieldLines; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }
             slider("Simulated flow", $m.look.flow, 0...1.5, "How much the fluid simulation's spiral waves and streams shape the clouds: 0 is none", percent)
             slider("Stirring", $m.look.stir, 0...3, "Stands in for the magnetic turbulence that drives the disc's flow", f("%.2f"))
+            Toggle("Ring the eddies", isOn: $m.look.markEddies).toggleStyle(.switch).controlSize(.small).help("Counts the eddies in the flow (shown bottom left) and rings the largest in the gas. E")
             slider("Magnetic field", $m.look.magnet, 0...3, "The gas carries a magnetic field: the disc's shear winds it up, it pushes back on the gas, and its stress carries spin outwards. 100% is as strong as 3-D simulations of discs settle to. Also sets the polarisation in the radio view", percent)
             if m.look.magnet > 0 {
                 slider("Resistivity", $m.look.resist, 0...0.1, "How easily field lines break and reconnect", f("%.3f"))

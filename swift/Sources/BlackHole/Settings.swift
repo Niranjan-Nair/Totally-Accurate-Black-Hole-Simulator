@@ -28,6 +28,9 @@ struct Settings: Codable, Equatable {
     var magnet = 1.0              // the gas's magnetic field, next to what 3-D simulations of the MRI settle to (β ~ 10–100); 0: none
     var resist = 0.02             // resistivity, as η/(c_s²/Ω): lets field lines reconnect
     var fieldLines = false        // draw the field lines into the gas
+    var markEddies = true         // ring the largest eddies in the gas (and count them all)
+    var solver = 1.0              // the fluid's Riemann solver: 1 HLLC with the MC limiter; 0 Rusanov with minmod (the first version)
+    var fargo = false             // orbital advection (Masset 2000): no gain here, as the plunge sets the time step (docs/gas-sim-log.md)
     // the disc's temperature (from the Rust simulator)
     var torque = 0.1              // stress at the inner edge (Agol & Krolik 2000), in units of the ISCO's; 0: Novikov–Thorne's zero-torque edge
     var returning = true          // heat the disc with its own light that the hole bends back onto it
@@ -65,7 +68,7 @@ struct Settings: Codable, Equatable {
     var sane: Settings {
         var s = self
         s.spin = min(max(spin, -Settings.maxSpin), Settings.maxSpin); s.charge = min(max(charge, 0), 0.999 * sqrt(1 - s.spin * s.spin))   // (negative spin: the hole turns against the disc)
-        s.edge = min(max(edge, 12), 30); s.height = min(max(height, 0.02), 0.08); s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
+        s.edge = min(max(edge, 12), 1000); s.height = min(max(height, 0.005), 0.15); s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s
     }
 }

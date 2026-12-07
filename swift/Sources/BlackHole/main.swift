@@ -63,6 +63,7 @@ func renderStill(_ path: String) -> Never {
         f.now.replace(region: MTLRegionMake2D(0, 0, Wf, Hf), mipmapLevel: 0, withBytes: px, bytesPerRow: Wf * 16)
     }
     // --quiet: nothing put into the flow but 10⁻³ noise at the start (no stirring, no field loops): whatever eddies there are, it made
+    if let b = opt("--bump")?.split(separator: ",").compactMap({ Double($0) }), b.count == 3 { FlowGrid.bump = (b[0], b[1], b[2]); renderer.flow.dirty = true }
     if args.contains("--quiet") { cfg.stir = 0; cfg.magnet = cfg.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
     do {   // --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
         let want = max(12, num("--evolve", 12)), pso = renderer.flowPSO, every = num("--vortices", 0)
@@ -70,12 +71,16 @@ func renderStill(_ path: String) -> Never {
         let t0 = Date()
         while renderer.flow.time < want - 1e-6 {
             renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(20, next - renderer.flow.time) : 20)
-            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, noise: renderer.flowNoise); cb.commit(); cb.waitUntilCompleted()
+            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise); cb.commit(); cb.waitUntilCompleted()
             if every > 0 && renderer.flow.time >= next - 1e-6 {   // --vortices M: the eddy census every M
-                print(FlowField(renderer.flow, renderer.disc).report(time: renderer.flow.time)); next += every
+                let ff = FlowField(renderer.flow, renderer.disc)
+                print(ff.report(time: renderer.flow.time)); next += every
+                if let r0 = opt("--modes").flatMap(Double.init) { print("   modes at r \(r0): " + ff.modes(at: r0).enumerated().map { String(format: "m%d %.2e", $0.offset + 1, $0.element) }.joined(separator: "  ")) }
             }
         }
         if every > 0 { print(String(format: "(%.0f M of flow in %.1f s)", renderer.flow.time, Date().timeIntervalSince(t0))) }
+        if args.contains("--profile") { print(FlowField(renderer.flow, renderer.disc).profile()) }
+        if cfg.markEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
         if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
     }
     let cam = fl.camera()
@@ -223,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         view.onKey = { [unowned self] in
             if $0 == 4 { showHelp.toggle() }          // H
             if $0 == 49 { viewport.paused.toggle() }  // space
+            if $0 == 14 { var l = panel.control.look; l.markEddies.toggle(); panel.control.look = l }   // E
         }
         window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view)
         NSApp.activate(ignoringOtherApps: true)
@@ -246,7 +252,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if f.mode == .stopped { s += " — end of the fall (R to return)" }
         }
         if showHelp, let t = tides(c, renderer.disc) { s += "\n" + t }
-        if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   R reset   Space freeze disc   H hide this\nSettings and wallpapers: top right corner" }
+        if (showHelp || cfg.markEddies) && renderer.eddyTime >= 0 && cfg.flow > 0 {   // the census (Diagnostics.swift): Okubo–Weiss anticyclonic cores
+            let n = renderer.eddies, ringed = cfg.markEddies ? min(n, Renderer.maxMarks) : 0
+            s += (s.isEmpty ? "" : "\n") + "Eddies: \(n)" + (ringed > 0 ? (ringed < n ? "   (largest \(ringed) ringed)" : "   (ringed)") : "")
+            s += cfg.stir > 0 || cfg.magnet > 0 ? "   — made by the stirring" + (cfg.magnet > 0 ? " and field loops" : "") : "   — formed by the flow itself"
+        }
+        if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   R reset   Space freeze disc   E ring eddies   H hide this\nSettings and wallpapers: top right corner" }
         if hud.stringValue != s { hud.stringValue = s }
     }
     @objc func settings() { panel.control.pinned.toggle() }

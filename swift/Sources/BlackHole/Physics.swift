@@ -317,7 +317,7 @@ struct Flight: Equatable {
             // local speed to coordinate speed: light itself slows to a crawl near the horizon, seen from far away
             let n = P / r, lapse = sqrt(max(r * r - 2 * r + A2 + Q2, 0)) / r, vr = dot(beta, n)
             P += dt * prefs.fly * lapse * (beta - vr * n + lapse * vr * n)
-            let r1 = length(P), lim = clamp(r1, disc.RH + 0.6, max(Cfg.RMAX, r))   // (a telescope's view starts far out: it can come in, not go further)
+            let r1 = length(P), lim = clamp(r1, disc.RH + 0.6, max(Cfg.RMAX, 1.6 * cfg.edge + 20, r))   // (a telescope's view starts far out: it can come in, not go further)
             if lim != r1 { P *= lim / r1; beta -= dot(beta, P / lim) * P / lim }   // up against the limit
         case .falling:
             let r = rKS(P), s = clamp((r - disc.RH + 0.3) / 0.8, 0, 1)
