@@ -28,3 +28,15 @@ pipeline's thread limits (register pressure). The process footprint is from `foo
 - The picture's textures are sized to the largest picture (as the wallpaper's were), not the window: 3 × 31 → 3 × 20 MB.
 - Camera still: footprint 1036 MB (GPU 922: full rays 46 + 599 MB); turning: 499 MB (GPU 381: live rays 11 + 7 + 86 MB), 28 fps at the
   live 640 × 400. Pictures unchanged (stills don't use the app's caches).
+
+## Iteration 2 (memory): pieces kept as the points between them
+- A piece was 32 bytes: both ends' position, momentum, time and beam width, and its length. Along a ray, one piece's end is the next
+  one's start, the very same numbers, so the pool now holds 18-byte points (position, momentum, time, beam, and the length of the
+  piece that starts there, if one does); a piece is two neighbouring points. A point is shared only if it is bit for bit the one the
+  next piece would start with, so shading reads exactly the numbers it did: the picture is identical (max difference 0/255).
+- Runs of up to 15 points (was 9 pieces); each starts with the previous run's last point. A ray can now keep 42 pieces (was 27), so
+  fewer are lit as they are traced, the coarse fallback (pixels that did: ≤ 1/255 different, now as the rest).
+- Lighting pieces as they are traced (only when there is no room) is now one out-of-line function: inlined at each place a piece is
+  kept, it made the trace 60% slower. Trace 177 → 167 ms; shade ~155 ms (unchanged within noise).
+- Bench: 20.8 M points (374 MB) where there were 17.9 M pieces (571 MB). App, camera still: footprint 830 MB (GPU 715: full rays
+  46 + 392 MB); turning: 474 MB.

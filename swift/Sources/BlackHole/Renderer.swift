@@ -155,7 +155,7 @@ struct Uniforms {
 }
 
 /// What the rays met, for a picture of w × h pixels. Tracing fills it; shading turns it into an image as often as you like.
-let EXTRA_PIECES = 12   // (the most pieces a pixel can have room for, on average)
+let EXTRA_PIECES = 14   // (the most points of pieces a pixel can have room for, on average: about 13 pieces, as ray paths mostly go on unbroken)
 final class RayCache {
     private(set) var recs: MTLBuffer, capacity: Int
     let used: MTLBuffer
@@ -184,7 +184,7 @@ final class RayCache {
     /// Makes room for this many, if there isn't: what didn't fit was lit then and there, in a frozen and coarser way,
     /// and shows as a patch with straight edges. Lets go of most of it if far less is needed. True if the rays have to be traced again.
     @discardableResult func grow(_ want: UInt32) -> Bool {
-        let most = UInt32(capacity * EXTRA_PIECES), least = UInt32(max(capacity / 2, 1))   // (at most 252 bytes a pixel, as when three were kept in each record)
+        let most = UInt32(capacity * EXTRA_PIECES), least = UInt32(max(capacity / 2, 1))   // (at most 252 bytes a pixel)
         if want > room {
             guard room < most else { return false }   // (at the most already: tracing again would change nothing)
             room = UInt32(min(Double(want) * 1.25, Double(most)))
@@ -200,7 +200,7 @@ final class Renderer {
     static var zone: Double { max(0.45, log(cfg.edge) / 6.66) }   // eight of these, in ln r, have to reach the outer edge
     let dev: MTLDevice, queue: MTLCommandQueue
     private(set) var disc = Disc()
-    static let recordSize = 24, pieceSize = 32, gasMaps = [(512, 384, 32), (768, 512, 48), (1024, 768, 64), (1536, 1024, 64)], mapW = 48, mapH = 30
+    static let recordSize = 24, pieceSize = 18, gasMaps = [(512, 384, 32), (768, 512, 48), (1024, 768, 64), (1536, 1024, 64)], mapW = 48, mapH = 30
     private let lib: MTLLibrary, variance: [Double], presentPSO: MTLRenderPipelineState
     private var stage: [String: MTLComputePipelineState], constants: [String: Double]   // the stages, and the constants compiled into them
     private var radial, colour: MTLBuffer
