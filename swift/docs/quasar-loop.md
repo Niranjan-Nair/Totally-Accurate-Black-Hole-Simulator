@@ -97,3 +97,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   clumps' horizontal sizes still use the peak H. Sample rates use max(H/R, H_peak/4), so a thin outer disc costs at most 4× the samples.
 - 0.5 M☉/yr onto 10⁸ M☉, from 150 M, 9° above the plane (shots/15-thickness-profile.png): the inner disc bulges, the outer disc lies flat.
 - Bench (1788 × 1118, 8 samples): gas 3.3, trace 9.1, shade 12.1 ms (within the GPU's clock noise of before).
+
+### Iteration 10 (performance): big gas maps every other frame
+- Maps at detail 2–3 (≥ 1024 wide) are made every other frame. The rays look up the gas where the orbit has carried it since,
+  φ − Ω(r) Δt (`u.stale`), and only the clumps' slow growth and decay lags a frame. `--noreuse` turns it off; `--stale M` renders a
+  still from a map made M earlier.
+- Check (900 × 560, detail 3, map 0.4 M old, one frame at the default speed): against a fresh map, mean 0.29/255, p99 3/255; uncorrected
+  0.55/255; corrected the wrong way 1.0/255.
+- App, quasar look (0.5 M☉/yr onto 10⁸ M☉), the user's prefs (detail 3, 11 ms budget), 2560 × 1600 window:
+  still 30 fps at GPU 20.5 ms (27 ms without); turning every frame 30 fps at GPU 22–24 ms. Before iterations 6–10, still: 22–26 fps at 41–50 ms.
+- While turning, the app holds the live view at 640 × 400, because the user's 11 ms budget is below what the frame takes; with the
+  default 28 ms it would spend the headroom on resolution.

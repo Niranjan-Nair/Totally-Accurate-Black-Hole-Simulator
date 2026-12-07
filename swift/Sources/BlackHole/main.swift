@@ -110,7 +110,11 @@ func renderStill(_ path: String) -> Never {
     }
     for pass in 0..<(args.contains("--bench") ? 12 : 2) {   // (the first pass meters the exposure)
         var t = 0.0
-        do { let cb = renderer.queue.makeCommandBuffer()!; renderer.bake(cb, u); cb.commit(); cb.waitUntilCompleted() }
+        do {   // --stale M: the gas map made M of disc time earlier, as the app's every-other-frame maps are (to check the rays allow for it)
+            let cb = renderer.queue.makeCommandBuffer()!, st = num("--stale", 0)
+            if st > 0 { renderer.bake(cb, renderer.uniforms(cam, time: num("--time", 0) * cfg.speed - st, refWidth: num("--ref", Double(sz[0])))); u.stale.x = Float(st) } else { renderer.bake(cb, u) }
+            cb.commit(); cb.waitUntilCompleted()
+        }
         var wanted: MTLBuffer!
         repeat {
             t = 0

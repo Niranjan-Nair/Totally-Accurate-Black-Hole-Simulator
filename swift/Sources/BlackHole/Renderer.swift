@@ -151,6 +151,7 @@ struct Uniforms {
     var view = SIMD4<Float>(), film = SIMD4<Float>(), size = SIMD4<UInt32>(), pace = SIMD4<UInt32>()
     var fine = (SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>())
     var gen = (SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>(), SIMD16<Float>())   // 16 float4s
+    var stale = SIMD4<Float>()
 }
 
 /// What the rays met, for a picture of w × h pixels. Tracing fills it; shading turns it into an image as often as you like.
@@ -349,6 +350,10 @@ final class Renderer {
     }
 
     static var tiled = true
+    static var staleSign = Double(ProcessInfo.processInfo.environment["BH_STALESIGN"] ?? "-1") ?? 1
+    static var reuse = !CommandLine.arguments.contains("--noreuse")
+    private var reused = false, bakedShape: [UInt8] = []
+    private(set) var mapTime: Float = 0
     static var columns = !CommandLine.arguments.contains("--nocolumns")   // bakeGasCol: a thread a column of the gas map
     static let verbose = ProcessInfo.processInfo.environment["BH_STATS"] != nil
     /// Keep the fine turbulence's field block-compressed (BC4: 4 bits a texel, half of r8). Reading it was most of the shading's time,
@@ -435,7 +440,7 @@ final class Renderer {
     /// What the shader compiler gets to know, so it can fold it all.
     private static func constants(_ d: Disc) -> [String: Double] {
         func around(_ n: Double) -> Double { max(1, (n * 0.05 / cfg.height).rounded()) }   // (a whole number, as patterns have to meet up with themselves)
-        return ["A": cfg.spin, "Q2": cfg.charge * cfg.charge, "ROUT": cfg.edge, "TAU": cfg.depth, "HR": cfg.height, "HPROF": d.state?.thinDisc == true ? 1 : 0, "HJ": cfg.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: cfg.spin, q: cfg.charge, cap: 10) } ?? cfg.height, "SIGMA": cfg.contrast, "ZONE": zone,
+        return ["A": cfg.spin, "Q2": cfg.charge * cfg.charge, "ROUT": cfg.edge, "TAU": cfg.depth, "HR": cfg.height, "STALESIGN": Renderer.staleSign, "HPROF": d.state?.thinDisc == true ? 1 : 0, "HJ": cfg.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: cfg.spin, q: cfg.charge, cap: 10) } ?? cfg.height, "SIGMA": cfg.contrast, "ZONE": zone,
             "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
             "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
@@ -496,6 +501,12 @@ final class Renderer {
         same += withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } }
         same += withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
         if same == baked.0 && baked.1 === stage["bakeGas"] { return }
+        // A big map, made every other frame: the gas turns with its orbit between, which the rays allow for (u.stale); what else changes
+        // in a frame, the clumps' slow growth and decay, is a fraction of a per cent of their lives
+        var shape = withUnsafeBytes(of: marksGen) { Array($0) }
+        shape += withUnsafeBytes(of: (gas.width, gas.height, gas.depth, cfg)) { Array($0) }
+        if Renderer.reuse && gas.width >= 1024 && !reused && shape == bakedShape && abs(u.film.w - mapTime) < 2 { reused = true; return }
+        reused = false; bakedShape = shape; mapTime = u.film.w
         baked = (same, stage["bakeGas"])
         let e = cb.makeComputeCommandEncoder()!
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0); e.setTexture(noise, index: 0)
@@ -675,13 +686,13 @@ final class Viewport: NSObject, MTKViewDelegate {
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let cb = r.queue.makeCommandBuffer() else { inFlight.signal(); return }
 
         let cam = flight.camera()
-        let u = r.uniforms(cam, time: time, refWidth: Double(view.bounds.width))
+        var u = r.uniforms(cam, time: time, refWidth: Double(view.bounds.width))
         let fit = min(1, sqrt(pixels / Double(W * H))), FW = Int(Double(W) * fit), FH = Int(Double(H) * fit)
         // the wallpaper's camera holds still, so its quick live picture is only seen for a moment before the full one replaces it:
         // it needn't be sharper than that, and once the full one is up it isn't needed at all
         let top = wallpaper ? min(Viewport.maxScale, fit) : Viewport.maxScale
         scale = min(scale, top)
-        r.bake(cb, u)
+        r.bake(cb, u); u.stale.x = u.film.w - r.mapTime
         if cfg.hot && !paused && cfg.speed > 0 { last = nil }
         if now - counted > 1 { counted = now; r.countEddies() }   // (the census, about once a second)   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
         var traced = false, wanted: MTLBuffer?, fullDone = false

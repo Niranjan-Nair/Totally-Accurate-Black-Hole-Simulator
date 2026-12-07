@@ -21,6 +21,7 @@ struct Uniforms {
     uint4  pace;           // samples along each ray, –, –, –
     float4 fine[16];       // the same as below for the small eddies
     float4 gen[16];        // turbulence, two generations in each of 8 zones of radius: texture offset (xy), weight, age
+    float4 stale;          // x: how much older the gas map is than this moment, M of the disc's time (it is made every other frame)
 };
 
 // The fluid grid (stepFlow): its step, and where its cells are: radius rmin e^{(j+½) dl}, j up from 0
@@ -1070,6 +1071,7 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
                     // and the mapping would fold the gas over on itself in places, which a flow can't do; seen edge on, the folds show as bright webs ...
                     float k = 0.25 / max(0.458 * SIGMA, 1e-3);   // (fray.x is 0.458 σ √WISP, rms)
                     q += float3(0.5 * HR, 0.125 * HR * q.y, 0.065) * (fray.x * k);
+                    q.x += STALESIGN * kep(max(q.y, RIN)).x * u.stale.x;   // (a map made a frame ago: where the gas was then)
                     if (MARKS > 0.0 || LINES > 0.0) { float2 dm = densityMark(q.x, q.y, q.z, size, noise); d = dm.x; mk = dm.y; }
                     else d = density(q.x, q.y, q.z, size, noise);
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
