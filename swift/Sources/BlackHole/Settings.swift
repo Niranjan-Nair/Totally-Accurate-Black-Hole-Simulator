@@ -87,7 +87,7 @@ struct Settings: Codable, Equatable {
         let cam = Sources.camera(src, eht: true)
         l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0; l.supply = 0
         if src.disk == 3 {
-            l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.jet = src.jet; l.nu = 2.3e11
+            l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.beta0 = src.beta0; l.jet = src.jet; l.nu = 2.3e11
             // white at the ring's measured brightness temperature, T_b = S c² / (2 k ν² Ω), from the EHT's total 230 GHz flux and a ring
             // about a third as wide as it is across: M87* 0.5 Jy, 42 µas (2019 paper IV) → 8×10⁹ K; Sgr A* 2.4 Jy, 51.8 µas (2022 paper III)
             // → 2.6×10¹⁰ K

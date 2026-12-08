@@ -45,6 +45,9 @@ public enum Sources {
         public var jet: Double
         /// Ring diameter the EHT measured (µas) and its 1σ error, if imaged.
         public var ring: (diameter: Double, error: Double)?
+        /// Hot flow: plasma β in the midplane. Magnetically arrested discs, which the EHT's polarimetry favours for M87*
+        /// (2021 paper VIII), hold β of order unity near the hole (McKinney, Tchekhovskoy & Blandford 2012); 10 otherwise.
+        public var beta0: Double = 10
     }
 
     public static let all: [Source] = [
@@ -58,10 +61,11 @@ public enum Sources {
             disk: 3,
             mdot: a(1e-5, "about 10⁻⁵ Eddington (EHT 2019 paper V)"),
             fcol: 1.0,
-            ne0: 2.4e6,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
+            ne0: 5.45e5,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
             rHigh: 160.0,
             jet: 1.0,
-            ring: (42.0, 3.0)
+            ring: (42.0, 3.0),
+            beta0: 1.0
         ),
         Source(
             name: "Sgr A*",

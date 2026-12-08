@@ -1547,3 +1547,19 @@ agreement with Ricci et al. is not a test.
 - The thick 3-D ring rechecks its time step every 10 steps (`BH_CHUNK`). Every 20 saves 2–4% of GPU time a step
   (2.51 → 2.47 ms, then 1.41 → 1.35 ms once the load dropped): within the noise, and the comment there records why 10
   was chosen (the speeds jump ~10% within 20 steps as the MRI saturates). Left at 10.
+
+## M87* (feature): a magnetically arrested disc, and a correction to the central-dip comparison
+- **Where M87*'s light came from.** With the preset's β₀ = 10 and R_high = 160, the hot flow's electrons are cold
+  (R ≈ 160 at β = 10): the disc alone gives 6×10⁻⁸ Jy, so all the 230 GHz light was the jet wall's (`--jet 0` checks).
+- **MAD.** The EHT's polarimetry favours a magnetically arrested disc for M87* (2021 paper VIII), and MAD simulations hold
+  β of order unity in the inner disc (McKinney, Tchekhovskoy & Blandford 2012). With β₀ = 1 the same R_high gives
+  R ≈ 80 at the midplane, so the disc's electrons are hot enough to shine. Presets now carry β₀ (`Source.beta0`, default 10);
+  M87*'s is 1, its density refitted to 0.5 Jy (n_e0 2.4e6 → 5.45e5). Sgr A* unchanged.
+- **Result (`--preset "M87*" --flux --polstats`):** 0.503 Jy, ring 41.5 µas (EHT 42 ± 3; was 36.5), f_c 0.29 (was 0.57);
+  net |m| 0.6%, ⟨|m|⟩ 1.3% at 20 µas, β₂ 0.003. The ring and dip now match; the polarisation is still far too low
+  (EHT net 1–3.7%, ⟨|m|⟩ 5.7–10.7%, β₂ 0.04–0.07): the parametric field is toroidal, and step 40 found the EHT's pattern needs
+  the strong vertical field of a MAD, which it lacks. β₀ = 2 already brings the dip back (f_c 0.46–0.49).
+- **Correction.** I compared f_c with the EHT's "under 0.1". That was wrong: f_c here is the 20 µas-blurred image's centre
+  over its value at the ring radius, and blurring alone fills an empty ring's centre. An infinitely thin, empty ring gives
+  f_c = 0.29 at 42 µas (0.36 at 40, 0.22 at 44; checked numerically). So 0.29 is an empty centre, 0.57 was a filled one, and
+  Sgr A*'s 0.08 at 53.5 µas (empty-ring value ≈ 0.06) is empty too. The EHT's f_C is from model fits, not this image measure.
