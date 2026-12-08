@@ -95,7 +95,15 @@ public enum Corona {
             var lo = log(1e-4), hi = log(100.0)
             if amplification(q, theta: theta, tau: exp(lo)) >= gain { return exp(lo) }
             if amplification(q, theta: theta, tau: exp(hi)) <= gain { return exp(hi) }
-            for _ in 0..<60 { let mid = 0.5 * (lo + hi); if amplification(q, theta: theta, tau: exp(mid)) < gain { lo = mid } else { hi = mid } }
+            // (the Illinois variant of regula falsi on ln A − ln gain, which A's smoothness in ln τ makes converge in ~10 solves; the
+            // bisection it replaced took 60, each a Kompaneets solve)
+            let g = log(gain)
+            var fl = log(amplification(q, theta: theta, tau: exp(lo))) - g, fh = log(amplification(q, theta: theta, tau: exp(hi))) - g, side = 0
+            for _ in 0..<100 {
+                let m = (lo * fh - hi * fl) / (fh - fl), fm = log(amplification(q, theta: theta, tau: exp(m))) - g
+                if abs(fm) < 1e-13 || hi - lo < 1e-13 { return exp(m) }
+                if fm < 0 { lo = m; fl = fm; if side == -1 { fh *= 0.5 }; side = -1 } else { hi = m; fh = fm; if side == 1 { fl *= 0.5 }; side = 1 }
+            }
             return exp(0.5 * (lo + hi))
         }
     }
@@ -125,7 +133,7 @@ public enum Corona {
         /// L_ν, erg s⁻¹ Hz⁻¹, outward: the disc beyond the corona, and the half of the corona's light that goes out
         public func lnu(_ nu: Double) -> Double {
             var L = 0.0
-            for r in outer { let x = Accretion.hP * nu / (Accretion.kB * r.t); if x < 700 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w } }
+            for r in outer { let x = Accretion.hP * nu / (Accretion.kB * r.t); if x < 100 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w } }
             let u = log(Accretion.hP * nu / (kTe * Corona.keV)), u0 = log(grid.x[0]), k = (u - u0) / grid.du
             if k >= 0 && k <= Double(grid.x.count - 1) {
                 let i = min(Int(k), grid.x.count - 2), t = k - Double(i)
@@ -139,7 +147,7 @@ public enum Corona {
 
     static func ringLnu(_ nu: Double, _ rings: [(t: Double, w: Double)]) -> Double {
         var L = 0.0
-        for r in rings { let x = Accretion.hP * nu / (Accretion.kB * r.t); if x < 700 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w } }
+        for r in rings { let x = Accretion.hP * nu / (Accretion.kB * r.t); if x < 100 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w } }
         return L
     }
 
@@ -153,8 +161,9 @@ public enum Corona {
         let r0 = s.truncation, r1 = min(Accretion.selfGravityRadius(supply: supply, mSun: m, a: a, q: q), 1e6)
         let n = 600, dl = log(r1 / r0) / Double(n)
         var rings = [(r: Double, t: Double, w: Double, l: Double)]()
+        let flux = Accretion.surfaceFluxes(s: s, supply: supply, mSun: m, a: a, q: q, j: j)
         for i in 0..<n {
-            let r = r0 * exp((Double(i) + 0.5) * dl), F = Accretion.surfaceFlux(r, s: s, supply: supply, mSun: m, a: a, q: q, j: j)
+            let r = r0 * exp((Double(i) + 0.5) * dl), F = flux(r)
             guard F > 0 else { continue }
             let R = r * rg, w = 2 * 2 * Double.pi * R * R * dl
             rings.append((r, pow(F / Accretion.sigmaSB, 0.25), w, F * w))

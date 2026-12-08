@@ -1431,3 +1431,13 @@ agreement with Ricci et al. is not a test.
   the disc's photons that Γ ≈ 2.0–2.5 and α_ox ≈ −1.4 follow, as observed, with nothing tuned to them. The size R_s isn't
   measured separately from h, so the slab stays the default and the compact corona is an option; light bending, which
   focuses its light onto the inner disc and would soften it somewhat, is left out.
+
+## Performance: the corona solve 25 → 5 ms (the self-gravitating radius)
+- Timing the corona's stages (`BH_STATS` with `--qsed`): the Kompaneets solve, seed and spectrum took < 1 ms; 25 ms was
+  `Accretion.selfGravityRadius`, walking out from 20 M in steps of ×1.05 (~120 vertical-structure solves). It now brackets the
+  first crossing in steps of ×2 and bisects to the same 0.1% (~18 solves), falling back to the walk if not bracketed. A new test
+  checks it against the walk over masses 10⁶–10¹⁰ M☉, supplies 0.001–50 M☉/yr and spins −0.9 to 0.998: within 0.3%.
+- Also (no measurable gain, kept): the bisection for τ is now Illinois regula falsi (~10 solves, was 62); the disc's ring
+  fluxes take the efficiencies once per disc, not once per ring (bit-identical); black-body sums skip hν/kT > 100.
+- The corona solve takes 4–5 ms (was 32); outputs change by ≤ 0.1% (the outer edge's 0.1%). The same radius serves the
+  supply-to-disc step when the app's mass or supply changes, and the disc spectrum. 136 tests pass.

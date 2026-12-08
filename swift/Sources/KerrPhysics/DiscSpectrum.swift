@@ -10,18 +10,24 @@ extension Accretion {
     /// inner edge's torque j. Truncated by a hot flow: the Newtonian thin disc from its inner edge, F = 3GMṀ/8πR³ (1 − √(r_tr/r))
     /// (Shakura & Sunyaev 1973). Fed past Eddington's limit, scaled down by what the light's pressure blows off (as `state`).
     static func surfaceFlux(_ r: Double, s: State, supply: Double, mSun m: Double, a: Double, q: Double, j: Double) -> Double {
-        guard s.thinDisc, r > s.truncation else { return 0 }
+        surfaceFluxes(s: s, supply: supply, mSun: m, a: a, q: q, j: j)(r)
+    }
+    /// The same as a function of r, with what is the same for every ring (the efficiencies, ~40 µs) worked out once
+    static func surfaceFluxes(s: State, supply: Double, mSun m: Double, a: Double, q: Double, j: Double) -> (Double) -> Double {
+        guard s.thinDisc else { return { _ in 0 } }
         let M = m * mSun, mdot = max(supply, 0) * mSun / year
         let reachesIsco = s.truncation <= s.isco * 1.0001
         let thin = reachesIsco ? Kerr.efficiency(a: a, q: q, j: j) : 1 - Kerr.circularEL(s.truncation, a: a, q: q).e
         let inner = Kerr.efficiency(a: a, q: q, j: 0) - thin, crit = criticalRate(r: s.isco)
         let full = thin + max(inner, 0) * min(1, s.mdot / crit)
         let blown = full > 0 ? min(s.efficiency / full, 1) : 1   // (1 below Eddington's limit)
-        if reachesIsco {
-            return blown * Kerr.diskFlux(r, a: a, q: q, j: j) * mdot * pow(c, 6) / (G * M * G * M)
+        let rg = G * M / (c * c), trunc = s.truncation
+        return { r in
+            guard r > trunc else { return 0 }
+            if reachesIsco { return blown * Kerr.diskFlux(r, a: a, q: q, j: j) * mdot * pow(c, 6) / (G * M * G * M) }
+            let R = r * rg
+            return blown * 3 * G * M * mdot / (8 * .pi * R * R * R) * max(1 - (trunc / r).squareRoot(), 0)
         }
-        let rg = G * M / (c * c), R = r * rg
-        return blown * 3 * G * M * mdot / (8 * .pi * R * R * R) * max(1 - (s.truncation / r).squareRoot(), 0)
     }
 
     /// L_ν, erg s⁻¹ Hz⁻¹: both faces, every ring a black body at its effective temperature, from the inner edge out to `rOut` (M;

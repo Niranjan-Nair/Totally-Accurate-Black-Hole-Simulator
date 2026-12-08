@@ -100,4 +100,12 @@ final class CoronaTests: XCTestCase {
         XCTAssertGreaterThan(small.amplification, big.amplification)
         XCTAssertLessThan(small.gamma, big.gamma)
     }
+    /// The ×2 bracket finds the same self-gravitating radius as the ×1.05 walk, within their 0.1% and 5% resolutions
+    func testSelfGravityBracketMatchesWalk() {
+        for m in [1e6, 1e7, 1e8, 1e9, 1e10] { for sup in [0.001, 0.05, 0.5, 5, 50] { for a in [-0.9, 0.0, 0.6, 0.998] {
+            let f = Accretion.selfGravityRadius(supply: sup, mSun: m, a: a), w = Accretion.selfGravityRadiusWalk(supply: sup, mSun: m, a: a)
+            if w.isInfinite { XCTAssertTrue(f.isInfinite, "m \(m) sup \(sup) a \(a)"); continue }
+            XCTAssertEqual(f, w, accuracy: 0.003 * w, "m \(m) sup \(sup) a \(a)")
+        } } }
+    }
 }

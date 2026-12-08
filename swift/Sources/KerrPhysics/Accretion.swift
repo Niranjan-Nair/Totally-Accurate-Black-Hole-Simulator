@@ -115,6 +115,24 @@ public enum Accretion {
     /// Where the thin disc turns self-gravitating, Toomre Q < 1 (M): beyond it the disc can't stay a smooth, steady flow, and breaks
     /// up into clumps and stars (Paczyński 1978; Goodman 2003, who finds this at ~10³–10⁴ r_g around quasars). ∞ if not within 10⁷ M.
     public static func selfGravityRadius(supply: Double, mSun m: Double, a: Double, q: Double = 0, alpha: Double = 0.1) -> Double {
+        // (bracketed in steps of ×2, then bisected to 0.1% as before: ~18 vertical-structure solves, not ~120. Toomre's Q of the
+        // α-disc falls monotonically outward past its first crossing; a test checks this finds the same radius as the ×1.05 walk)
+        let rin = Kerr.isco(a: a, q: q)
+        func sg(_ r: Double) -> Bool { if let t = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha) { return t.q < 1 }; return false }
+        var prev = 20.0 / 1.05, r = 20.0
+        while r < 1e7 {
+            if sg(r) {
+                var lo = max(prev, 20.0 / 1.05), hi = r
+                if lo >= hi || sg(lo) { return selfGravityRadiusWalk(supply: supply, mSun: m, a: a, q: q, alpha: alpha) }   // (not bracketed: the old walk)
+                while hi / lo > 1.001 { let mid = (lo * hi).squareRoot(); if sg(mid) { hi = mid } else { lo = mid } }
+                return hi
+            }
+            prev = r; r *= 2
+        }
+        return .infinity
+    }
+    /// The walk outward in steps of ×1.05 it replaced: kept to check it against
+    static func selfGravityRadiusWalk(supply: Double, mSun m: Double, a: Double, q: Double = 0, alpha: Double = 0.1) -> Double {
         let rin = Kerr.isco(a: a, q: q)
         var r = 20.0
         while r < 1e7 {
