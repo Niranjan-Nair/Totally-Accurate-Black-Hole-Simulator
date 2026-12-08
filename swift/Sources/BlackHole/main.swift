@@ -304,6 +304,10 @@ func renderStill(_ path: String) -> Never {
             for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let yy = y + k; if yy >= 0 && yy < hh { v += ker[k + rad] * t[yy * w + x] } }; o[y * w + x] = v / ks } }
             return o
         }
+        if ProcessInfo.processInfo.environment["BH_HOTCOUNT"] != nil {
+            let n = Double(w * hh), on = I.filter { $0 > 0 }.count
+            print(String(format: "hotcount: steps %.1f, hot() calls %.1f, entries %.2f a ray (mean over %d px)", I.reduce(0, +) / n, Q.reduce(0, +) / n, U.reduce(0, +) / n, on))
+        }
         let (n0, m0) = stats(I, Q, U), bI = blur(I), bQ = blur(Q), bU = blur(U), (n1, m1) = stats(bI, bQ, bU)
         // β₂ (Palumbo, Wong & Prather 2020): the polarisation's m = 2 Fourier mode round the ring, Σ P e^{−2iφ} / Σ I, within 40 µas of
         // the hole, from the 20 µas image. Its phase is unchanged by turning the picture; a mirror flips its sign. χ and φ are both taken

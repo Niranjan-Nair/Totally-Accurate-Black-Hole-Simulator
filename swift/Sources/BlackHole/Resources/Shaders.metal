@@ -1564,16 +1564,18 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
     }
     float3 I = 0.0; float clear = 1.0, aPrev = -1.0, hPrev = 0.0, T = 0.0, rPrev = 0.0, tPrev = 0.0; float3 sPrev = 0.0, xPrev = x, pPrev = p;
     float rot = 0.0, rvPrev = 0.0;   // (Q, U)'s Faraday turn from the camera to here
+    float nHot = 0.0, nEnter = 0.0, nStep = 0.0;   // (HOTCOUNT: calls of hot(), entries from empty space, steps)
     for (int i = 0; i < 1500; i++) {
         float r = g.r, v2 = dot(g.v, g.v);
         if ((r < RH * 1.02 && r < rPrev) || v2 > 800.0 || (r > RESC && r > rPrev && i > 0)) break;
+        nStep += 1.0;
         rPrev = r;
         float dt = r > 62.0 ? min(0.3 * r, max(r - 61.0, 0.5)) / max(sqrt(v2), 1e-3) : min(0.1 * r + 0.02, max(0.025, NSTEP * abs(r - RH))) / max(sqrt(v2), 1.0);
         if (aPrev > 0.0) dt = min(dt, max(1.0 / aPrev, 0.01));   // each step's optical depth near one where the flow is dense
         if (RJET > 0.0 && r < 62.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
             dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)
-        if (r < 62.0) {
-            HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB);
+        if (r < 62.0 && NOHOT == 0.0) {
+            HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB); nHot += 1.0;
             // light from here is turned by all the plasma between here and the camera; and within one step, by a turn of more than a
             // radian or so, its own parts cancel (Burn 1966): depolarised by sin(Δ/2)/(Δ/2)
             float dRot = 0.5 * (rvPrev + h.rv) * hPrev; rot += dRot; rvPrev = h.rv;
@@ -1584,6 +1586,12 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
             if (aPrev > 0.0 && h.alpha > 0.0) {
                 float q = h.alpha / aPrev;
                 dtau = hPrev * (abs(q - 1.0) < 1e-3 ? 0.5 * (aPrev + h.alpha) : (h.alpha - aPrev) / log(q));
+            } else if (aPrev == 0.0 && h.alpha > 0.0 && 0.5 * hPrev * h.alpha < 0.02) {
+                // Coming in from nothing, but thin across the step (Δτ < 0.02): where the edge falls within it can't show, so one step,
+                // α rising linearly from 0 and S the sample's (∫ S α dλ = S Δτ): the 13 extra samples below only for opaque edges
+                float d = 0.5 * hPrev * h.alpha, e = exp(-d);
+                I += clear * src * (1.0 - e); clear *= e;
+                entering = true;
             } else if (aPrev == 0.0 && h.alpha > 0.0) {
                 // Coming in from nothing: where it starts (by halving), and rising from 0 there across the rest of the step. Light from an
                 // opaque edge is the surface's, not wherever this sample fell inside it (that drew a sawtooth along the jets).
@@ -1604,7 +1612,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                     I += clear * 0.5 * (sP + sm3) * (1.0 - e); clear *= e;
                     aP = hm.alpha; sP = sm3;
                 }
-                entering = true;   // (done: nothing more for this step)
+                entering = true; nEnter += 1.0;   // (done: nothing more for this step)
             }
             if (clear < 0.004) { clear = 0.0; break; }
             if (dtau > 0.0 && !entering) {
@@ -1627,6 +1635,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
     Rec rec;
     for (int c = 0; c < RUNS; c++) rec.more[c] = 0;
     rec.spread = 0;
+    if (HOTCOUNT > 0.0) I = float3(nStep, nHot, nEnter);
     for (int c = 0; c < 3; c++) rec.em[c] = half(clamp(I[c], -6e4, 6e4));
     rec.tr = half(0.0); rec.jet[0] = rec.jet[1] = rec.jet[2] = rec.pad = 0;
     recs[at] = rec;

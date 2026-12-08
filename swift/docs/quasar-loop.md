@@ -1082,3 +1082,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   field always outgrows it. Arrested flux has to come from the flux carried in with the gas (item 1's φ, the same input that sets
   the jet), not from the ring. Next for this: tie the radio view's vertical share to φ/φ_MAD, if a published relation for the
   field's mix near the hole in arrested flows can be found (Tchekhovskoy et al. 2011; Narayan et al. 2022).
+
+## 3-D gas, step 41 (performance): the radio view skips the edge-finding where the edge is thin
+- Profiled the radio view (M87*, 1788×1118): trace ~63 ms a frame (84 ms with the GPU shared). Without hot(), 0.3 ms: the flow's
+  emission is all of it. `BH_HOTCOUNT` counts per ray: 69.5 steps, 48 hot() calls, plus 1.09 entries from empty space (the jet
+  funnel) at 13 more calls each (6 to bisect for the edge, 7 across the layer): ~22% of the calls.
+- Those 13 exist for opaque edges, where a straight step from 0 misplaced the surface (the jets' sawtooth). Where the entering
+  step is thin (Δτ < 0.02), where the edge falls inside it can't show: now one step there, α linear from 0 (∫ S α dλ = S Δτ).
+- Result: trace 63 → 45–51 ms. Without ticks the image is pixel-identical; flux 0.509 → 0.511 Jy, ⟨|m|⟩ 23.0 → 23.3% per pixel,
+  2.8% at 20 µas either way, β₂ +49° → +48°. With ticks on, 1.6% of pixels differ: ticks crossing their on/off threshold.
+  Opaque entries (Δτ ≥ 0.02, the jets) keep the full path. `BH_NOHOT` (emission off, timing only) kept as a tool.
