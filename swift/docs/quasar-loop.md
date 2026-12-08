@@ -1441,3 +1441,17 @@ agreement with Ricci et al. is not a test.
   fluxes take the efficiencies once per disc, not once per ring (bit-identical); black-body sums skip hν/kT > 100.
 - The corona solve takes 4–5 ms (was 32); outputs change by ≤ 0.1% (the outer edge's 0.1%). The same radius serves the
   supply-to-disc step when the app's mass or supply changes, and the disc spectrum. 136 tests pass.
+
+## 3-D gas, step 61 (feature check): Sgr A*'s polarisation against EHT 2024 Paper VII
+- EHT 2024 Paper VII (ApJL 964, L25), as quoted by its companion papers: image-averaged net |m| ≈ 5%, resolved ⟨|m|⟩ ≈ 25%,
+  peaking at ~40% in the ring's west; a spiral EVPA pattern. Step 59's fit (n_e0 2.2×10⁷, 3-D gas, orbits 10–14):
+
+  | | net |m| | ⟨|m|⟩ at 20 µas | ⟨|m|⟩ unblurred |
+  |---|---|---|---|
+  | here | 0.6–4.5% | 19.7–22.6% | 37–41% |
+  | EHT 2024 | ≈ 5% | ≈ 25% | peak ≈ 40% |
+
+- The resolved polarisation is close (≈ 0.8–0.9 of the EHT's) and the net is at or below the EHT's, varying from moment to
+  moment as Sgr A*'s own does. Unlike M87* (step 40), nothing here asks for a strongly vertical field. The EHT's β₂ for Sgr A*
+  wasn't found in the quotes, so the pattern's phase isn't compared. The unblurred ⟨|m|⟩ isn't the same quantity as the EHT's
+  peak, only a similar scale.
