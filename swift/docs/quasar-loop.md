@@ -1276,3 +1276,20 @@ Iterations alternate between performance and features; each is pushed to the `ex
   GRMHD images keep a deep dip at the same inclination, so this analytic flow is too bright close in and in front of the hole.
   Not tuned towards the target: what would fix it is the flow's own structure near the hole (a density falling off inside the
   ISCO as the plunge empties it faster, and a funnel of the right width), which needs a published profile to follow.
+
+## 3-D gas, step 56 (feature check): what fills M87*'s shadow
+- `BH_SHEATHZ z` (diagnostics) cuts the jet wall's emission below height z. M87* preset, no 3-D gas:
+
+  | wall emits from | flux | diameter | f_c |
+  |---|---|---|---|
+  | the horizon (as is) | 0.511 Jy | 39.5 µas | 0.93 |
+  | 5 M | 0.029 Jy | 20.5 µas | 0.71 |
+  | 10 M | 0.0008 Jy | 27.5 µas | 0.78 |
+
+  ~95% of the 230 GHz light is the wall's base, below 5 M. The image (`shots/36-m87-filled-centre.png`, the centre ×2) is a broad
+  annulus with a dark centre only ~6 µas in radius against the photon ring's ~20 µas: seen 17° off the axis, the wall's base in
+  front of the hole (R_w = 1.6 r_h √(1 + z/r_h) ≈ 2.6–4 M across) projects 10–15 µas from the centre, inside the photon ring.
+- In the EHT's GRMHD images the funnel inside σ = 1 is left out of the emission (2019 Paper V's σ_cut), and the light comes from
+  the jet's boundary further out, fed by the disc. This wall model sits on that boundary but reaches down to the horizon in front
+  of the hole. The fix would be to follow the published GRMHD jet-wall geometry (its width and where the wall's emission starts),
+  not to cut it at a height chosen to fit; noted, not done.

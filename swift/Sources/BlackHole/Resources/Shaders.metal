@@ -932,7 +932,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     }
     // Jet sheath: a parabolic wall of field lines anchored on the horizon, lit by hot magnetically dominated plasma (β ≪ 1, T_e ≈ T_p),
     // turning at half the horizon's angular velocity and speeding up outwards. JET scales with the Blandford–Znajek power, ∝ Ω_H².
-    if (JET > 0.0 && abs(x.z) > RH) {
+    if (JET > 0.0 && abs(x.z) > max(RH, SHEATHZ)) {   // (SHEATHZ: diagnostics only, the wall's emission cut below that height)
         float Rc = length(x.xy), Rw = 1.6 * RH * sqrt(1.0 + abs(x.z) / RH), w = (Rc - Rw) / (0.3 * Rw);
         float n = JET * 0.02 * NE0 * pow(r, -2.0) * exp(-0.5 * w * w) * clump;
         if (HOTOUT <= RIN) n = 0.0;   // (fed by a supply, a thin disc all the way in has no hot flow to hold the field on the hole that launches it)
