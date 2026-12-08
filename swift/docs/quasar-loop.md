@@ -977,3 +977,16 @@ Iterations alternate between performance and features; each is pushed to the `ex
   Weak field: Faraday-depolarised below the EHT range; strong field: above it; the EHT's values lie between β = 3 and 10. The same
   ordering as Paper VIII's, from this model. Not fitted further, and the preset is unchanged (a refit of β, R_high and n_e0 together
   would also have to keep the ring's size and flux).
+
+## 3-D gas, step 35 (performance, measurement): the thick ring's cost
+- `BH_THICKTICK=1 --mriticks` times the radio view's thick ring. At a 4 ms budget (Alfvén ceiling 3 c_s):
+
+  | ring | cells | GPU a step | M a step | orbits at r = 10 a minute |
+  |---|---|---|---|---|
+  | thin (thin-disc view) | 196,608 | 1.3 ms | 0.07 | 3.5 |
+  | thick (radio view) | 393,216 | 2.6 ms | 0.06 | 1.6 |
+
+  Both are limited by the corona over the inner edge (r ≈ 6.1, 5 local H up, ρ ~10⁻⁴, v_A at the 3 c_s ceiling). The thick ring's
+  8-orbit warm-up takes ~3 minutes in the app at the doubled budget. Machine shared with another heavy GPU program throughout.
+- Open: a report of straight-edged patches in the live radio view, zoomed in at 3° field of view. Not reproduced in stills (3-D gas
+  on or off, wide or 3° view); the samplers are linear, and the radio view retraces whole every frame, so not banding.

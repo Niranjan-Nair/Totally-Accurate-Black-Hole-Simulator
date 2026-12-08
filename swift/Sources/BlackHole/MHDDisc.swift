@@ -548,7 +548,7 @@ final class MHDDisc {
     static func ticks(dev: MTLDevice) {
         // (the app's own ring, MHDDisc.forApp: stratified unless BH_DEEPFLAT; advanced 4 orbits first, so past its growth)
         let om = omega(10.0)
-        guard let disc = forApp(dev: dev) else { return }
+        guard let disc = forApp(dev: dev, thick: ProcessInfo.processInfo.environment["BH_THICKTICK"] != nil) else { return }   // (BH_THICKTICK: the radio view's thick ring)
         let s0 = disc.steps
         disc.advance(by: 4 * 2 * Double.pi / om)
         do {   // what sets the step: the largest Courant rate in each direction, and which speed it comes from (in units of c_s)
