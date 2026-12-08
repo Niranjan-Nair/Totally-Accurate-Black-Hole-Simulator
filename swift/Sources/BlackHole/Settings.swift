@@ -86,6 +86,9 @@ struct Settings: Codable, Equatable {
         var l = self
         let cam = Sources.camera(src, eht: true)
         l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0; l.supply = 0
+        // what the source doesn't measure goes back to the defaults, not whatever was set before (after 3C 273, a 0.3-thick disc out
+        // to 1000 M, the 3-D gas and full magnetic flux carried over and buried the small holes in white)
+        let d = Settings(); l.height = d.height; l.edge = d.edge; l.depth = d.depth; l.flux = 0; l.deep = false; l.fieldLines = false; l.markEddies = false
         if src.disk == 3 {
             l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.beta0 = src.beta0; l.jet = src.jet; l.nu = 2.3e11
             // white at the ring's measured brightness temperature, T_b = S c² / (2 k ν² Ω), from the EHT's total 230 GHz flux and a ring
@@ -96,6 +99,7 @@ struct Settings: Codable, Equatable {
         } else {
             l.fed = []
             l.hot = false; l.light = src.mdot.v; l.fcol = src.fcol
+            l.exposure = 0.5   // (a small disc against black sky: the auto-exposure meters on the frame and would burn it white)
             if src.disk == 0 { l.depth = 0; l.light = 1e-12; l.deep = false }   // (and no 3-D gas: there is none to simulate)   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
         }
         return (l.sane, Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180))
@@ -122,8 +126,8 @@ struct Settings: Codable, Equatable {
         l.mass = 2.6e8; l.spin = 0.9; l.charge = 0; l.fed = []; l.flux = 0; l.edge = 1000
         let eta = Kerr.efficiency(a: l.spin, q: 0, j: l.torque)
         l.supply = 3e47 / (eta * 2.997_924_58e10 * 2.997_924_58e10) / 1.989e33 * 3.156e7   // g/s → Suns a year
-        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false
-        return (l.sane, Flight(dist: 250, tilt: (90 - 12) * .pi / 180))   // (along our line of sight: the inner disc and its fall-off)
+        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false; l.deep = false; l.exposure = 0.5
+        return (l.sane, Flight(dist: 3000, tilt: (90 - 12) * .pi / 180))   // (along our line of sight: the inner disc and its fall-off)
     }
 
     /// The flux that reaches the hole, of what the gas carries (`flux`): a thin disc reaching the hole drags in only about H/R of it

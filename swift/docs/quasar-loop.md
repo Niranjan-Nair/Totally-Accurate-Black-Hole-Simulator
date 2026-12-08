@@ -1728,3 +1728,7 @@ agreement with Ricci et al. is not a test.
   Seen 12° from the axis, as from Earth, at 250 M: a face-on, blue-white disc; `shots/40-3c273.png`. Fly round it to see it edge-on.
 - Gaia BH3 (nothing falling in) now turns the 3-D gas off: it was still being simulated (21.9 ms of GPU a frame) for a hole
   with no gas.
+- Presets now reset what the source doesn't measure (thickness, edge, optical depth, flux, 3-D gas, overlays) to the defaults:
+  after 3C 273, its 0.3-thick disc out to 1000 M carried over and buried Cyg X-1 and GRS 1915+105 in white. The thin-disc
+  presets are seen from 120 M (was 30: the disc filled the frame) at exposure 0.5 (the auto-exposure meters on the frame, and a
+  small disc against black sky burned white at 6); 3C 273 from 3000 M at 0.5. `shots/40-3c273.png`, `shots/41-disc-presets.png`.

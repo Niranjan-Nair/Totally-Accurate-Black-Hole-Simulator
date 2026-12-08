@@ -154,7 +154,7 @@ public enum Sources {
             let r = 1000.0
             return (r, src.incl.v, (200.0 / tg / r) * 180.0 / Double.pi, 20.0 / tg)
         } else {
-            return (src.disk == 1 ? 30.0 : 40.0, min(max(src.incl.v, 1.0), 179.0), 55.0, 0.0)
+            return (src.disk == 1 ? 120.0 : 40.0, min(max(src.incl.v, 1.0), 179.0), 55.0, 0.0)
         }
     }
 
