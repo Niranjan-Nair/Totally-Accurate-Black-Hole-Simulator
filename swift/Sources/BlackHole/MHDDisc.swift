@@ -338,11 +338,16 @@ final class MHDDisc {
         return m
     }
     /// count steps of dt, then (unless BH_CPURATE) the GPU's scan for the next step's rate into `best`
+    // the step kernels' threadgroup (BH_TG "x,y,z" to try others; x runs along r, the cells' fastest index)
+    static let group: MTLSize = {
+        let v = ProcessInfo.processInfo.environment["BH_TG"]?.split(separator: ",").compactMap { Int($0) } ?? []
+        return v.count == 3 ? MTLSize(width: v[0], height: v[1], depth: v[2]) : MTLSize(width: 8, height: 8, depth: 4)
+    }()
     func encode(_ e: MTLComputeCommandEncoder, count: Int, dt: Double, cfl: Double, hmin: Double) {
         e.setComputePipelineState(step)
         var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: Float(dt), cs: Float(cs),
                   ch: Float(cfl * hmin / dt), alpha: 0.4, stage: 0, va2: Float(vAmax * vAmax * cs * cs), bz0: Float(bz0), zone: Float(zone), fargo: fargo ? 1 : 0, pad0: MHDDisc.hlldOn ? 1 : 0, pad1: strat ? 1 : 0, pad2: steady && strat ? 1 : 0)
-        let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MTLSize(width: 8, height: 8, depth: 4)
+        let g = MTLSize(width: n.0, height: n.1, depth: n.2), tg = MHDDisc.group
         for _ in 0..<count {
             let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
             p.stage = 0

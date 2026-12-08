@@ -1235,3 +1235,8 @@ Iterations alternate between performance and features; each is pushed to the `ex
   as step 40 explained (a toroidal field; the EHT's pattern needs a strong vertical one). Unlike step 36's (void) fit, this
   needs only +8% density over the preset's own, fitted without the 3-D gas: the two now agree. The preset keeps 2.4×10⁶, as it
   serves the radio view without the 3-D gas too. `shots/34-m87-deep-fixed.png`.
+
+## 3-D gas, step 53 (performance, no gain): the step kernels' threadgroup shape
+- `BH_TG x,y,z` sets the 3-D gas's step threadgroups (x along r, the cells' fastest index, 32 B a cell). The thick ring (393k cells):
+  8×8×4 (the default) 2.54–2.71 ms a step over three runs; 16×8×2 2.41–2.86; 16×4×4 2.60; 16×16×1 2.58; 32×4×2 2.80; 32×2×4 2.69;
+  64×2×2 2.78. Thin ring: 8×8×4 1.43, 16×8×2 1.41. All within the runs' ±10% scatter: the shape doesn't matter. Kept 8×8×4.
