@@ -934,7 +934,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     // turning at half the horizon's angular velocity and speeding up outwards. JET scales with the Blandford–Znajek power, ∝ Ω_H².
     if (JET > 0.0 && abs(x.z) > max(RH, SHEATHZ)) {   // (SHEATHZ: diagnostics only, the wall's emission cut below that height)
         float Rc = length(x.xy), Rw = 1.6 * RH * sqrt(1.0 + abs(x.z) / RH), w = (Rc - Rw) / (0.3 * Rw);
-        float n = JET * 0.02 * NE0 * pow(r, -2.0) * exp(-0.5 * w * w) * clump;
+        float n = abs(w) < SHEATHW ? JET * 0.02 * NE0 * pow(r, -2.0) * exp(-0.5 * w * w) * clump : 0.0;   // (beyond 5σ of the wall, exp(−w²/2) < 4×10⁻⁶: skipped)
         if (HOTOUT <= RIN) n = 0.0;   // (fed by a supply, a thin disc all the way in has no hot flow to hold the field on the hole that launches it)
         if (n > 0.0) {
             float beta = 0.1, thp = HOTH * HOTH / r, R = (RHIGH * beta * beta + RLOW) / (1.0 + beta * beta), the = thp * MP_ME / R;

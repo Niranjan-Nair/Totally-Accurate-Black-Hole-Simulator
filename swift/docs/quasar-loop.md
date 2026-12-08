@@ -1310,3 +1310,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the EHT images have and this model lacks. Remaining published leads: the stagnation surface, where the funnel's plasma is
   loaded and splits into inflow and outflow (Kawashima et al. 2021; Ogihara, Kawashima & Ohsuga 2024 find ring images from it
   near pole-on), and a disc that shines at high R_high, which needs the disc's own magnetisation from the 3-D gas near the hole.
+
+## 3-D gas, step 58 (performance, no gain): skipping the jet wall far from it
+- The radio march: M87* 64 steps and 42 hot() calls a ray, Sgr A* 71 and 50 (`BH_HOTCOUNT`); polarisation costs ~2–3 ms of
+  ~19 ms at 1200×800. The wall's code ran at every sample; it now skips beyond 5σ of the wall (`BH_SHEATHW`, density factor
+  < 4×10⁻⁶): image identical (max pixel difference 0), flux 0.511 Jy both. Time, five alternating runs with the Compton agents
+  sharing the GPU: 15.2–32.1 ms without, 15.4–32.1 ms with: no measurable gain (the branch diverges within the GPU's groups).
+  Kept, as it changes nothing.
