@@ -1708,3 +1708,13 @@ agreement with Ricci et al. is not a test.
   The absorption-only paths (pass 1's seed rays, `coeffs`) called `Kappa.coefficients` and threw its emissivity away;
   `Kappa.alpha` now gives ᾱ_ν alone (the same expression). Pass 1 43 → 41 s: within the noise. The rest of the doubling is
   the κ tail itself: it emits in many more frequency bins (to the infrared and X-rays), each traced, so it stays.
+
+## Sgr A* (feature check): as a MAD; and a correction to the M87* jet check
+- **Correction.** The "`--jet 0` and `--jet 1` match" lines above (the 500 px correction and the centre-light entry) came
+  from a zsh loop that passed "--jet 0" as one argument, which the app ignored: both runs had the preset's jet. Redone:
+  M87* (MAD preset, 500 px) without the jet wall 0.369 Jy, ring 40.5 µas, f_c 0.49; with it 0.49 Jy, 39.5 µas, 0.57. So
+  the jet wall gives a quarter of the flux and some of the centre's light; the disc alone still fills it (empty ring: 0.29).
+- **Sgr A* as a MAD** (EHT 2022 paper V also favours MAD): β₀ 1, n_e0 refitted to 1.85e6, 500 px: 2.48 Jy, ring 57.5 µas,
+  f_c 0.11, net |m| 3.1%, ⟨|m|⟩ 25.3% (14.5% at 20 µas), |β₂| 0.102. The preset (β₀ 10, n_e0 1.9e7): 2.43 Jy, 54.5 µas,
+  0.15, 2.2%, 28.4%, 0.073. EHT: ring 51.8 ± 2.3 µas; net |m| ≈ 5%, ⟨|m|⟩ ≈ 25% (2024 paper VII). The MAD's polarisation is
+  as close or closer, its ring 2.5σ too big against the preset's 1.2σ: no clear gain, so the preset is unchanged.
