@@ -990,3 +990,29 @@ Iterations alternate between performance and features; each is pushed to the `ex
   8-orbit warm-up takes ~3 minutes in the app at the doubled budget. Machine shared with another heavy GPU program throughout.
 - Open: a report of straight-edged patches in the live radio view, zoomed in at 3° field of view. Not reproduced in stills (3-D gas
   on or off, wide or 3° view); the samplers are linear, and the radio view retraces whole every frame, so not banding.
+
+## 3-D gas, step 36 (feature): M87* fitted to the EHT's flux and polarisation with the thick 3-D flow
+- Between step 34's bracket (β 3 too polarised, β 10 Faraday-depolarised), with R_high = 20 and n_e0 refitted to 0.5 Jy:
+
+  | β | n_e0 | flux | net |m| | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|---|
+  | 6 | 1.5×10⁵ | 0.82 Jy | 0.9% | 2.5% |
+  | 5 | 9×10⁴ | 0.51 Jy | 0.4% | 4.3% |
+  | 4 | 6×10⁴ | 0.46 Jy | 0.5% | 9.7% |
+  | 4 | 7×10⁴ | 0.64 Jy | 0.3% | 7.9% |
+
+- **Fit: β = 4, R_high = 20, n_e0 = 6.3×10⁴**, the thick flow at three moments:
+
+  | orbit | flux | net |m| | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|
+  | 10 | 0.511 Jy | 1.4% | 10.3% |
+  | 12 | 0.511 Jy | 0.4% | 9.2% |
+  | 14 | 0.511 Jy | 0.8% | 9.7% |
+  | EHT 2017 (Paper VII) | 0.5 Jy | 1–3.7% | 5.7–10.7% |
+
+  ⟨|m|⟩ sits inside the EHT range at all three; net |m| reaches its low end at one of three. The ring keeps its size
+  (`shots/32-m87-thick-fit-pol.png`). As in EHT 2021 Paper VIII, a fairly strongly magnetised flow with hotter electrons passes
+  where the weakly magnetised, cold-electron one is Faraday-depolarised. Holds only with the 3-D gas's field; the preset (β 10,
+  R_high 160, n_e0 2.4×10⁶) is unchanged, as it serves the radio view without the 3-D gas too. To see it:
+  `--preset "M87*" --rhigh 20 --ne0 6.3e4 --deep 12` with β = 4 and polarisation on in the look. Not yet checked: the polarisation
+  pattern's handedness (the EHT's β₂ phase) and the ring's measured diameter.
