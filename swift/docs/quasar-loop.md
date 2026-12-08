@@ -1155,3 +1155,15 @@ Iterations alternate between performance and features; each is pushed to the `ex
 
   So the 3-D gas now sits close to the measured fluxes with the presets as fitted without it (Sgr A* had been a saturated
   15 Jy column). Not refitted yet.
+
+## 3-D gas, step 47 (feature): Sgr A*'s 230 GHz light curve from the 3-D gas
+- `--lightcurve N,dt` (with `--deep`, the radio view, `--preset`): after the still, N more pictures dt ring orbits apart as the
+  3-D gas keeps evolving, with the 230 GHz flux of each. Ring time → real time by the orbit at the mapped radius (R = 10 ↔
+  r = 10 r_isco/6, P = 2π(r^1.5 + a)): 0.76 real M per ring M for Sgr A*. M₃ = σ/μ within 530 M windows (3 h of Sgr A*;
+  Wielgus et al. 2022), averaged as in EHT 2022 Paper V.
+- Sgr A* (preset, thick 3-D flow, 12 orbits then 36 pictures 0.25 orbits ≈ 30 M apart, 1088 M in all):
+  mean 1.905 Jy, σ/μ 0.015 overall; **M₃ 0.009 and 0.019** in its two windows, against the 2017 light curves' 0.03–0.05.
+  Published GRMHD models mostly vary too much on this measure (Paper V); this varies too little.
+- Why, most likely: the map gives each radius's density over its own ring's mean, so the accretion rate's swings, the main
+  source of variability in those simulations, are divided out; and the 3-D ring covers only R 6.6–17 (r 2.2–5.8 M here).
+  Next for this: keep the ring's mean density's change in time (over its long-run mean) in the map.
