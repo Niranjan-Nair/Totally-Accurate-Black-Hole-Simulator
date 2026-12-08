@@ -323,6 +323,17 @@ public enum Comptonization {
         if c.n1 > 0 { s1 = c.n1 * sigmaT * hotCross(eps: eps, theta: c.th1) * L; if synch { a += synchAlpha(n: c.n1, b: c.b1, theta: c.th1, nu: nu) * L } }
         return (s0 + s1, a, s0)
     }
+    /// synchAlpha split in two: what depends on the cell (once), and on the frequency
+    @inline(__always) static func synchPre(n: Double, b: Double, theta: Double) -> (ok: Bool, nuc3: Double, pre: Double) {
+        if theta < 0.08 || n <= 0 || b <= 0 { return (false, 0, 0) }
+        let nuc = e * b / (2 * Double.pi * me * c)
+        return (true, 3 * nuc * theta * theta, n * e * e / (2 * 3.0.squareRoot() * c * theta * me * Synchrotron.k2(1 / theta)))
+    }
+    @inline(__always) static func synchAlphaPre(_ p: (ok: Bool, nuc3: Double, pre: Double), nu: Double) -> Double {
+        if !p.ok { return 0 }
+        let x = 2 * nu / p.nuc3
+        return x > 1e4 ? 0 : p.pre * synchM(x) / nu
+    }
     /// The shader's synchAlpha, cm⁻¹
     public static func synchAlpha(n: Double, b: Double, theta: Double, nu: Double) -> Double {
         if theta < 0.08 || n <= 0 || b <= 0 { return 0 }
@@ -478,8 +489,14 @@ public enum Comptonization {
                     if (xm * xm).sum() < m.rIn * m.rIn { for k in 0..<K { Is[k] = 0; Ib[k] = 0 }; continue }   // (the hole swallows what is behind it)
                     let cl = m.cell(xm)
                     if cl.n0 <= 0 && cl.n1 <= 0 { continue }
+                    // (what synchAlpha needs of the cell, not the frequency, once a step: K₂(1/θ) was worked out four times a frequency)
+                    let sy = m.synchrotron, p0 = synchPre(n: cl.n0, b: cl.b0, theta: cl.th0), p1 = synchPre(n: cl.n1, b: cl.b1, theta: cl.th1)
                     for k in 0..<K {
-                        let em = emission(cl, nu: nus[k], m), cf = coeffs(cl, eps: epss[k], nu: nus[k], synch: m.synchrotron, L: L)
+                        let nu = nus[k], a0 = sy && cl.n0 > 0 ? synchAlphaPre(p0, nu: nu) : 0, a1 = sy && cl.n1 > 0 ? synchAlphaPre(p1, nu: nu) : 0
+                        var em = (syn: 8 * Double.pi * (a0 * cl.th0 + a1 * cl.th1) * nu * nu * mec2 / (c * c), br: 0.0)
+                        if m.bremsstrahlung { if cl.n0 > 0 { em.br += bremsEmissivity(n: cl.n0, theta: cl.th0, nu: nu) }; if cl.n1 > 0 { em.br += bremsEmissivity(n: cl.n1, theta: cl.th1, nu: nu) } }
+                        let sc = (cl.n0 > 0 ? cl.n0 * sigmaT * hotCross(eps: epss[k], theta: cl.th0) : 0) + (cl.n1 > 0 ? cl.n1 * sigmaT * hotCross(eps: epss[k], theta: cl.th1) : 0)
+                        let cf = (s: sc * L, a: (a0 + a1) * L)
                         let kap = cf.s + cf.a, dt = kap * ds
                         if dt < 1e-6 {
                             Is[k] = Is[k] * (1 - dt) + em.syn / (4 * Double.pi) * ds * L; Ib[k] = Ib[k] * (1 - dt) + em.br / (4 * Double.pi) * ds * L
@@ -542,8 +559,11 @@ public enum Comptonization {
                         while let (ds, xm) = step(m, x0, d, s, prev, &captured) {
                             let c2 = m.cell(xm)
                             if c2.n0 > 0 || c2.n1 > 0 {
+                                let sy = m.synchrotron, q0 = synchPre(n: c2.n0, b: c2.b0, theta: c2.th0), q1 = synchPre(n: c2.n1, b: c2.b1, theta: c2.th1)
                                 for k in 0..<kMax where Lk[k] > 0 {
-                                    let cf = coeffs(c2, eps: epss[k], nu: nus[k], synch: m.synchrotron, L: L), dt = (cf.s + cf.a) * ds
+                                    let sc = (c2.n0 > 0 ? c2.n0 * sigmaT * hotCross(eps: epss[k], theta: c2.th0) : 0) + (c2.n1 > 0 ? c2.n1 * sigmaT * hotCross(eps: epss[k], theta: c2.th1) : 0)
+                                    let ab = sy ? (c2.n0 > 0 ? synchAlphaPre(q0, nu: nus[k]) : 0) + (c2.n1 > 0 ? synchAlphaPre(q1, nu: nus[k]) : 0) : 0
+                                    let cf = (s: sc * L, a: ab * L), dt = (cf.s + cf.a) * ds
                                     if dt <= 0 { continue }
                                     let cc = exp(-T[k]) * (cf.s / (cf.s + cf.a)) * -expm1(-dt)
                                     S[k] += cc

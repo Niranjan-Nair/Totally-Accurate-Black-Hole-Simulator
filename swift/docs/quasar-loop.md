@@ -1523,3 +1523,11 @@ agreement with Ricci et al. is not a test.
   That is the published conclusion too: its NIR needs a non-thermal tail on the electrons (e.g. κ distributions in the jet
   sheath, Davelaar et al. 2018, from reconnection, as in PIC simulations). Adding one needs its share and slope from such
   a published prescription; noted, not done.
+
+## Performance: the hot-flow spectrum's coefficients, K₂(1/θ) once a cell
+- Each step of every ray worked out synchAlpha twice a frequency (emission and absorption), each time with the Bessel
+  function K₂(1/θ), though only the frequency changes along the bins. Now the cell's part (K₂, ν_c θ², the prefactor) is
+  taken once a step, in the unscattered rays and in pass 1's seed rays alike. Output identical (`--sed` for Sgr A*, every
+  printed line but the run time).
+- Times, with the machine heavily loaded (load average 60–73, so indicative): stage 1 3.9 → 1.0–1.2 s; Sgr A* in all
+  ~12 → ~8 s. The Compton tests pass.
