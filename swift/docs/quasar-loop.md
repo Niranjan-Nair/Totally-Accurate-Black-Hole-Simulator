@@ -1683,3 +1683,8 @@ agreement with Ricci et al. is not a test.
   neighbourhood (inside 3 M) nor the jet (`--jet 0` gives the same): it is gas at r ≳ 4–8 M lying in front of the hole,
   between the funnel and the midplane, in a flow this thick (H/r = HOTH). Whether that is wrong needs the EHT's own GRMHD
   images measured the same way: their f_C < 0.1 is a model-fit quantity, not this blurred-image ratio.
+
+## Performance (measurement): the radio view's options at full size, machine quiet
+- M87* preset, 1788 × 1118, one sample a pixel, load average ~8–13: trace 20.6 ms (no polarisation), 24.3 ms (with),
+  27.0 ms (with the 3-D gas's field and density too); shade 1.2–1.4 ms. With the 3-D gas's own 4 ms budget a frame, every
+  radio option now fits the 33 ms of 30 fps. Polarisation costs 3.7 ms, the 3-D gas's lookups 2.7 ms; no change made.
