@@ -1688,3 +1688,17 @@ agreement with Ricci et al. is not a test.
 - M87* preset, 1788 × 1118, one sample a pixel, load average ~8–13: trace 20.6 ms (no polarisation), 24.3 ms (with),
   27.0 ms (with the 3-D gas's field and density too); shade 1.2–1.4 ms. With the 3-D gas's own 4 ms budget a frame, every
   radio option now fits the 33 ms of 30 fps. Polarisation costs 3.7 ms, the 3-D gas's lookups 2.7 ms; no change made.
+
+## 3-D gas (feature check): a stronger starting vertical field doesn't give M87* the EHT's pattern
+- Fix: the saved warmed-up ring is now keyed by `BH_THICKBETA` too (a ring started with another field is another ring;
+  before, such a run silently loaded the default one).
+- The thick ring started with net vertical flux at β = 1600 (default), 200 and 50, 12 orbits, M87* at step 52's settings,
+  400 px, no saved state:
+  | start β | flux | ring | ⟨|m|⟩ at 20 µas | net |m| | |β₂| | arg β₂ |
+  | 1600 | 0.507 Jy | 37.5 µas | 6.7% | 1.4% | 0.062 | −27° |
+  | 200  | 0.508 Jy | 37.5 µas | 9.2% | 1.1% | 0.087 | +32° |
+  | 50   | 0.509 Jy | 37.5 µas | 10.4% | 0.8% | 0.101 | +20° |
+  EHT 2017: 5.7–10.7%, 1–3.7%, 0.04–0.07, −163° to −129° (+129° to +163° mirrored).
+- More flux makes the ring more ordered (|β₂| and ⟨|m|⟩ rise) but leaves the angle near 0°, 100°+ from the EHT's, and the
+  ring and centre unchanged. A MAD's pattern comes from the flux threading the horizon (EHT 2021 paper VIII), and this ring
+  ends at 6 M, a local patch with no horizon: net flux through it is not a MAD. Nothing changed (default stays 1600).

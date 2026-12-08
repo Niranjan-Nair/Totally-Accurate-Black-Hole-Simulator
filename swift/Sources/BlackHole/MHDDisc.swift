@@ -303,7 +303,8 @@ final class MHDDisc {
     var stateURL: URL? {
         guard ProcessInfo.processInfo.environment["BH_NOSTATE"] == nil,
               let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Black Hole") else { return nil }
-        return dir.appendingPathComponent("gas3d-\(thick ? "thick" : "thin")-\(n.0)x\(n.1)x\(n.2)-v\(MHDDisc.stateVersion).bin")
+        let beta = ProcessInfo.processInfo.environment["BH_THICKBETA"].map { "-b\($0)" } ?? ""   // (a ring started with another field is another ring)
+        return dir.appendingPathComponent("gas3d-\(thick ? "thick" : "thin")\(thick ? beta : "")-\(n.0)x\(n.1)x\(n.2)-v\(MHDDisc.stateVersion).bin")
     }
     func saveState() {
         guard !inFlight, !saved, let url = stateURL else { return }
