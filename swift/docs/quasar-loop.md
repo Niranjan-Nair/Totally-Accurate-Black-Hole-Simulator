@@ -926,3 +926,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   not the default. Steady-state stresses with it: α 0.02–0.05, Maxwell/Reynolds 3.2–4.8, α_mag 0.19–0.32.
 - The app's maps are relative to each radius's mean, so the one-off loss doesn't show. Step 30's thick β = 1600 run was still in
   its slower growth phase at 12 orbits, which is why its band was still losing gas.
+
+## 3-D gas, step 33 (performance): the app's 3-D gas takes half the steps
+- `--mriticks` now runs the app's own ring (`forApp`, past 4 orbits of growth) and reports what sets the step. The stratified ring
+  took steps of 0.04 M against the slab's 0.12 M (4 orbits a minute against 23 at a 4 ms budget, at twice the cells). The fastest
+  cells sit in the thin corona over the inner edge (r ≈ 6.2, 3.5 local H up, ρ ≈ 0.004): Alfvén speed ~3 c_s plus inflow ~2 c_s.
+- The app's Alfvén-speed ceiling is now 3 c_s, not 10 (`BH_VAMAX` overrides; the measurement tool keeps 10). Over the same 16
+  orbits (β = 400, 96 × 64 × 32): 35,531 steps against 69,016. Stresses within run-to-run scatter: α 0.039–0.048 (0.037–0.071),
+  Maxwell/Reynolds 3.0–4.4 (2.4–3.8), α_mag 0.27–0.37 (0.24–0.35). Cost: the ceiling adds gas to the corona (r 9.5–12 keeps
+  0.49 of its gas, not 0.24; β 11 at the midplane, 3.4 above 1.5H, against 6.6 and 2.2). The app shows density relative to each
+  radius's mean. Wall-clock not measured cleanly: another program had the CPU and GPU loaded throughout.

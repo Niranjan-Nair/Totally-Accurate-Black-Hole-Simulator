@@ -459,6 +459,7 @@ final class MHDDisc {
         print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
         let steady = strat && ProcessInfo.processInfo.environment["BH_STEADY"] != nil
+        if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { disc.vAmax = v }
         disc.bz0 = vA; disc.strat = strat; disc.steady = steady; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
@@ -543,18 +544,25 @@ final class MHDDisc {
     /// --mriticks: the app's way, 60 frames a second, each queuing about 4 ms of GPU (BH_BUDGET ms) without waiting: simulated M per
     /// second of wall time and GPU per frame, on the turbulent ring (3 orbits in first, the blocking way)
     static func ticks(dev: MTLDevice) {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs, n = (96, 64, 32)
-        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
-        disc.bz0 = vA
-        var seed: UInt64 = 5
-        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells
-        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(1e-3 * cs) * rnd(), Float(r * omega(r)) + Float(1e-3 * cs) * rnd(), Float(1e-3 * cs) * rnd(), 0, 0, Float(vA), 0)
-        } } }
-        disc.advance(by: 3 * 2 * Double.pi / om)
+        // (the app's own ring, MHDDisc.forApp: stratified unless BH_DEEPFLAT; advanced 4 orbits first, so past its growth)
+        let om = omega(10.0)
+        guard let disc = forApp(dev: dev) else { return }
+        let s0 = disc.steps
+        disc.advance(by: 4 * 2 * Double.pi / om)
+        do {   // what sets the step: the largest Courant rate in each direction, and which speed it comes from (in units of c_s)
+            let c = disc.cells, n = disc.n, cs = disc.cs, dr = disc.dr, dphi = disc.dphi, dz = disc.dz
+            var best = [(0.0, ""), (0.0, ""), (0.0, "")]
+            for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
+                let x = c[(k * n.1 + j) * n.0 + i], d = Double(max(x[0], 1e-6)), r = disc.r(i), b2 = Double(x[4] * x[4] + x[5] * x[5] + x[6] * x[6])
+                let va = (b2 / d).squareRoot(), f = (cs * cs + b2 / d).squareRoot(), vk = r.squareRoot() / (r - 2)
+                let v = [Double(x[1]) / d, Double(x[2]) / d - vk, Double(x[3]) / d], h = [dr, r * dphi, dz]
+                for a in 0..<3 { let rate = (abs(v[a]) + f) / h[a]; if rate > best[a].0 { best[a] = (rate, String(format: "|v| %.1f, v_A %.1f, ρ %.2g, z/H %.1f at r %.1f", abs(v[a]) / cs, va / cs, d, (Double(k) + 0.5 - Double(n.2) / 2) * dz * omega(r) / cs, r)) } }
+            } } }
+            for (a, nm) in ["r", "φ", "z"].enumerated() { print(String(format: "mriticks: fastest %@ rate %.3g (%@)", nm, best[a].0, best[a].1)) }
+        }
         let budget = (ProcessInfo.processInfo.environment["BH_BUDGET"].flatMap(Double.init) ?? 4) / 1000
-        let t0 = disc.t, g0 = disc.gpu, w0 = Date(); var frames = 0, queued = 0
+        let t0 = disc.t, g0 = disc.gpu, w0 = Date(), st0 = disc.steps; var frames = 0, queued = 0
+        _ = s0
         while Date().timeIntervalSince(w0) < 10 {
             if disc.tick(budget: budget) { queued += 1 }
             frames += 1
@@ -566,6 +574,8 @@ final class MHDDisc {
         print(String(format: "mriticks: %.1f M a second (%.2f orbits at r = 10 a minute), %.2f ms of GPU a frame, %d of %d frames queued a batch, %.0f steps a batch",
                      (disc.t - t0) / wall, (disc.t - t0) / wall * 60 / (2 * Double.pi / om), (disc.gpu - g0) / Double(frames) * 1e3, queued, frames,
                      disc.stepTime > 0 ? budget / disc.stepTime : 0))
+        print(String(format: "mriticks: %d cells, %.3f ms of GPU a step, %.2f M a step (%d steps a frame on average)", disc.n.0 * disc.n.1 * disc.n.2,
+                     (disc.gpu - g0) / Double(max(disc.steps - st0, 1)) * 1e3, (disc.t - t0) / Double(max(disc.steps - st0, 1)), (disc.steps - st0) / max(frames, 1)))
     }
 
     /// The app's 3-D gas (Settings.deep): the turbulent ring of --mridiscturb (r 6–18 M in Paczyński–Wiita gravity, a quarter of the
@@ -577,6 +587,7 @@ final class MHDDisc {
         let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : 32))
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
         disc.bz0 = vA; disc.strat = !flat
+        if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { disc.vAmax = v }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
         let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-2) * cs)   // (1% of c_s: still linear)
