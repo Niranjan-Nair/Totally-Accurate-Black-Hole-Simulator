@@ -328,7 +328,7 @@ public enum Comptonization {
     }
     /// The absorption coefficient of thermal (κ = 0) or κ electrons, cm⁻¹
     @inline(__always) static func synchAlphaAny(n: Double, b: Double, theta: Double, kappa: Double, w: Double, nu: Double) -> Double {
-        if kappa > 0 { return Kappa.pre(n: n, b: b, kappa: kappa, w: w).map { Kappa.coefficients($0, nu: nu).a } ?? 0 }
+        if kappa > 0 { return Kappa.pre(n: n, b: b, kappa: kappa, w: w).map { Kappa.alpha($0, nu: nu) } ?? 0 }
         return synchAlpha(n: n, b: b, theta: theta, nu: nu)
     }
     /// Synchrotron (4π j_ν, α_ν) of a component, thermal (`th`) or κ (`kp`)
@@ -589,8 +589,8 @@ public enum Comptonization {
                                 let kq0 = c2.k0 > 0 ? Kappa.pre(n: c2.n0, b: c2.b0, kappa: c2.k0, w: c2.w0) : nil, kq1 = c2.k1 > 0 ? Kappa.pre(n: c2.n1, b: c2.b1, kappa: c2.k1, w: c2.w1) : nil
                                 for k in 0..<kMax where Lk[k] > 0 {
                                     let sc = (c2.n0 > 0 ? c2.n0 * sigmaT * hotCross(eps: epss[k], theta: c2.th0) : 0) + (c2.n1 > 0 ? c2.n1 * sigmaT * hotCross(eps: epss[k], theta: c2.th1) : 0)
-                                    let ab = sy ? (c2.n0 > 0 ? (kq0.map { Kappa.coefficients($0, nu: nus[k]).a } ?? synchAlphaPre(q0, nu: nus[k])) : 0)
-                                                + (c2.n1 > 0 ? (kq1.map { Kappa.coefficients($0, nu: nus[k]).a } ?? synchAlphaPre(q1, nu: nus[k])) : 0) : 0
+                                    let ab = sy ? (c2.n0 > 0 ? (kq0.map { Kappa.alpha($0, nu: nus[k]) } ?? synchAlphaPre(q0, nu: nus[k])) : 0)
+                                                + (c2.n1 > 0 ? (kq1.map { Kappa.alpha($0, nu: nus[k]) } ?? synchAlphaPre(q1, nu: nus[k])) : 0) : 0
                                     let cf = (s: sc * L, a: ab * L), dt = (cf.s + cf.a) * ds
                                     if dt <= 0 { continue }
                                     let cc = exp(-T[k]) * (cf.s / (cf.s + cf.a)) * -expm1(-dt)
@@ -851,6 +851,9 @@ extension Comptonization {
         @inline(__always) public static func coefficients(_ p: Pre, nu: Double) -> (j4: Double, a: Double) {
             (p.j4 * jAvg(y: p.ys * nu, kappa: p.k), p.an / nu * gAvg(u: p.us * nu, kappa: p.k))
         }
+
+        /// ᾱ_ν alone (the absorption-only paths: no emissivity lookup)
+        @inline(__always) public static func alpha(_ p: Pre, nu: Double) -> Double { p.an / nu * gAvg(u: p.us * nu, kappa: p.k) }
 
         // ── the electrons themselves (for Compton scattering) ──
         /// A Lorentz factor from the κ distribution: t = γ − 1 = κw u, u drawn from the Lomax envelope ∝ (1 + u)^−(κ−1) (inverse CDF),

@@ -1702,3 +1702,9 @@ agreement with Ricci et al. is not a test.
 - More flux makes the ring more ordered (|β₂| and ⟨|m|⟩ rise) but leaves the angle near 0°, 100°+ from the EHT's, and the
   ring and centre unchanged. A MAD's pattern comes from the flux threading the horizon (EHT 2021 paper VIII), and this ring
   ends at 6 M, a local patch with no horizon: net flux through it is not a MAD. Nothing changed (default stays 1600).
+
+## Performance: κ absorption without the emissivity lookup
+- `--sed --kappa` took twice the thermal time for M87* (pass 1: 43 s against 22 s, machine loaded, load average ~50).
+  The absorption-only paths (pass 1's seed rays, `coeffs`) called `Kappa.coefficients` and threw its emissivity away;
+  `Kappa.alpha` now gives ᾱ_ν alone (the same expression). Pass 1 43 → 41 s: within the noise. The rest of the doubling is
+  the κ tail itself: it emits in many more frequency bins (to the infrared and X-rays), each traced, so it stays.
