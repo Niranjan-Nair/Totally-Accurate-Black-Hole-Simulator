@@ -1092,3 +1092,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Result: trace 63 → 45–51 ms. Without ticks the image is pixel-identical; flux 0.509 → 0.511 Jy, ⟨|m|⟩ 23.0 → 23.3% per pixel,
   2.8% at 20 µas either way, β₂ +49° → +48°. With ticks on, 1.6% of pixels differ: ticks crossing their on/off threshold.
   Opaque entries (Δτ ≥ 0.02, the jets) keep the full path. `BH_NOHOT` (emission off, timing only) kept as a tool.
+
+## 3-D gas, step 42 (feature, not done): no published φ → field-geometry relation
+- Wanted: the radio view's vertical share set by the flux the gas brings (φ/φ_MAD, item 1), so M87*'s β₂ phase follows from the
+  same input as its jet. Searched the GRMHD/EHT literature: only qualitative statements, no relation to code:
+  - SANE flows are toroidal-dominated at large radii, with toroidal and poloidal comparable near the photon orbit (polarised
+    radiative-transfer studies of Sgr A*, e.g. arXiv:1601.05550);
+  - in MADs, magnetic pressure dominates near the horizon, and at low spin the radial field exceeds the toroidal (attributed to
+    Chatterjee & Narayan 2022; arXiv:1206.1213 cites it);
+  - Narayan et al. (2021)'s ring models fit M87*'s EVPA pattern with a field geometry, but per source, not as a function of φ.
+- Not invented: the vertical share stays a radio-view setting (`vert`), as before. Step 40's table shows what setting it does.
