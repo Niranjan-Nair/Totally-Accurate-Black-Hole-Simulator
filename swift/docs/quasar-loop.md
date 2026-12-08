@@ -1293,3 +1293,20 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the jet's boundary further out, fed by the disc. This wall model sits on that boundary but reaches down to the horizon in front
   of the hole. The fix would be to follow the published GRMHD jet-wall geometry (its width and where the wall's emission starts),
   not to cut it at a height chosen to fit; noted, not done.
+
+## 3-D gas, step 57 (feature check): the EHT's σ_cut on the jet wall doesn't open M87*'s dip
+- The wall now knows its magnetisation, σ = B²/4πρc² = 2θ_p(1 + 1/R)/β ≈ 5/r here, and `BH_SIGCUT s` leaves out its emission
+  where σ > s, as the EHT's GRMHD images do (2019 Paper V, σ_cut = 1; Chael et al. 2019). Off by default.
+
+  | σ_cut | n_e0 | flux | diameter | f_c |
+  |---|---|---|---|---|
+  | none | 2.4×10⁶ | 0.511 Jy | 39.5 µas | 0.93 |
+  | 1 | 2.4×10⁶ | 0.023 Jy | 30.5 µas | 0.59 |
+  | 1 | 8×10⁶ | 0.315 Jy | 30.5 µas | 0.60 |
+  | 3 | 2.4×10⁶ | 0.493 Jy | 39.5 µas | 0.91 |
+
+- σ_cut = 1 removes the wall inside r ≈ 5, which carried ~95% of the light, but what is left, the wall above, still projects
+  onto the shadow at 17°: f_c stays ~0.6 as the density is raised, and the ring shrinks to 30 µas. So the cut is not what
+  the EHT images have and this model lacks. Remaining published leads: the stagnation surface, where the funnel's plasma is
+  loaded and splits into inflow and outflow (Kawashima et al. 2021; Ogihara, Kawashima & Ohsuga 2024 find ring images from it
+  near pole-on), and a disc that shines at high R_high, which needs the disc's own magnetisation from the 3-D gas near the hole.

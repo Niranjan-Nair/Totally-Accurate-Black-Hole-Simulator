@@ -939,6 +939,9 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
         if (n > 0.0) {
             float beta = 0.1, thp = HOTH * HOTH / r, R = (RHIGH * beta * beta + RLOW) / (1.0 + beta * beta), the = thp * MP_ME / R;
             float B = sqrt(25.1327412 * n * ME_G * MP_ME * C_CGS * C_CGS * thp * (1.0 + 1.0 / R) / beta);
+            // σ = B²/4πρc²: where the wall is magnetically dominated (σ > SIGCUT) its plasma is set by the floors in GRMHD and its
+            // emission is left out (EHT 2019 Paper V, σ_cut = 1; Chael et al. 2019). Here σ = 2θ_p(1 + 1/R)/β, so the base is cut.
+            if (SIGCUT > 0.0 && B * B / (12.5663706 * n * ME_G * MP_ME * C_CGS * C_CGS) > SIGCUT) n = 0.0;
             float vr = clamp((r - RH) / 25.0, 0.0, 0.8), om = 0.5 * OMH * min(1.0, RH * RH / (Rc * Rc + 1e-3)), ut = hotUt(r, ct, vr, om);
             if (ut > 0.0) {
                 float Eem = flowEnergy(x, p, pt, r, ut, ut * vr, ut * om);
