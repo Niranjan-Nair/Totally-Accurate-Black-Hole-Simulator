@@ -111,6 +111,11 @@ struct Disc {
         if let r = returned { let rin = Kerr.isco(a: a, q: q); back = { $0 >= rin ? r.at($0) : 0 } }
         RIN = Kerr.isco(a: a, q: q)
         if cfg.supply > 0 { state = Accretion.state(supply: cfg.supply, mSun: cfg.mass, a: a, q: q, j: j, rOut: cfg.edge) }
+        else if cfg.fed.count == 3, cfg.fed[0] > 0, cfg.fed[1] == cfg.mass, cfg.fed[2] == cfg.light {
+            // a hot-flow preset (M87*, Sgr A*): its measured feeding, far below ṁ_crit, leaves no thin disc near the hole (Narayan & Yi
+            // 1995), so the visible-light view shows none, not a cold disc reaching the ISCO; the radio view keeps its fitted density
+            state = Accretion.state(supply: cfg.fed[0] * Accretion.eddingtonRate(mSun: cfg.mass), mSun: cfg.mass, a: a, q: q, j: j, rOut: cfg.edge)
+        }
         RTR = state.map { min($0.truncation, 1e6) } ?? RIN; MDOT = state?.mdot ?? 0
         let el = Kerr.circularEL(RIN, a: a, q: q); EI = el.e; LI = el.l; ETA = Kerr.efficiency(a: a, q: q, j: j)
         var peak = 0.0, r = RIN

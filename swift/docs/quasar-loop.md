@@ -936,3 +936,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   Maxwell/Reynolds 3.0–4.4 (2.4–3.8), α_mag 0.27–0.37 (0.24–0.35). Cost: the ceiling adds gas to the corona (r 9.5–12 keeps
   0.49 of its gas, not 0.24; β 11 at the midplane, 3.4 above 1.5H, against 6.6 and 2.2). The app shows density relative to each
   radius's mean. Wall-clock not measured cleanly: another program had the CPU and GPU loaded throughout.
+
+## Fix: M87* and Sgr A* in visible light
+- Reported: M87* with the radio view off showed a dim red crescent. Choosing a preset turns the gas supply off (so the measured,
+  flux-fitted density and brightness are kept), and with it off the accretion state wasn't worked out: the visible view drew a
+  cold thin disc reaching the ISCO at ~10⁻¹⁰ of Eddington, which can't exist there.
+- The hot-flow presets now keep their measured feeding (`fed`: M87* 10⁻⁵, Sgr A* 10⁻⁸ Eddington, with the mass and brightness
+  they were set with; changing either drops it). While the supply is off it sets the flow's state, as a supply would: far below
+  ṁ_crit ≈ 0.027 there is no thin disc near the hole (Narayan & Yi 1995), so the visible view shows the shadow against lensed
+  stars (`shots/30-m87-visible.png`). The radio view is unchanged (M87* 0.51 Jy). Only those two: Cyg X-1's assumed 2% sits just
+  under ṁ_crit, and whether its disc is truncated is disputed, so it keeps its disc. `--visible` renders a preset with the radio
+  view off.

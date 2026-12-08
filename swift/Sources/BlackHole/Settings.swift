@@ -12,6 +12,9 @@ struct Settings: Codable, Equatable {
     var mass = 1e8                // M☉ (Gargantua: 100 million Suns)
     var light = 2.5e-6            // luminosity / Eddington (with the mass, this sets the disc's temperature: here a warm golden white)
     var supply = 0.0              // gas reaching the hole, M☉ per year: with it, KerrPhysics Accretion sets the brightness and the flow; 0: set by hand
+    // a hot-flow preset's measured feeding (ṁ, Eddington units), with the mass and brightness it was set with: while those are
+    // unchanged and the supply is off, it sets the flow's state (where the thin disc starts, if anywhere), as a supply would
+    var fed = [Double]()
     var flux = 0.0                // magnetic flux that gas carries onto the hole, φ = Φ/√(Ṁ r_g² c): with spin, KerrPhysics Jet sets the jets
     // the disc
     var edge = 30.0               // outer edge, M (the most the model allows)
@@ -89,7 +92,9 @@ struct Settings: Codable, Equatable {
             // about a third as wide as it is across: M87* 0.5 Jy, 42 µas (2019 paper IV) → 8×10⁹ K; Sgr A* 2.4 Jy, 51.8 µas (2022 paper III)
             // → 2.6×10¹⁰ K
             l.tbRef = src.name == "Sgr A*" ? 2.6e10 : 8e9
+            l.fed = [src.mdot.v, src.mass.v, l.light]
         } else {
+            l.fed = []
             l.hot = false; l.light = src.mdot.v; l.fcol = src.fcol
             if src.disk == 0 { l.depth = 0; l.light = 1e-12 }   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
         }

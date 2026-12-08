@@ -19,6 +19,7 @@ if let n = opt("--preset") {
     guard let src = Sources.all.first(where: { $0.name == n }) else { fputs("--preset: one of \(Sources.all.map(\.name))\n", stderr); exit(1) }
     let (l, f) = cfg.preset(src); cfg = l; presetFlight = f
     if let v = opt("--ne0").flatMap(Double.init) { cfg.ne0 = v }; if let v = opt("--rhigh").flatMap(Double.init) { cfg.rHigh = v }   // (to fit them)
+    if args.contains("--visible") { cfg.hot = false }   // (the preset's hole in visible light, the radio view off)
 }
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
 let wallStill = opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
