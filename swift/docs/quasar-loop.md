@@ -1102,3 +1102,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
     Chatterjee & Narayan 2022; arXiv:1206.1213 cites it);
   - Narayan et al. (2021)'s ring models fit M87*'s EVPA pattern with a field geometry, but per source, not as a function of φ.
 - Not invented: the vertical share stays a radio-view setting (`vert`), as before. Step 40's table shows what setting it does.
+
+## 3-D gas, step 43 (performance, no gain): where the radio view's 45 ms goes
+- Step 41's "0.3 ms without hot()" was dead code: with nothing using the loop, the compiler removed it. Kept live (`BH_NOHOT`
+  now writes the ray's end state), the geodesics alone take 11–14 ms; hot() without polarisation ~26 ms more; polarisation ~6 ms
+  (M87*, 1788×1118: trace 39–40 ms without polarisation, 45–48 ms with).
+- The emission's outer radius (`BH_HOTRMAX`, 60 M) can come in: at 40 M, M87* is unchanged and Sgr A*'s flux drops 0.4%
+  (2.48 → 2.47 Jy), at 20 M 6%. But the trace isn't faster (40–43 ms either way): calls past the radius return at once, and
+  the cost is the full calls inside ~20 M, where the steps are short. Left at 60 M.
+- What's left to try: fewer full calls inside (a step limit set by the flow's own gradients rather than 0.1 r), or caching the
+  per-position quantities (density, temperature, field) that don't depend on the ray in a 3-D texture each frame.

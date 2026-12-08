@@ -840,7 +840,7 @@ static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
                   texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view, texture2d<float> deepB) {
     HotOut o; o.alpha = 0.0; o.tb = 0.0; o.qu = 0.0; o.rv = 0.0; float rv = 0.0;
-    if (r < RH * 1.01 || r > 60.0) return o;
+    if (r < RH * 1.01 || r > HOTRMAX) return o;
     float ct = clamp(x.z / r, -1.0, 1.0), s = x.z / (HOTH * r), az = atan2(x.y, x.x);
     // turbulent clumps, turning with the gas, as they were when the light left
     constexpr sampler rep(filter::linear, mip_filter::linear, address::repeat);
@@ -1636,6 +1636,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
     for (int c = 0; c < RUNS; c++) rec.more[c] = 0;
     rec.spread = 0;
     if (HOTCOUNT > 0.0) I = float3(nStep, nHot, nEnter);
+    if (NOHOT > 0.0) I = float3(T + x.x + x.y + x.z, nStep, 0.0) * 1e-6;   // (keeps the geodesics live when timing them alone)
     for (int c = 0; c < 3; c++) rec.em[c] = half(clamp(I[c], -6e4, 6e4));
     rec.tr = half(0.0); rec.jet[0] = rec.jet[1] = rec.jet[2] = rec.pad = 0;
     recs[at] = rec;
