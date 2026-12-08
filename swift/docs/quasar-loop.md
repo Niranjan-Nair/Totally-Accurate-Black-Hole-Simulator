@@ -1258,3 +1258,21 @@ Iterations alternate between performance and features; each is pushed to the `ex
   20 µas. The EHT's own high-R_high models keep a dip, so this sheath (n ∝ r⁻², from the horizon up, a fixed parabola) is too
   bright low down in front of the hole, or the disc too faint. Not tuned here; it's the next thing to look at for M87*.
   `shots/35-m87-ring.png`.
+
+## 3-D gas, step 55 (feature check): no R_high gives M87* the EHT's central dip
+- Scan without the 3-D gas (preset otherwise; at the EHT's 20 µas):
+
+  | R_high | n_e0 | flux | diameter | f_c | ⟨|m|⟩ |
+  |---|---|---|---|---|---|
+  | 10 | 1×10⁶ | 3.79 Jy | 30.5 µas | 0.48 | 2.0% |
+  | 20 | 1×10⁶ | 0.66 Jy | 35.5 µas | 0.63 | 0.9% |
+  | 40 | 2.4×10⁶ | 1.03 Jy | 39.5 µas | 0.81 | 0.7% |
+  | 160 (preset) | 2.4×10⁶ | 0.51 Jy | 39.5 µas | 1.25 | 2.6% |
+  | EHT 2017 | | 0.5 Jy | 42 ± 3 µas | < 0.1 | 5.7–10.7% |
+
+- Lower R_high lets the disc shine, but the centre stays filled (f_c ≥ 0.5), the ring shrinks to 30–35 µas, and Faraday rotation
+  depolarises it. No R_high gives the EHT's dip: the cause is structural, emission lying in front of the shadow at 17° (the
+  jet wall's base with R_high high; the thick flow's inner and plunging parts, ∝ r⁻¹·¹ all the way in, with it low). The EHT's
+  GRMHD images keep a deep dip at the same inclination, so this analytic flow is too bright close in and in front of the hole.
+  Not tuned towards the target: what would fix it is the flow's own structure near the hole (a density falling off inside the
+  ISCO as the plunge empties it faster, and a funnel of the right width), which needs a published profile to follow.
