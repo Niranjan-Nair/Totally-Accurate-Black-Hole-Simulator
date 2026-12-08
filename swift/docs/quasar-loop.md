@@ -1666,3 +1666,20 @@ agreement with Ricci et al. is not a test.
   limit); flat space and angle-averaged as before; the scattering rate thermal.
 - (Merged. The M87* numbers above were run on the earlier preset, β₀ 10 and n_e0 2.4e6, before the MAD change; thermal
   `--sed` output is unchanged by the merge. 154 tests pass.)
+
+## M87* (feature check): the 3-D fit at 500 px, and where the filled centre's light comes from
+- `--beta0` now overrides the preset's β₀, as `--ne0` and `--rhigh` do; `BH_HOTRMIN` (diagnostics) drops the hot flow inside
+  a radius.
+- **Step 52's 3-D fit, re-measured** (β₀ 10, n_e0 2.6e6, R_high 160, 3-D gas at 12 orbits; 200 → 500 px): 0.505 → 0.505 Jy,
+  ring 36.5 → 36.5 µas, f_c 0.57 → 1.15, net |m| 1.5%, ⟨|m|⟩ at 20 µas 7.3 → 6.8%, |β₂| 0.068 → 0.064. Its polarisation is
+  inside the EHT's ranges and holds at 500 px; its ring is small (EHT 42 ± 3) and its centre brighter than its ring.
+  The MAD preset (β₀ 1, no 3-D gas) is the reverse: ring 39.5–40.5 µas, polarisation far too low. Neither matches all.
+- **The centre's light** (MAD preset, 500 px), dropping the flow inside r:
+  | r cut | 0 | 3 M | 4 M | 6 M | 8 M |
+  | flux (Jy) | 0.49 | 0.48 | 0.43 | 0.15 | 0.02 |
+  | ring (µas) | 39.5 | 40.5 | 43.5 | 57.5 | 70.5 |
+  | f_c | 0.57 | 0.54 | 0.47 | 0.30 | 0.14 |
+  An empty ring of 57.5 µas would give f_c ≈ 0.03, of 70.5 µas ≈ 0. So the centre's light is not from the horizon's
+  neighbourhood (inside 3 M) nor the jet (`--jet 0` gives the same): it is gas at r ≳ 4–8 M lying in front of the hole,
+  between the funnel and the midplane, in a flow this thick (H/r = HOTH). Whether that is wrong needs the EHT's own GRMHD
+  images measured the same way: their f_C < 0.1 is a model-fit quantity, not this blurred-image ratio.

@@ -18,7 +18,7 @@ var presetFlight: Flight?
 if let n = opt("--preset") {
     guard let src = Sources.all.first(where: { $0.name == n }) else { fputs("--preset: one of \(Sources.all.map(\.name))\n", stderr); exit(1) }
     let (l, f) = cfg.preset(src); cfg = l; presetFlight = f
-    if let v = opt("--ne0").flatMap(Double.init) { cfg.ne0 = v }; if let v = opt("--rhigh").flatMap(Double.init) { cfg.rHigh = v }   // (to fit them)
+    if let v = opt("--ne0").flatMap(Double.init) { cfg.ne0 = v }; if let v = opt("--rhigh").flatMap(Double.init) { cfg.rHigh = v }; if let v = opt("--beta0").flatMap(Double.init) { cfg.beta0 = v }   // (to fit them)
     if let v = opt("--jet").flatMap(Double.init) { cfg.jet = v }   // (the jet sheath's strength, over the preset's)
     if args.contains("--visible") { cfg.hot = false }   // (the preset's hole in visible light, the radio view off)
 }

@@ -840,7 +840,7 @@ static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
                   texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view, texture2d<float> deepB, texture2d<float> deepD) {
     HotOut o; o.alpha = 0.0; o.tb = 0.0; o.qu = 0.0; o.rv = 0.0; float rv = 0.0;
-    if (r < RH * 1.01 || r > HOTRMAX) return o;
+    if (r < max(RH * 1.01, HOTRMIN) || r > HOTRMAX) return o;   // (HOTRMIN: diagnostics only)
     float ct = clamp(x.z / r, -1.0, 1.0), s = x.z / (HOTH * r), az = atan2(x.y, x.x);
     // turbulent clumps, turning with the gas, as they were when the light left
     constexpr sampler rep(filter::linear, mip_filter::linear, address::repeat);
