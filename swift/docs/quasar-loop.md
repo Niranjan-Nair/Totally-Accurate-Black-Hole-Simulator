@@ -1240,3 +1240,21 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - `BH_TG x,y,z` sets the 3-D gas's step threadgroups (x along r, the cells' fastest index, 32 B a cell). The thick ring (393k cells):
   8×8×4 (the default) 2.54–2.71 ms a step over three runs; 16×8×2 2.41–2.86; 16×4×4 2.60; 16×16×1 2.58; 32×4×2 2.80; 32×2×4 2.69;
   64×2×2 2.78. Thin ring: 8×8×4 1.43, 16×8×2 1.41. All within the runs' ±10% scatter: the shape doesn't matter. Kept 8×8×4.
+
+## 3-D gas, step 54 (feature): ring diameter and central dip, against the EHT
+- `--polstats` now also gives the ring: its diameter, where the image averaged round the hole peaks, and the depth of its central
+  dip at 20 µas, f_c = the 20 µas image's brightness at the centre over that at the ring's radius (EHT 2019 Paper VI: M87* f_c
+  below 0.1). `--jet x` overrides the preset's jet sheath; `BH_RINGPROF` prints the radial profiles.
+
+  | | diameter | f_c at 20 µas | EHT |
+  |---|---|---|---|
+  | M87* (no 3-D gas / with it) | 39.5 / 37.5 µas | 1.25 / 1.18 | 42 ± 3 µas, f_c < 0.1 |
+  | Sgr A* (no 3-D gas / with it) | 53.5 / 54.5 µas | 0.17 / 0.17 | 51.8 ± 2.3 µas |
+
+- Sgr A*: diameter within ~1σ, a real dip. **M87*: the size is about right but there's no dip**: the shadow is filled.
+- Why: with the jet sheath off, M87*'s flux is 6×10⁻⁸ Jy. At the preset's R_high = 160 the disc's electrons (β ~ 10) are too cold
+  to shine at 230 GHz; all of the light is the funnel wall's (β = 0.1, T_e ≈ T_p), as in EHT 2019 Paper V's high-R_high models.
+  Seen 17° off its axis, the wall's base in front of the hole lies over the shadow: the dark centre is ~12 µas across, filled at
+  20 µas. The EHT's own high-R_high models keep a dip, so this sheath (n ∝ r⁻², from the horizon up, a fixed parabola) is too
+  bright low down in front of the hole, or the disc too faint. Not tuned here; it's the next thing to look at for M87*.
+  `shots/35-m87-ring.png`.

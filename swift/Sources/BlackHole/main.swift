@@ -19,6 +19,7 @@ if let n = opt("--preset") {
     guard let src = Sources.all.first(where: { $0.name == n }) else { fputs("--preset: one of \(Sources.all.map(\.name))\n", stderr); exit(1) }
     let (l, f) = cfg.preset(src); cfg = l; presetFlight = f
     if let v = opt("--ne0").flatMap(Double.init) { cfg.ne0 = v }; if let v = opt("--rhigh").flatMap(Double.init) { cfg.rHigh = v }   // (to fit them)
+    if let v = opt("--jet").flatMap(Double.init) { cfg.jet = v }   // (the jet sheath's strength, over the preset's)
     if args.contains("--visible") { cfg.hot = false }   // (the preset's hole in visible light, the radio view off)
 }
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
@@ -378,6 +379,30 @@ func renderStill(_ path: String) -> Never {
         } }
         let b2 = (br * br + bi * bi).squareRoot() / max(si, 1e-30), b2arg = atan2(bi, br) * 180 / Double.pi
         print(String(format: "beta2: |β₂| %.3f, arg β₂ %+.0f° (EHT 2017 M87*: 0.04–0.07, −163° to −129° clockwise on the sky; +129° to +163° mirrored)", b2, b2arg))
+        do {   // the ring's diameter: twice the radius where the 20 µas image, averaged round the hole, peaks (in 0.5 µas bins, to 60 µas);
+               // EHT: M87* 42 ± 3 µas (2019 Paper VI), Sgr A* 51.8 ± 2.3 µas (2022 Paper IV)
+            let nb = 120; var sum = [Double](repeating: 0, count: nb), cnt = sum
+            for y in 0..<hh { for x in 0..<w {
+                let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), ru = (dx * dx + dy * dy).squareRoot() * pixUas, b = Int(ru / 0.5)
+                if b < nb { sum[b] += bI[y * w + x]; cnt[b] += 1 }
+            } }
+            // the diameter from the image itself (the photon ring and the emission at it), and the central dip at 20 µas: its depth as
+            // f_c, the 20 µas image's brightness at the centre over that at the ring's radius (EHT 2019 Paper VI: M87* f_c < 0.1)
+            var rawS = [Double](repeating: 0, count: nb)
+            for y in 0..<hh { for x in 0..<w { let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5); if b < nb { rawS[b] += I[y * w + x] } } }
+            let rawP = (0..<nb).map { cnt[$0] > 0 ? rawS[$0] / cnt[$0] : 0 }, kr = (4..<nb).max { rawP[$0] < rawP[$1] }!
+            let blurP = (0..<nb).map { cnt[$0] > 0 ? sum[$0] / cnt[$0] : 0 }, fc = blurP[0...3].reduce(0, +) / 4 / max(blurP[kr], 1e-30)
+            print(String(format: "ring: diameter %.1f µas (where the image, averaged round the hole, peaks); central dip at 20 µas f_c = %.2f (EHT M87*: 42 ± 3 µas, f_c < 0.1; Sgr A*: 51.8 ± 2.3 µas)", 2 * (Double(kr) + 0.5) * 0.5, fc))
+            let prof = blurP, k = prof.indices.max { prof[$0] < prof[$1] }!
+            var rp = (Double(k) + 0.5) * 0.5   // (refined by a parabola through the peak and its neighbours)
+            if k > 0 && k < nb - 1 { let a = prof[k - 1], b = prof[k], c = prof[k + 1], d = a - 2 * b + c; if d < 0 { rp += 0.25 * (a - c) / d } }
+            if ProcessInfo.processInfo.environment["BH_RINGPROF"] != nil { print(String(format: "(peak of the 20 µas image's profile: %.1f µas across)", 2 * rp)) }
+            if ProcessInfo.processInfo.environment["BH_RINGPROF"] != nil {
+                var raw = [Double](repeating: 0, count: nb)
+                for y in 0..<hh { for x in 0..<w { let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5); if b < nb { raw[b] += I[y * w + x] } } }
+                print("ring profile (r µas: blurred, raw):", stride(from: 0, to: nb, by: 8).map { String(format: "%.0f: %.2f %.2f", Double($0) * 0.5, prof[$0], cnt[$0] > 0 ? raw[$0] / cnt[$0] : 0) }.joined(separator: "  "))
+            }
+        }
         print(String(format: "polarisation: net |m| %.1f%%, ⟨|m|⟩ %.1f%% per pixel (%.2f µas), %.1f%% at 20 µas (EHT 2017 M87*: net 1–3.7%%, ⟨|m|⟩ 5.7–10.7%%)", 100 * n0, 100 * m0, pixUas, 100 * m1))
     }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
