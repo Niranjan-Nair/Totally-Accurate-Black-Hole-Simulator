@@ -1718,3 +1718,13 @@ agreement with Ricci et al. is not a test.
   f_c 0.11, net |m| 3.1%, ⟨|m|⟩ 25.3% (14.5% at 20 µas), |β₂| 0.102. The preset (β₀ 10, n_e0 1.9e7): 2.43 Jy, 54.5 µas,
   0.15, 2.2%, 28.4%, 0.073. EHT: ring 51.8 ± 2.3 µas; net |m| ≈ 5%, ⟨|m|⟩ ≈ 25% (2024 paper VII). The MAD's polarisation is
   as close or closer, its ring 2.5σ too big against the preset's 1.2σ: no clear gain, so the preset is unchanged.
+
+## Presets: 3C 273, a real quasar; no 3-D gas for an empty hole
+- "3C 273: a real quasar" (panel, Real black holes; `--3c273`): 2.6×10⁸ Suns and an inclination of ~12° from GRAVITY's
+  resolved broad-line region (GRAVITY Collaboration 2018); the gas supply from its optical–UV luminosity, ~3×10⁴⁷ erg/s
+  (Courvoisier & Camenzind 1989), as Ṁ = L/(η c²): 26 Suns a year, 4.5× Eddington's rate. Spin 0.9 assumed (a broad iron
+  line hints at fast spin, Türler et al. 2006); no flux carried in, so no jet (3C 273's is not modelled). The physics then gives
+  3.2× the Eddington limit (slim disc, light capped), 1.05×10⁴⁷ erg/s, M_B(AB, 4400 Å) −25.1, self-gravitating beyond 4834 M.
+  Seen 12° from the axis, as from Earth, at 250 M: a face-on, blue-white disc; `shots/40-3c273.png`. Fly round it to see it edge-on.
+- Gaia BH3 (nothing falling in) now turns the 3-D gas off: it was still being simulated (21.9 ms of GPU a frame) for a hole
+  with no gas.

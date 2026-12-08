@@ -96,7 +96,7 @@ struct Settings: Codable, Equatable {
         } else {
             l.fed = []
             l.hot = false; l.light = src.mdot.v; l.fcol = src.fcol
-            if src.disk == 0 { l.depth = 0; l.light = 1e-12 }   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
+            if src.disk == 0 { l.depth = 0; l.light = 1e-12; l.deep = false }   // (and no 3-D gas: there is none to simulate)   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
         }
         return (l.sane, Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180))
     }
@@ -110,6 +110,20 @@ struct Settings: Codable, Equatable {
         l.mass = 1e9; l.spin = 0.9; l.charge = 0; l.supply = 5; l.fed = []; l.flux = 0; l.edge = 1000
         l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false   // (no diagnostic overlays)
         return (l.sane, Flight(dist: 1400, tilt: 20 * .pi / 180))
+    }
+
+    /// 3C 273, the first quasar identified (Schmidt 1963), as measured: the hole's mass from GRAVITY's resolved broad-line region,
+    /// (2.6 ± 1.1)×10⁸ Suns at an inclination of about 12° (GRAVITY Collaboration 2018, Nature 563, 657); its optical–UV
+    /// luminosity, about 3×10⁴⁷ erg/s (Courvoisier & Camenzind 1989), sets the gas supply as Ṁ = L / (η c²), with η the disc's own
+    /// efficiency. That is ~9× its Eddington limit at this mass, so the physics makes the disc slim and caps its light. Spin is
+    /// not measured: 0.9 assumed (a broad iron line hints at fast spin, Türler et al. 2006). No flux carried in (its jet not modelled).
+    func quasar3C273() -> (Settings, Flight) {
+        var l = self
+        l.mass = 2.6e8; l.spin = 0.9; l.charge = 0; l.fed = []; l.flux = 0; l.edge = 1000
+        let eta = Kerr.efficiency(a: l.spin, q: 0, j: l.torque)
+        l.supply = 3e47 / (eta * 2.997_924_58e10 * 2.997_924_58e10) / 1.989e33 * 3.156e7   // g/s → Suns a year
+        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false
+        return (l.sane, Flight(dist: 250, tilt: (90 - 12) * .pi / 180))   // (along our line of sight: the inner disc and its fall-off)
     }
 
     /// The flux that reaches the hole, of what the gas carries (`flux`): a thin disc reaching the hole drags in only about H/R of it

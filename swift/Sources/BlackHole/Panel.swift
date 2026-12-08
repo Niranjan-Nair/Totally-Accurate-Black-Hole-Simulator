@@ -44,6 +44,13 @@ final class Control: ObservableObject {
         viewport.flight = f
     }
 
+    /// 3C 273 (Settings.quasar3C273)
+    func quasar3C273() {
+        let (l, f) = look.quasar3C273()
+        look = l
+        viewport.flight = f
+    }
+
     /// The template quasar (Settings.quasarTemplate)
     func quasar() {
         let (l, f) = look.quasarTemplate()
@@ -237,6 +244,7 @@ struct PanelView: View {
                 Menu("Choose") {
                     ForEach(Sources.all.indices, id: \.self) { i in Button(Sources.all[i].name) { m.preset(Sources.all[i]) } }
                     Divider()
+                    Button("3C 273: a real quasar") { m.quasar3C273() }.help("The first quasar found: 2.6×10⁸ Suns (GRAVITY 2018), fed as its measured light requires, seen 12° from its axis")
                     Button("Template: a quasar") { m.quasar() }.help("A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M: the inputs only")
                 }.fixedSize()
             }.help("Their measured mass, spin, tilt and feeding. M87* and Sgr A*: as the EHT saw them")
