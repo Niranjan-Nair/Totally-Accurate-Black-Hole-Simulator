@@ -1044,3 +1044,20 @@ Iterations alternate between performance and features; each is pushed to the `ex
   poloidal (vertical) field threading the flow, as in magnetically arrested discs, which Paper VIII favours on exactly this
   measure. This model has no such flux: a periodic wedge's net vertical field (β = 1600 at the start) is weak. So step 36's fit
   matches flux and fractional polarisation but not the pattern. Next for this: a MAD-like start (strong net vertical flux).
+
+## 3-D gas, step 39 (feature test): stronger vertical flux doesn't turn β₂ the EHT's way
+- `BH_THICKBETA` sets the thick ring's starting β (1600 by default). With step 36's fit, after 12 orbits:
+
+  | thick ring's β at the start | flux | ⟨|m|⟩ at 20 µas | net |m| | |β₂| | arg β₂ |
+  |---|---|---|---|---|---|
+  | 1600 (step 38) | 0.511 Jy | 9.2% | 0.4% | 0.071 | +59° |
+  | 100 | 0.511 Jy | 10.7% | 0.7% | 0.075 | +10° |
+  | 25 | 0.511 Jy | 8.7% | 1.0% | 0.057 | −7° |
+  | EHT 2017 (mirrored) | 0.5 Jy | 5.7–10.7% | 1–3.7% | 0.04–0.07 | +129° to +163° |
+
+- Rotation sense checked: a thin disc seen nearly edge-on from above is brighter on the screen's left (Doppler: the near side
+  approaching), so the flow turns anticlockwise on screen from above, and the mirrored target stands.
+- More net vertical flux moves the phase away from the EHT's (+40° → −7°), not towards it. In a periodic wedge, a strong start
+  doesn't make a magnetically arrested flow: the flux can't pile up at the hole, and the first channel burst wrecks it (step 30).
+  So β₂'s phase isn't fixed by the start's strength. Open questions: the field's handedness as the radio view lays it on (the sign
+  of B_r B_φ relative to the orbit, which sets the spiral's twist), and the radio view's own analytic field still mixed in.

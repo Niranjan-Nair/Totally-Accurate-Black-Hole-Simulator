@@ -591,7 +591,8 @@ final class MHDDisc {
         // whose turbulence lasts, where β = 80 or 400 decays
         let flat = !thick && ProcessInfo.processInfo.environment["BH_DEEPFLAT"] != nil
         let rT = 10.0, om = omega(rT), h = thick ? 0.2 : 0.1, cs = h * rT * om, Lz = (flat ? 1 : 4) * cs / om
-        let vA = (2.0 / (thick ? 1600 : 400)).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
+        let beta0 = thick ? (ProcessInfo.processInfo.environment["BH_THICKBETA"].flatMap(Double.init) ?? 1600) : 400   // (BH_THICKBETA: the thick ring's start)
+        let vA = (2.0 / beta0).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
         let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : thick ? 64 : 32))
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
         disc.bz0 = vA; disc.strat = !flat; disc.thick = thick
