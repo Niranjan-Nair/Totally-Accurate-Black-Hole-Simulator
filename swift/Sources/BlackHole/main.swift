@@ -48,8 +48,8 @@ if args.contains("--qsed") {
     print(String(format: "  L_2keV %.3g erg/s/Hz, L_2500Å %.3g erg/s/Hz, α_ox = %.3f; L(2–10 keV) %.3g erg/s, L_bol/L(2–10) = %.1f", q.l2keV, q.l2500, q.alphaOx, q.l2to10, q.lDisc / q.l2to10))
     let lam = q.eddington, l25 = log10(q.l2500)
     print("Observed relations (not fitted to):")
-    print(String(format: "  Γ: Shemmer et al. 2008  0.31 log λ + 2.11 = %.2f;  Brightman et al. 2013  0.32 log λ + 2.27 = %.2f", 0.31 * log10(lam) + 2.11, 0.32 * log10(lam) + 2.27))
-    print(String(format: "  α_ox: Just et al. 2007  −0.140 log L_2500 + 2.705 = %.3f;  L_2keV: Lusso & Risaliti 2016  10^(0.642 log L_2500 + 6.965) = %.3g", -0.140 * l25 + 2.705, pow(10, 0.642 * l25 + 6.965)))
+    print(String(format: "  Γ: Shemmer et al. 2008  0.31 log λ + 2.11 = %.2f;  Brightman et al. 2013  0.32 log λ + 2.27 = %.2f  (slopes ~0.3 checked; intercepts not)", 0.31 * log10(lam) + 2.11, 0.32 * log10(lam) + 2.27))
+    print(String(format: "  α_ox: Just et al. 2007  −0.140 log L_2500 + 2.705 = %.3f;  L_2keV: Lusso & Risaliti 2016 (coefficients unchecked: 0.642 is a 2025 fit)  10^(0.642 log L_2500 + 6.965) = %.3g", -0.140 * l25 + 2.705, pow(10, 0.642 * l25 + 6.965)))
     print(String(format: "  L_bol/L(2–10): Duras et al. 2020  %.1f;  cutoff: Ricci et al. 2017/2018 E_c ~ 100–300 keV (median ~200)", 7.51 * (1 + pow(lam / 0.05, 0.61))))
     exit(0)
 }

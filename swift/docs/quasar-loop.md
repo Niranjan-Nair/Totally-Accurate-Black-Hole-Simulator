@@ -1394,3 +1394,12 @@ or compact and above the disc, as the renderer's lamp). Not changed here: choosi
 `coronaFraction`'s premise (a Γ ≈ 2 power law from 0.1 keV) and this model's spectrum disagree; the corona's share f is still Duras',
 but the 2–10 keV light it predicts is not. The cutoff (~4 kT_e here, non-relativistic Wien hump) follows the assumed kT_e, so its
 agreement with Ricci et al. is not a test.
+
+## Corona check (feature): the comparison relations, checked against the literature
+- Just et al. 2007, α_ox = −0.140 log L_2500 + 2.705: confirmed (as quoted by later papers; σ_int ≈ 0.11).
+- Γ–λ_Edd: slopes confirmed, Shemmer et al. 2008 0.31 ± 0.01, Brightman et al. 2013 ~0.3 (Risaliti et al. 2009 find ~0.6);
+  the intercepts 2.11 and 2.27 were not found, so the Γ targets are approximate. Any of them puts Γ near 2 at λ = 0.1, so the
+  model's Γ ≈ 3.2 is still off.
+- L_2keV–L_2500, "Lusso & Risaliti 2016, γ = 0.642, β = 6.965": not confirmed. γ = 0.642 ± 0.024 is a 2025 refit (arXiv
+  2504.10862, β = 6.877 at z = 0); the 2016 paper's own values weren't found. The L_2keV comparison is approximate; α_ox (Just)
+  gives the same verdict independently: the model is X-ray weak. `--qsed` now says which coefficients are unchecked.
