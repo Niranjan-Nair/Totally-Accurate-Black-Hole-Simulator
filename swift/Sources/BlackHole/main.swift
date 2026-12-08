@@ -32,6 +32,8 @@ if isWallpaper { let s = Saved.load(); cfg = s.wallpaper.look.sane; prefs = s.wa
 // --preset; the supply sets the disc as `sane` does). With no supply, the one that gives the disc its brightness setting.
 if args.contains("--qsed") {
     let sup = cfg.supply > 0 ? cfg.supply : Accretion.supply(forEddington: cfg.light, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque)
+    let tq = Date(); _ = Corona.sed(supply: sup, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, kTe: num("--kte", Corona.assumedKTe))
+    if Renderer.verbose { print(String(format: "corona solve: %.0f ms", Date().timeIntervalSince(tq) * 1000)) }
     guard let q = Corona.sed(supply: sup, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, kTe: num("--kte", Corona.assumedKTe)) else {
         print(String(format: "No thin disc reaches inside %.0f M at %.3g M☉/yr onto %.3g M☉: no disc–corona spectrum (a hot flow isn't modelled here)", Corona.size, sup, cfg.mass)); exit(0)
     }
@@ -82,11 +84,27 @@ func blueMagnitude(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j:
     let v = Accretion.absoluteMagnitude(supply: supply, mSun: m, a: a, q: q, j: j); mbCache = (key, v); return v
 }
 /// The corona's X-rays (KerrPhysics Corona): its 2–10 keV luminosity and photon index, worked out once for each set of what they depend on
+// (the solve takes ~30 ms, a frame: it runs off the main thread, one at a time, and the readout shows the last finished one meanwhile;
+// while a slider is dragged only the latest settings are solved)
 private var coronaCache: (key: [Double], value: Corona.SED?)?
+private var coronaBusy = false, coronaWanted: [Double]?
 func coronaSED(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j: Double) -> Corona.SED? {
     let key = [supply, m, a, q, j]
     if let c = coronaCache, c.key == key { return c.value }
-    let v = Corona.sed(supply: supply, mSun: m, a: a, q: q, j: j); coronaCache = (key, v); return v
+    coronaWanted = key
+    if !coronaBusy { coronaSolveNext() }
+    return coronaCache?.value
+}
+func coronaPrefill(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j: Double) {
+    coronaCache = ([supply, m, a, q, j], Corona.sed(supply: supply, mSun: m, a: a, q: q, j: j))
+}
+private func coronaSolveNext() {
+    guard let k = coronaWanted else { return }
+    coronaWanted = nil; coronaBusy = true
+    DispatchQueue.global(qos: .utility).async {
+        let v = Corona.sed(supply: k[0], mSun: k[1], a: k[2], q: k[3], j: k[4])
+        DispatchQueue.main.async { coronaCache = (k, v); coronaBusy = false; coronaSolveNext() }
+    }
 }
 /// What the tides would do to a person 2 m tall, and the hole's Hawking temperature (KerrPhysics Observer and Kerr)
 func tides(_ c: Cam, _ disc: Disc) -> String? {
@@ -440,6 +458,7 @@ func renderStill(_ path: String) -> Never {
         print(String(format: "polarisation: net |m| %.1f%%, ⟨|m|⟩ %.1f%% per pixel (%.2f µas), %.1f%% at 20 µas (EHT 2017 M87*: net 1–3.7%%, ⟨|m|⟩ 5.7–10.7%%)", 100 * n0, 100 * m0, pixUas, 100 * m1))
     }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
+    coronaPrefill(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)   // (a still prints once: solved now, not in the background)
     if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
     let big = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: srgb, bitmapInfo: info)!

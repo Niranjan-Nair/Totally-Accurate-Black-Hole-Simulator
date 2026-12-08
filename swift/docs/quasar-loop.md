@@ -1403,3 +1403,9 @@ agreement with Ricci et al. is not a test.
 - L_2keV–L_2500, "Lusso & Risaliti 2016, γ = 0.642, β = 6.965": not confirmed. γ = 0.642 ± 0.024 is a 2025 refit (arXiv
   2504.10862, β = 6.877 at z = 0); the 2016 paper's own values weren't found. The L_2keV comparison is approximate; α_ox (Just)
   gives the same verdict independently: the model is X-ray weak. `--qsed` now says which coefficients are unchecked.
+
+## Performance: the corona's solve off the main thread
+- The readout's corona line (2–10 keV, Γ) solved the Kompaneets equation on the main thread each time its inputs changed:
+  32 ms (`BH_STATS` with `--qsed`), a whole 30 fps frame per slider tick while dragging the mass, spin or supply. It now
+  runs in the background, one at a time and only for the latest settings, and the readout shows the last finished result
+  meanwhile. Stills solve it first, synchronously, so their printed readout is unchanged.
