@@ -1333,3 +1333,9 @@ Iterations alternate between performance and features; each is pushed to the `ex
   of the densities fitted without the 3-D gas, so the presets are left as they are. The flux varies over the light curve
   (step 49: 1.2–2.2 Jy at 1.9×10⁷), so a single moment's fit is only indicative. I haven't compared the polarisation with the
   EHT's 2024 Sgr A* results here. `shots/37-sgra-deep-fit.png`.
+
+## 3-D gas, step 60 (performance, no gain): shader compile and specialisation
+- `BH_STATS` now prints the shader compile times. The library itself compiles in 3–4 ms; specialising the kernels for a set of
+  settings takes 74–398 ms the first time it is seen and ~2 ms after, from Metal's own shader cache (kernels already compile in
+  parallel, and a settings change does it in the background, keeping the old stages until the new are ready). Nothing to gain:
+  the only wait is the first time a combination of settings is used, once per machine.

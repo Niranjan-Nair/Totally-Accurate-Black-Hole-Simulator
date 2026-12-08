@@ -330,8 +330,11 @@ final class Renderer {
         let head = constants.keys.sorted().enumerated().map { "constant float \($1) [[function_constant(\($0))]];\n" }.joined()
             + "#define NTAB \(Disc.N)\nconstant float VARS[8] = { \(variance.map { "\($0)" }.joined(separator: ", ")) };\n"
             + "constant float FVARS[8] = { \(fineVar.map { "\($0 / fineVar[0])" }.joined(separator: ", ")) };\n"
+        let t0 = Date()
         lib = try dev.makeLibrary(source: head + src, options: opt)
+        let t1 = Date()
         stage = try Renderer.specialise(lib, constants)
+        if Renderer.verbose { print(String(format: "shaders: library %.0f ms, kernels %.0f ms", t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000)) }
         let all = MTLFunctionConstantValues()
         for (n, x) in constants { var f = Float(x); all.setConstantValue(&f, type: .float, withName: n) }
         let d = MTLRenderPipelineDescriptor()
