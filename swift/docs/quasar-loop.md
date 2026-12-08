@@ -1569,3 +1569,8 @@ agreement with Ricci et al. is not a test.
   5 M☉ a year, gas out to 1000 M, no flux carried in, seen from 1400 M at 20° above the plane, overlays off. Inputs only;
   the physics gives 0.46 L_Edd (0.23 of Eddington's feeding rate), 5.8×10⁴⁶ erg/s, a thin disc to the ISCO, Toomre Q < 1
   beyond 1231 M, and an absolute magnitude of −25.5 at 4400 Å. `shots/39-template-quasar.png`.
+
+## Performance (measurement): the bright quasar's frame at full size
+- The template quasar's settings (10⁹ Suns, spin 0.9, 5 Suns a year, disc to 1000 M), 1788 × 1118, one sample a pixel,
+  three runs with the machine lightly loaded: trace 7.9–11.3 ms, shade 3.3–4.4 ms, ~11–16 ms a frame: half the 33 ms of
+  30 fps, so no change made. The corona's light-bending tracer (`--lamp`) costs ~0.01 s a spectrum.
