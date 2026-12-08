@@ -209,14 +209,17 @@ final class MHDDisc {
             float bb[8] = {b.d, b.mr, b.mp, b.mz, b.br, b.bp, b.bz, b.psi};
             for (int c = 0; c < 8; c++) o[c] = 0.5 * (bb[c] + o[c]);
             o[7] *= exp(-p.alpha * p.ch * p.dt / min(dr, min(p.g.x * dphi, dz)));
-            float b2 = o[4] * o[4] + o[5] * o[5] + o[6] * o[6], dmin = b2 / p.va2;
-            if (o[0] < dmin) { float kk = dmin / max(o[0], 1e-6); o[0] = dmin; o[1] *= kk; o[2] *= kk; o[3] *= kk; }
             // wave-damping zones at the two radial edges (de Val-Borro et al. 2006; for MHD, Fromang & Nelson 2006): relaxed towards
             // the equilibrium disc, dx/dt = −(x − x₀) R(r)/τ, R rising as a parabola from 0 at the zone's start to 1 at the edge,
             // τ the orbit at that edge. Implicit, so as stable as the step is long
             float rin = p.g.x, rout = p.g.x + float(n.x) * dr, R = 0.0, tau = 1.0;
             if (p.zone > 0.0 && rc < rin + p.zone) { float x = (rin + p.zone - rc) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rin) * (rin - 2.0); }
             if (p.zone > 0.0 && rc > rout - p.zone) { float x = (rc - rout + p.zone) / p.zone; R = x * x; tau = 2.0 * M_PI_F * sqrt(rout) * (rout - 2.0); }
+            // the Alfvén-speed ceiling (a density floor where the field is strong); in the zones, which only absorb, it tightens towards
+            // c_s at the edge (step 37): their thin corona over the inner edge set the step, and nothing there is meant to be physics
+            float va2 = mix(p.va2, min(p.va2, p.cs * p.cs), R);
+            float b2 = o[4] * o[4] + o[5] * o[5] + o[6] * o[6], dmin = b2 / va2;
+            if (o[0] < dmin) { float kk = dmin / max(o[0], 1e-6); o[0] = dmin; o[1] *= kk; o[2] *= kk; o[3] *= kk; }
             if (R > 0.0) {
                 float lam = p.dt * R / tau, e0 = eqd(rc, zOf(k, p), p), x0[8] = {e0, 0.0, e0 * vphi(rc, p), 0.0, 0.0, 0.0, bzOf(rc, p), 0.0};
                 for (int c = 0; c < 8; c++) o[c] = (o[c] + lam * x0[c]) / (1.0 + lam);

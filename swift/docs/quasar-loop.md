@@ -1016,3 +1016,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   R_high 160, n_e0 2.4×10⁶) is unchanged, as it serves the radio view without the 3-D gas too. To see it:
   `--preset "M87*" --rhigh 20 --ne0 6.3e4 --deep 12` with β = 4 and polarisation on in the look. Not yet checked: the polarisation
   pattern's handedness (the EHT's β₂ phase) and the ring's measured diameter.
+
+## 3-D gas, step 37 (performance): a tighter Alfvén ceiling in the damping zones only
+- The fastest cells for both rings sat in the inner damping zone's corona (r ≈ 6.1), which only absorbs. The ceiling now tightens
+  from 3 c_s to c_s across the zones, with their damping weight R; the ring between them is untouched.
+- Steps: thin 0.07 → 0.08 M; thick 0.06 → 0.06 M. The fastest cells are now set by sound speed plus inflow at the inner edge
+  (thin: r 6.7, |v| 2.8 c_s; thick: r 6.1, |v| 1.5 c_s, v_A 1.4 c_s), where orbits are quickest: little left to gain there
+  without moving the inner edge out. A small win; kept since it changes nothing outside the zones.
