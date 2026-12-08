@@ -28,6 +28,32 @@ if let w = wallStill { cfg = w.look.sane; prefs.gas = Saved.load().wall.gas }
 let isWallpaper = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" && opt("--render") == nil
 if isWallpaper { let s = Saved.load(); cfg = s.wallpaper.look.sane; prefs = s.wall }
 
+// --qsed [--kte keV]: the quasar's spectrum, disc and corona (KerrPhysics Corona), for the settings as a still would have them (--look,
+// --preset; the supply sets the disc as `sane` does). With no supply, the one that gives the disc its brightness setting.
+if args.contains("--qsed") {
+    let sup = cfg.supply > 0 ? cfg.supply : Accretion.supply(forEddington: cfg.light, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque)
+    guard let q = Corona.sed(supply: sup, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, kTe: num("--kte", Corona.assumedKTe)) else {
+        print(String(format: "No thin disc reaches inside %.0f M at %.3g M☉/yr onto %.3g M☉: no disc–corona spectrum (a hot flow isn't modelled here)", Corona.size, sup, cfg.mass)); exit(0)
+    }
+    print(String(format: "Quasar SED: %.3g M☉, spin %.2f, fed %.3g M☉/yr: L = %.3g erg/s (rings), %.3g L_Edd", cfg.mass, cfg.spin, sup, q.lDisc, q.eddington))
+    print("      ν (Hz)      E (keV)     λ (Å)     ν L_ν (erg/s)")
+    var lnu = log10(1e14)
+    while lnu <= log10(2.5e20) + 1e-9 {
+        let nu = pow(10, lnu), v = nu * q.lnu(nu)
+        print(String(format: "  %10.3e  %10.3e  %9.3g   %10.3e", nu, nu * 6.62607e-27 / 1.602176634e-9, 2.998e18 / nu, v)); lnu += 0.25
+    }
+    print(String(format: "Corona: f = %.3f of the power (Duras et al. 2020), R_c = %.1f M, amplification A = %.3f", q.fraction, q.radius, q.amplification))
+    print(String(format: "  kT_e = %.0f keV (assumed), τ = %.3f (derived), y = %.3f, Γ = %.3f (2–10 keV; ZJM96 formula %.3f), cutoff (1/e) %.0f keV", q.kTe, q.tau, q.y, q.gamma, q.gammaAnalytic, q.eCut))
+    print(String(format: "  L_seed %.3g, L_corona %.3g (half seen), reflected %.3g erg/s", q.lSeed, q.lOut, q.lReflected))
+    print(String(format: "  L_2keV %.3g erg/s/Hz, L_2500Å %.3g erg/s/Hz, α_ox = %.3f; L(2–10 keV) %.3g erg/s, L_bol/L(2–10) = %.1f", q.l2keV, q.l2500, q.alphaOx, q.l2to10, q.lDisc / q.l2to10))
+    let lam = q.eddington, l25 = log10(q.l2500)
+    print("Observed relations (not fitted to):")
+    print(String(format: "  Γ: Shemmer et al. 2008  0.31 log λ + 2.11 = %.2f;  Brightman et al. 2013  0.32 log λ + 2.27 = %.2f", 0.31 * log10(lam) + 2.11, 0.32 * log10(lam) + 2.27))
+    print(String(format: "  α_ox: Just et al. 2007  −0.140 log L_2500 + 2.705 = %.3f;  L_2keV: Lusso & Risaliti 2016  10^(0.642 log L_2500 + 6.965) = %.3g", -0.140 * l25 + 2.705, pow(10, 0.642 * l25 + 6.965)))
+    print(String(format: "  L_bol/L(2–10): Duras et al. 2020  %.1f;  cutoff: Ricci et al. 2017/2018 E_c ~ 100–300 keV (median ~200)", 7.51 * (1 + pow(lam / 0.05, 0.61))))
+    exit(0)
+}
+
 let shader = resource("Shaders", "metal").path
 if args.contains("--mriturb") { MHDBox.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: num("--orbits", 30)); exit(0) }
 if args.contains("--mribench") { MHDBox.bench(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
@@ -55,6 +81,13 @@ func blueMagnitude(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j:
     if let c = mbCache, c.key == key { return c.value }
     let v = Accretion.absoluteMagnitude(supply: supply, mSun: m, a: a, q: q, j: j); mbCache = (key, v); return v
 }
+/// The corona's X-rays (KerrPhysics Corona): its 2–10 keV luminosity and photon index, worked out once for each set of what they depend on
+private var coronaCache: (key: [Double], value: Corona.SED?)?
+func coronaSED(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j: Double) -> Corona.SED? {
+    let key = [supply, m, a, q, j]
+    if let c = coronaCache, c.key == key { return c.value }
+    let v = Corona.sed(supply: supply, mSun: m, a: a, q: q, j: j); coronaCache = (key, v); return v
+}
 /// What the tides would do to a person 2 m tall, and the hole's Hawking temperature (KerrPhysics Observer and Kerr)
 func tides(_ c: Cam, _ disc: Disc) -> String? {
     guard c.dist > disc.RH * 1.01 else { return nil }
@@ -74,6 +107,7 @@ func tides(_ c: Cam, _ disc: Disc) -> String? {
         if st.thinDisc && sg.isFinite { s += String(format: "; self-gravitating (Toomre Q < 1) beyond %.0f M", sg) }
         let mb = blueMagnitude(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)
         if st.thinDisc && mb < 0 { s += String(format: "\nIts disc alone, seen from 10 parsecs: absolute magnitude %.1f at 4400 Å (AB)", mb) }
+        if let x = coronaSED(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque) { s += String(format: "   corona: L(2–10 keV) %.2g erg/s, Γ = %.2f", x.l2to10, x.gamma) }
         if let ph = Wind.photosphere(supply: cfg.supply, mSun: cfg.mass, rIn: Kerr.isco(a: cfg.spin, q: cfg.charge), hr: cfg.height, luminosity: st.luminosity) {
             s += String(format: "\nPast Eddington's rate it blows a wind from inside %.0f M, opaque out to %.0f M: its photosphere, %.0f K, hides the disc but down the funnel (not drawn)", Wind.spherization(supply: cfg.supply, mSun: cfg.mass), ph.r, ph.T)
         }

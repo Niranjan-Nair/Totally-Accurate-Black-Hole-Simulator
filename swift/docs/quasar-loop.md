@@ -1339,3 +1339,58 @@ Iterations alternate between performance and features; each is pushed to the `ex
   settings takes 74–398 ms the first time it is seen and ~2 ms after, from Metal's own shader cache (kernels already compile in
   parallel, and a settings change does it in the background, keeping the old stages until the new are ready). Nothing to gain:
   the only wait is the first time a combination of settings is used, once per machine.
+
+## Corona: Comptonized X-ray spectrum
+The thin disc's corona took a share f of the power (Duras et al. 2020, `Accretion.coronaFraction`) but had no spectrum. Now
+`KerrPhysics/Corona.swift` computes it from the disc's own seed photons; nothing in it is fitted to quasar X-ray data.
+
+**Method.**
+- Energy balance: the two-phase slab disc–corona model (Haardt & Maraschi 1991, 1993). The corona covers the disc inside R_c = 10 r_g
+  (quasar X-ray sizes from microlensing: Morgan et al. 2012, Chartas et al. 2016; Fabian et al. 2015's coronal radius; the renderer's
+  lamp is at the same height), widened if the rings there release less than f L. It draws f L from those rings; they give out the rest
+  as seed photons, all of which cross the corona. Half the corona's output goes back down; albedo a = 0.15 (George & Fabian 1991) is
+  reflected, the rest re-emitted as more seed (the irradiation feedback). So L_out = 2 L_cd/(1 + a), L_seed = L_out − f L, A = L_out/L_seed
+  (f → 1: HM91's photon-starved A = 2/(1 − a)). The inner rings' temperatures are scaled alike so they give out L_seed.
+- Spectrum: the steady non-relativistic Kompaneets equation with escape after τ(1 + τ/3) Thomson times, the equation behind nthcomp
+  (Zdziarski, Johnson & Magdziarz 1996; Życki, Done & Smith 1999), solved directly on 640 cells in ln(hν/kT_e) with Chang & Cooper (1970)
+  differencing (Wien equilibrium exact on the grid, photons conserved to round-off), seeded with the inner rings' black bodies.
+- Assumed: kT_e = 100 keV (typical measured coronal temperatures near the pair thermostat: Fabian et al. 2015; Ricci et al. 2017, 2018).
+  Derived: τ (the one whose amplification is the energy balance's A, by bisection), and from the spectrum Γ (2–10 keV), the 1/e cutoff,
+  L_2keV, L_2500Å, α_ox = 0.3838 log(L_2keV/L_2500), L(2–10 keV). The outward SED is the disc beyond R_c plus half the corona's output.
+- Not included: Klein–Nishina and relativistic corrections to the Kompaneets equation, the reflected spectrum's shape (its energy is
+  reported), light bending and redshifts, the soft excess's warm corona, pairs.
+
+**CLI and HUD.** `BlackHole --qsed [--kte keV] --look '{"mass":…, "spin":…, "supply":…}'` prints ν L_ν from 10¹⁴ Hz to 1 MeV and Γ, kT_e,
+τ, y, A, f, L_2keV, L_2500Å, α_ox, L(2–10), L_bol/L(2–10), beside the observed relations (with no supply, the supply giving the `light`
+setting). The settings go through `sane` as for stills. The on-screen readout (H) adds the corona's L(2–10 keV) and Γ after the blue magnitude.
+
+**Tests** (`CoronaTests`, 7; suite 134, all pass): ZJM96's Γ equals the Kompaneets index for y = 4θτ(1 + τ/3) (Rybicki & Lightman eq. 7.76);
+τ ≫ 1 limit has Sunyaev & Titarchuk's (1980) form, γ_ZJM/γ_ST → 9/π²; the solver's power law matches the analytic Γ to 0.03 for
+τ = 0.3–2, θ = 0.1–0.4; photons conserved to 10⁻⁹, Wien mean energy 3kT_e at τ = 150; L_out = A L_seed = L_seed + f L, and the outward
+SED plus reflection integrates to the disc's luminosity to 1%; the seed disc spectrum integrates to the ring sum; no spectrum with a hot flow.
+
+**Comparison (spin 0.6, λ = 0.1, kT_e = 100 keV).**
+
+| | 10⁸ M☉ | 10⁹ M☉ | observed |
+|---|---|---|---|
+| f, A, τ, y | 0.25, 1.52, 0.39, 0.34 | 0.25, 1.52, 0.38, 0.34 | |
+| Γ (2–10 keV) | 3.24 | 3.25 | 1.80 (Shemmer et al. 2008), 1.95 (Brightman et al. 2013) |
+| cutoff (1/e) | 393 keV | 393 keV | ~100–300 keV, median ~200 (Ricci et al. 2017, 2018) |
+| L_2500Å (erg/s/Hz) | 1.65×10²⁹ | 2.75×10³⁰ | |
+| L_2keV (erg/s/Hz) | 7.2×10²⁴ | 3.4×10²⁵ | 5.3×10²⁵, 3.2×10²⁶ (Lusso & Risaliti 2016, ±0.24 dex) |
+| α_ox | −1.67 | −1.89 | −1.39, −1.56 (Just et al. 2007) |
+| L_bol/L(2–10) | 537 | 1150 | 19 (Duras et al. 2020) |
+
+Γ against λ (10⁸ M☉, spin 0.6): 2.90 at 0.05, 3.24 at 0.1, 4.05 at 0.3, 5.47 at 1 (below λ ≈ 0.03 a hot flow replaces the inner disc).
+kT_e = 50 / 200 keV: Γ 3.25 / 3.23 (τ 0.71 / 0.21), cutoff 204 / 773 keV. Spin 0: R_c = 10.5 M, A = 2.31, Γ = 2.55, α_ox = −1.49;
+spin 0.95: A = 1.28, Γ = 4.06.
+
+**What it says.** The signs come out right: Γ steepens as λ rises (because Duras' f falls), α_ox steepens with L_2500, and the 10⁹ M☉
+quasar is X-ray weaker relative to its UV. The magnitudes don't: the slab is photon-rich, A ≈ 1.5, so Γ ≈ 3.2 instead of ~2, the 2–10 keV
+light is 10–30× too faint for the corona's share of the power, and α_ox is 0.3 too steep. This is the known failing of a uniform slab over
+a disc that gives out most of its light under the corona (Haardt & Maraschi 1993 needed f → 1; Stern et al. 1995 found slabs too soft):
+Γ ≈ 2 needs A ≈ 3–10, i.e. a corona that intercepts a small share of the seed photons (patchy: Haardt, Maraschi & Ghisellini 1994;
+or compact and above the disc, as the renderer's lamp). Not changed here: choosing that covering factor would be tuning. It also means
+`coronaFraction`'s premise (a Γ ≈ 2 power law from 0.1 keV) and this model's spectrum disagree; the corona's share f is still Duras',
+but the 2–10 keV light it predicts is not. The cutoff (~4 kT_e here, non-relativistic Wien hump) follows the assumed kT_e, so its
+agreement with Ricci et al. is not a test.
