@@ -90,4 +90,14 @@ final class CoronaTests: XCTestCase {
     func testHotFlowHasNone() {
         XCTAssertNil(Corona.sed(supply: 1e-3, mSun: 1e8, a: 0.6))
     }
+    /// The compact corona: energy is conserved (L_out = L_seed + f L, both faces) and a smaller sphere, seeing fewer of the disc's
+    /// photons, is more photon-starved: larger amplification, harder spectrum (Haardt & Maraschi 1993; Stern et al. 1995)
+    func testCompactCoronaConservesAndStarves() {
+        let sup = 0.5, m = 1e8, a = 0.6
+        guard let big = Corona.sed(supply: sup, mSun: m, a: a, lamp: (h: 10, rs: 8)), let small = Corona.sed(supply: sup, mSun: m, a: a, lamp: (h: 10, rs: 2))
+        else { return XCTFail("no thin disc") }
+        for q in [big, small] { XCTAssertEqual(q.lOut, q.lSeed + q.fraction * q.lDisc, accuracy: 1e-9 * q.lOut) }
+        XCTAssertGreaterThan(small.amplification, big.amplification)
+        XCTAssertLessThan(small.gamma, big.gamma)
+    }
 }

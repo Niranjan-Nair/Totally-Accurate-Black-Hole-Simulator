@@ -1409,3 +1409,25 @@ agreement with Ricci et al. is not a test.
   32 ms (`BH_STATS` with `--qsed`), a whole 30 fps frame per slider tick while dragging the mass, spin or supply. It now
   runs in the background, one at a time and only for the latest settings, and the readout shows the last finished result
   meanwhile. Stills solve it first, synchronously, so their printed readout is unchanged.
+
+## Corona (feature): a compact corona, the geometry X-ray reverberation measures
+- `--lamp h,R_s` (with `--qsed`) replaces the slab with a sphere of radius R_s at height h (r_g) above each face, where X-ray
+  reverberation lags (h ≈ 3–10 r_g: Fabian et al. 2009; Kara et al. 2016) and microlensing (≲ 10 r_g) put quasar coronae. In flat
+  space it intercepts R_s² h/d³ of each disc patch's light, irradiates the disc as a lamppost (h/4πd³), and intercepts the
+  reprocessed light again; energy balance gives L_out = (S₁ + fL/2)/(1 − S₂). Same corona share f, same kT_e. New test: energy
+  conserved, and a smaller corona is more photon-starved (harder). 135 tests pass.
+- 10⁸ M☉, 0.5 M☉/yr, spin 0.6 (Γ observed ≈ 2; α_ox from Just et al. 2007 ≈ −1.4):
+
+  | corona | A | τ | Γ | α_ox |
+  |---|---|---|---|---|
+  | slab (default) | 1.29 | 0.26 | 4.01 | −1.94 |
+  | h 10, R_s 10 | 1.36 | 0.31 | 3.68 | −1.81 |
+  | h 10, R_s 5 | 2.53 | 0.64 | 2.47 | −1.41 |
+  | h 5, R_s 3 | 3.54 | 0.76 | 2.26 | −1.38 |
+  | h 10, R_s 3 | 5.30 | 0.87 | 2.11 | −1.39 |
+  | h 3, R_s 2 | 6.60 | 0.93 | 2.04 | −1.40 |
+
+- The slab's failure is its geometry: a corona a few r_g across, at the heights reverberation measures, sees few enough of
+  the disc's photons that Γ ≈ 2.0–2.5 and α_ox ≈ −1.4 follow, as observed, with nothing tuned to them. The size R_s isn't
+  measured separately from h, so the slab stays the default and the compact corona is an option; light bending, which
+  focuses its light onto the inner disc and would soften it somewhat, is left out.

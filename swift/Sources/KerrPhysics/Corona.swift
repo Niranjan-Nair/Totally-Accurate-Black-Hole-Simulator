@@ -146,7 +146,7 @@ public enum Corona {
     /// The quasar's spectrum for `supply` M☉/yr onto a hole of `mSun`, spin `a`. nil when there is no thin disc reaching inside the
     /// corona (a hot flow's own Comptonization isn't modelled here).
     public static func sed(supply: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0, kTe: Double = assumedKTe,
-                           size rMin: Double = size, albedo alb: Double = albedo) -> SED? {
+                           size rMin: Double = size, albedo alb: Double = albedo, lamp: (h: Double, rs: Double)? = nil) -> SED? {
         let s = Accretion.state(supply: supply, mSun: m, a: a, q: q, j: j)
         guard s.thinDisc, s.truncation < rMin, supply > 0 else { return nil }
         let G = Accretion.G, c = Accretion.c, rg = G * m * Accretion.mSun / (c * c)
@@ -173,19 +173,45 @@ public enum Corona {
         // the seed: the inner rings' black bodies, every one cooled alike to give out L_seed (their own heat less the corona's share,
         // plus what they absorb of its light)
         let cool = pow(lSeed / lcd, 0.25)
-        let seedRings = inner.map { (t: $0.t * cool, w: $0.w) }
+        var seedRings = inner.map { (t: $0.t * cool, w: $0.w) }
+        var (lOutU, lSeedU, gainU) = (lOut, lSeed, gain)
+        if let lp = lamp {
+            // Compact corona instead of a slab: a sphere of radius R_s (r_g) at height h on the axis above each face, as X-ray
+            // reverberation lags (h ≈ 3–10 r_g: Fabian et al. 2009, Nature 459, 540; Kara et al. 2016, MNRAS 462, 511) and microlensing
+            // sizes (≲ 10 r_g, above) place it. In flat space it intercepts a share R_s² h/d³ dA of a Lambertian disc patch's light
+            // (d² = r² + h²), and its downward half irradiates the disc as h/4πd³ (a lamppost: Fukumura & Kazanas 2007; Wilkins &
+            // Fabian 2012); of that, (1 − a) is absorbed and given out again, and intercepted again. Per face, with the corona taking
+            // f L/2 from the rings inside R_c as above:  L_seed = S₁ + S₂ L_out,  L_out = L_seed + f L/2  ⇒  L_out = (S₁ + f L/2)/(1 − S₂).
+            // Light bending, which sends more of the corona's light onto the inner disc, is left out.
+            let H = lp.h * rg, Rs = min(lp.rs, lp.h) * rg
+            var s1 = 0.0, s2 = 0.0
+            let own = rings.map { g -> Double in g.r <= rc ? g.l / g.w * lSeed / lcd : g.l / g.w }   // (each face's own flux, the inner rings less the corona's share)
+            for (i, g) in rings.enumerated() {
+                let R = g.r * rg, d2 = R * R + H * H, d3 = d2 * d2.squareRoot(), a1 = g.w / 2, cap = Rs * Rs * H / d3
+                s1 += own[i] * a1 * cap
+                s2 += (1 - alb) * H / (4 * Double.pi * d3) * a1 * cap
+            }
+            guard s2 < 1 else { return nil }
+            let lo = (s1 + f * L / 2) / (1 - s2), ls = s1 + s2 * lo
+            (lOutU, lSeedU, gainU) = (2 * lo, 2 * ls, lo / ls)
+            seedRings = rings.enumerated().map { (i, g) in
+                let R = g.r * rg, d2 = R * R + H * H, d3 = d2 * d2.squareRoot()
+                let fl = own[i] + (1 - alb) * lo * H / (4 * Double.pi * d3)
+                return (t: pow(fl / Accretion.sigmaSB, 0.25), w: g.w * Rs * Rs * H / d3)   // (both faces' coronae: weights over both faces)
+            }
+        }
         let grid = Kompaneets(), theta = kTe / electronRest
         let qIn = grid.x.map { x -> Double in
             let nu = x * kTe * keV / Accretion.hP
             return ringLnu(nu, seedRings) / Accretion.hP * grid.du   // photons/s in the cell: (L_ν / h) d ln ν
         }
-        let tau = grid.depth(for: gain, qIn, theta: theta)
+        let tau = grid.depth(for: gainU, qIn, theta: theta)
         var out = grid.escape(qIn, theta: theta, tau: tau)
         // (normalised so it carries exactly L_out: the bisection's last step and the seed's quadrature, each ≲ 10⁻³)
         let eOut = zip(out, grid.x).reduce(0) { $0 + $1.0 * $1.1 } * kTe * keV
-        out = out.map { $0 * lOut / eOut }
-        let sed0 = SED(kTe: kTe, tau: tau, theta: theta, gamma: 0, gammaAnalytic: 0, y: 0, fraction: f, amplification: gain, radius: rc,
-                       eddington: s.eddington, lDisc: L, lSeed: lSeed, lOut: lOut, lReflected: alb * lOut / 2, l2keV: 0, l2500: 0, alphaOx: 0,
+        out = out.map { $0 * lOutU / eOut }
+        let sed0 = SED(kTe: kTe, tau: tau, theta: theta, gamma: 0, gammaAnalytic: 0, y: 0, fraction: f, amplification: gainU, radius: rc,
+                       eddington: s.eddington, lDisc: L, lSeed: lSeedU, lOut: lOutU, lReflected: alb * lOutU / 2, l2keV: 0, l2500: 0, alphaOx: 0,
                        l2to10: 0, eCut: 0, outer: outer.map { (t: $0.t, w: $0.w) }, grid: grid, out: out)
         let nuK = keV / Accretion.hP   // 1 keV in Hz
         let gam = 1 - log(sed0.lnu(10 * nuK) / sed0.lnu(2 * nuK)) / log(5.0)
@@ -197,7 +223,7 @@ public enum Corona {
         let pl = { (E: Double) in sed0.lnu(10 * nuK) * pow(E / 10, 1 - gam) }
         while e < 40 * kTe { if sed0.lnu(e * nuK) < pl(e) / M_E { ec = e; break }; e *= 1.01 }
         return SED(kTe: kTe, tau: tau, theta: theta, gamma: gam, gammaAnalytic: photonIndex(tau: tau, theta: theta), y: comptonY(tau: tau, theta: theta),
-                   fraction: f, amplification: gain, radius: rc, eddington: s.eddington, lDisc: L, lSeed: lSeed, lOut: lOut, lReflected: alb * lOut / 2,
+                   fraction: f, amplification: gainU, radius: rc, eddington: s.eddington, lDisc: L, lSeed: lSeedU, lOut: lOutU, lReflected: alb * lOutU / 2,
                    l2keV: l2, l2500: l25, alphaOx: 0.3838 * log10(l2 / l25), l2to10: l210, eCut: ec,
                    outer: sed0.outer, grid: grid, out: out)
     }
