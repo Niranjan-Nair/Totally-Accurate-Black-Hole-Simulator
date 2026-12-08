@@ -814,15 +814,15 @@ extension Comptonization {
             return t
         }
         static let tables: (j: [Double], g: [Double]) = {
-            var tj = [Double](repeating: 0, count: tNK * tNL), tg = tj
+            // (each thread writes its own rows through pointers taken once: making the arrays writable from every thread raced, and
+            // when copy-on-write split tg from tj mid-race it crashed: "initialize overlapping range")
+            let bj = UnsafeMutableBufferPointer<Double>.allocate(capacity: tNK * tNL), bg = UnsafeMutableBufferPointer<Double>.allocate(capacity: tNK * tNL)
+            defer { bj.deallocate(); bg.deallocate() }
             DispatchQueue.concurrentPerform(iterations: tNK) { ik in
                 let k = tK0 + Double(ik) * tDK
-                var rj = [Double](repeating: 0, count: tNL), rg = rj
-                for il in 0..<tNL { let y = pow(10, tL0 + Double(il) * tDL); rj[il] = log(jAvgExact(y: y, kappa: k)); rg[il] = log(gAvgExact(u: y, kappa: k)) }
-                tj.withUnsafeMutableBufferPointer { b in for il in 0..<tNL { b[ik * tNL + il] = rj[il] } }
-                tg.withUnsafeMutableBufferPointer { b in for il in 0..<tNL { b[ik * tNL + il] = rg[il] } }
+                for il in 0..<tNL { let y = pow(10, tL0 + Double(il) * tDL); bj[ik * tNL + il] = log(jAvgExact(y: y, kappa: k)); bg[ik * tNL + il] = log(gAvgExact(u: y, kappa: k)) }
             }
-            return (tj, tg)
+            return (Array(bj), Array(bg))
         }()
         /// ln of a table at (κ, log₁₀ y), bilinear, extended beyond log y's ends along the asymptotic slopes lo, hi (d ln/d ln y)
         @inline(__always) static func look(_ t: [Double], _ k: Double, _ ly: Double, lo: Double, hi: Double) -> Double {
