@@ -212,6 +212,7 @@ func renderStill(_ path: String) -> Never {
             sums = renderer.shade(cb, u, cache, canvas: (W, H), samples: num("--samples", 20), newSky: true, to: p)
             cb.commit(); cb.waitUntilCompleted(); shadeMs = min(shadeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3); error = error ?? cb.error
         }
+        if cfg.hot { renderer.noteRadio(sums) }
         if pass == 0 { renderer.expose(renderer.reading(sums), dt: 0); u = renderer.uniforms(cam, time: num("--time", 0) * cfg.speed, refWidth: num("--ref", Double(sz[0]))) }
         if let e = error { fputs("GPU error: \(e)\n", stderr); exit(1) }
     }
@@ -326,6 +327,11 @@ func renderStill(_ path: String) -> Never {
         let pix = cfg.fov * Double.pi / 180 * cam.dist / Double(h.width) * tg                       // rad per pixel, at the source
         let jy = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
         print(String(format: "flux at %.0f GHz: %.3g Jy  (peak T_b %.3g×10⁹ K, n_e0 %.3g, R_high %.0f)", cfg.nu / 1e9, jy, peak, cfg.ne0, cfg.rHigh))
+        do {   // (the readout's, from reduce's mean T_b: should agree)
+            let w = cfg.fov * Double.pi / 180 * cam.dist * Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12
+            let k: Double = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10), sr: Double = w * w * renderer.radioAspect
+            print(String(format: "readout's flux: %.3g Jy", k * renderer.meanTb * 1e9 * sr / 1e-23))
+        }
     }
     if args.contains("--polstats"), cfg.hot, let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr {
         // linear polarisation as the EHT measures it (EHT Collaboration 2021, Paper VII): net |m| = |ΣQ + iΣU|/ΣI, and the image average
@@ -474,6 +480,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let n = renderer.eddies, ringed = cfg.markEddies ? min(n, Renderer.maxMarks) : 0
             s += (s.isEmpty ? "" : "\n") + "Eddies: \(n)" + (ringed > 0 ? (ringed < n ? "   (largest \(ringed) ringed)" : "   (ringed)") : "")
             s += cfg.stir > 0 || cfg.magnet > 0 ? "   — made by the stirring" + (cfg.magnet > 0 ? " and field loops" : "") : "   — formed by the flow itself"
+        }
+        // the radio view: its total flux at 230 GHz, as the EHT measures it, S = (2kν²/c²) Σ T_b ΔΩ, for a real hole (its distance)
+        if showHelp && cfg.hot, let src = Sources.all.first(where: { $0.disk == 3 && $0.mass.v == cfg.mass }), renderer.meanTb > 0 {
+            let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, w = cfg.fov * Double.pi / 180 * c.dist * tg
+            let k: Double = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10), sr: Double = w * w * renderer.radioAspect
+            let jy = k * renderer.meanTb * 1e9 * sr / 1e-23
+            s += (s.isEmpty ? "" : "\n") + String(format: "%@ at %.0f GHz: %.2f Jy in view", src.name, cfg.nu / 1e9, jy)
         }
         if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   R reset   Space freeze disc   E ring eddies   H hide this\nSettings and wallpapers: top right corner" }
         if hud.stringValue != s { hud.stringValue = s }

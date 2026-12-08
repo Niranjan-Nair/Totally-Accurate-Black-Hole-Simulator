@@ -1210,3 +1210,11 @@ Iterations alternate between performance and features; each is pushed to the `ex
   starts from it on the next launch, or the next switch between the views. Nothing about the physics changes.
 - `--statecheck`: a thin ring warmed, saved, loaded into a fresh ring: same time (572.23 M), max cell difference 0, warm.
   `MHDDisc.stateVersion` keys the files: bump it whenever the ring's physics or set-up changes. `BH_NOSTATE` turns it off.
+
+## 3-D gas, step 51 (feature): the radio view's flux, live in the readout
+- In the radio view, the exposure-metering reduction (already run every frame) now sums T_b instead of luminance (the radio view
+  has no exposure to meter: its white is TBREF), so the picture's total 230 GHz flux comes at no extra cost:
+  S = (2kν²/c²) ⟨T_b⟩ Ω_view, Ω_view from the field of view, the distance and the hole's angular size. With the readout on (H), for
+  a real hole (matched by mass to its preset): "M87* at 230 GHz: 0.51 Jy in view". With the 3-D gas on, it flickers with it.
+- Checked against the per-pixel sum (`--flux`): M87* 0.511 = 0.511 Jy, Sgr A* 2.39 = 2.39 Jy. It's the flux *in view*: zoomed in,
+  only what's on screen counts.

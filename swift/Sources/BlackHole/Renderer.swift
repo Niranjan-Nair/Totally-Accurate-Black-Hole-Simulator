@@ -800,6 +800,15 @@ final class Renderer {
         gas = Renderer.gasTexture(dev, (8, 8, 8), mips: 1); light = gas; baked = ([], nil)
     }
     /// brightness-weighted mean brightness of the gas, raised by how much of the frame it lights up
+    // the radio view's 230 GHz flux, from the mean brightness temperature over the picture (reduce's sums, in the radio view T_b),
+    // for the readout: meanTb (10⁹ K) and the picture's height over width
+    var meanTb = 0.0, radioAspect = 1.0
+    func noteRadio(_ b: MTLBuffer) {
+        let n = Renderer.mapW * Renderer.mapH, p = b.contents().bindMemory(to: SIMD2<Float>.self, capacity: n)
+        var s = 0.0; for i in 0..<n { s += Double(p[i].x) }
+        if s.isFinite { meanTb = s / Double(n) }
+        if let h = hdr { radioAspect = Double(h.height) / Double(h.width) }
+    }
     func reading(_ b: MTLBuffer) -> Double {
         let n = Renderer.mapW * Renderer.mapH, p = b.contents().bindMemory(to: SIMD2<Float>.self, capacity: n)
         var s = D2(); for i in 0..<n { s += D2(p[i]) }
@@ -923,6 +932,7 @@ final class Viewport: NSObject, MTKViewDelegate {
                     if c.grow(n) && gen == s.traces { if c === s.full { s.rowsDone = 0 } else { s.last = nil } }
                 }
                 s.r.expose(s.r.reading(sums), dt: dt)
+                if cfg.hot { s.r.noteRadio(sums) }
                 s.gpuMs += 0.1 * (t * 1e3 - s.gpuMs)
                 if settled && t > 0 && (t > s.budget * 1.07 || t < s.budget * 0.85) { s.samples = min(max(s.samples * (t > s.budget ? 0.97 : 1.01), prefs.samples), 30) }
                 if traced && t > 0 {   // steer the resolution towards the time budget, quick to drop, slow to climb, so it doesn't hunt

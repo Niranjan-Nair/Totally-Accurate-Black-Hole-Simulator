@@ -1711,7 +1711,7 @@ kernel void reduce(texture2d<float> hdr [[texture(0)]], texture2d<float, access:
     float3 c = 0.0; float2 s = 0.0;
     for (uint y = lo.y; y < hi.y; y++) for (uint x = lo.x; x < hi.x; x++) {
         float4 t = hdr.read(uint2(x, y)); float Y = t.w / u.film.x;
-        c += t.xyz; s += float2(Y * Y, Y);
+        c += t.xyz; s += HOT > 0.0 ? float2(t.x, 0.0) : float2(Y * Y, Y);   // (the radio view: T_b's sum for its flux; no exposure to meter)
     }
     float n = float((hi.x - lo.x) * (hi.y - lo.y));
     out.write(float4(c / n, 1), id); sums[id.y * dim.x + id.x] = s / n;
