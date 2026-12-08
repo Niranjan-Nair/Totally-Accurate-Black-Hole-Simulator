@@ -1023,3 +1023,24 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Steps: thin 0.07 → 0.08 M; thick 0.06 → 0.06 M. The fastest cells are now set by sound speed plus inflow at the inner edge
   (thin: r 6.7, |v| 2.8 c_s; thick: r 6.1, |v| 1.5 c_s, v_A 1.4 c_s), where orbits are quickest: little left to gain there
   without moving the inner edge out. A small win; kept since it changes nothing outside the zones.
+
+## 3-D gas, step 38 (feature): β₂, the polarisation pattern, for step 36's M87* fit
+- `--polstats` now also gives β₂ (Palumbo, Wong & Prather 2020): Σ P e^{−2iφ} / Σ I within 40 µas, from the 20 µas image. Its
+  phase is unchanged by rotating the picture and flips sign in a mirror; 0° is a radial EVPA pattern, ±180° an azimuthal one.
+  Tick angle χ and position φ are both anticlockwise from the screen's x axis; on the sky both are from north through east, and
+  the 90° shifts cancel. The M87* preset looks from above the spin axis, so its flow turns anticlockwise on screen: the mirror of
+  M87* (clockwise on the sky), and EHT 2021 Paper VIII's −163° to −129° maps to +129° to +163° here.
+- The fit (β 4, R_high 20, n_e0 6.3×10⁴, thick 3-D flow):
+
+  | orbit | |β₂| | arg β₂ |
+  |---|---|---|
+  | 10 | 0.063 | +33° |
+  | 12 | 0.071 | +59° |
+  | 14 | 0.068 | +17° |
+  | EHT 2017 (mirrored) | 0.04–0.07 | +129° to +163° |
+
+  **The amplitude matches; the phase doesn't, by ~100°.** The pattern is mostly radial EVPAs, as synchrotron gives from a field
+  wound round the hole; the thick flow's field is toroidal (B_φ/B_r ~3–4, step 29). The EHT's near-azimuthal pattern needs strong
+  poloidal (vertical) field threading the flow, as in magnetically arrested discs, which Paper VIII favours on exactly this
+  measure. This model has no such flux: a periodic wedge's net vertical field (β = 1600 at the start) is weak. So step 36's fit
+  matches flux and fractional polarisation but not the pattern. Next for this: a MAD-like start (strong net vertical flux).

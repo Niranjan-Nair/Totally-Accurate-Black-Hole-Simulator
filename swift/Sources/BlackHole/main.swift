@@ -304,7 +304,21 @@ func renderStill(_ path: String) -> Never {
             for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let yy = y + k; if yy >= 0 && yy < hh { v += ker[k + rad] * t[yy * w + x] } }; o[y * w + x] = v / ks } }
             return o
         }
-        let (n0, m0) = stats(I, Q, U), (n1, m1) = stats(blur(I), blur(Q), blur(U))
+        let (n0, m0) = stats(I, Q, U), bI = blur(I), bQ = blur(Q), bU = blur(U), (n1, m1) = stats(bI, bQ, bU)
+        // β₂ (Palumbo, Wong & Prather 2020): the polarisation's m = 2 Fourier mode round the ring, Σ P e^{−2iφ} / Σ I, within 40 µas of
+        // the hole, from the 20 µas image. Its phase is unchanged by turning the picture; a mirror flips its sign. χ and φ are both taken
+        // anticlockwise from the screen's x axis (the ticks' convention): on the sky both are from north through east, each 90° on,
+        // and the shifts cancel in P e^{−2iφ}. EHT 2021 Paper VIII, M87* 2017: |β₂| 0.04–0.07, arg β₂ −163° to −129°, for a flow
+        // turning clockwise on the sky; one turning anticlockwise, as from above its spin axis, gives the mirror, +129° to +163°
+        var br = 0.0, bi = 0.0, si = 0.0
+        let rmax = 40 / pixUas, cx = Double(w) / 2, cy = Double(hh) / 2
+        for y in 0..<hh { for x in 0..<w {
+            let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), rho = (dx * dx + dy * dy).squareRoot(); guard rho <= rmax else { continue }
+            let i = y * w + x, ph = atan2(dy, dx), c = cos(2 * ph), sn = sin(2 * ph)
+            br += bQ[i] * c + bU[i] * sn; bi += bU[i] * c - bQ[i] * sn; si += bI[i]
+        } }
+        let b2 = (br * br + bi * bi).squareRoot() / max(si, 1e-30), b2arg = atan2(bi, br) * 180 / Double.pi
+        print(String(format: "beta2: |β₂| %.3f, arg β₂ %+.0f° (EHT 2017 M87*: 0.04–0.07, −163° to −129° clockwise on the sky; +129° to +163° mirrored)", b2, b2arg))
         print(String(format: "polarisation: net |m| %.1f%%, ⟨|m|⟩ %.1f%% per pixel (%.2f µas), %.1f%% at 20 µas (EHT 2017 M87*: net 1–3.7%%, ⟨|m|⟩ 5.7–10.7%%)", 100 * n0, 100 * m0, pixUas, 100 * m1))
     }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
