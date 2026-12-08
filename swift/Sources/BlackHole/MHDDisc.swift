@@ -150,6 +150,10 @@ final class MHDDisc {
         }
         mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / max(s, 1e-6);   // (density-weighted: the thin layers above count for their mass)
         mean[2 * n.x + int(i)] = sqrt(b2 / float(n.y * n.z));   // (the field's rms: it was in the comment above until step 46, so never set)
+        // ρ's long-run mean, an exponential average with weight p.alpha (the time since the last map over τ; 1 the first time): the
+        // map's density is over this, so the ring's own swings in how much gas it holds (the accretion rate's) reach the picture
+        float m = mean[i], lr = mean[3 * n.x + int(i)];
+        mean[3 * n.x + int(i)] = (p.alpha >= 1.0 || !(lr > 0.0)) ? m : lr + p.alpha * (m - lr);
     }
     kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
                         texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> fieldOut [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
@@ -168,7 +172,7 @@ final class MHDDisc {
         fieldOut.write(float4(bl / hz / rms, sqrt(ql / hz) / rms), id);
         fieldOut.write(float4(bu / hz / rms, sqrt(qu / hz) / rms), uint2(id.x + uint(n.x), id.y));
         float vm = mean[n.x + int(id.x)];   // (y: the speed round the orbit, over its ring's mean, less 1: the node's ε)
-        out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6), v / max(s, 1e-6) / vm - 1.0, 0.0, 0.0), id);
+        out.write(float4(s / float(n.z) / max(mean[3 * n.x + int(id.x)], 1e-6), v / max(s, 1e-6) / vm - 1.0, 0.0, 0.0), id);
     }
     kernel void discStep(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const C *base [[buffer(2)]], device C *out [[buffer(3)]],
                          uint3 id [[thread_position_in_grid]]) {
@@ -281,7 +285,7 @@ final class MHDDisc {
         rateK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRate")!)
         rowMeanK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRowMean")!)
         mapK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discMap")!)
-        means = dev.makeBuffer(length: n.0 * 12, options: .storageModePrivate)!
+        means = dev.makeBuffer(length: n.0 * 16, options: .storageModePrivate)!   // (per ring: ρ, v_φ, |B| rms, ρ's long-run mean)
         best = dev.makeBuffer(length: 4, options: .storageModeShared)!
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }
@@ -338,11 +342,14 @@ final class MHDDisc {
     /// For the app: queue one batch of steps without waiting, sized to about `budget` seconds of GPU time from the last finished
     /// batch's own time per step (10 steps the first time), the step from the last finished batch's rate scan. Returns false while the
     /// previous batch is still running (nothing queued: the gas then runs slower, the frame isn't held)
+    var lastMapT = -Double.infinity   // (the disc time of the last map: for the long-run mean's weight)
     @discardableResult func tick(budget: Double, cfl: Double = 0.3, map: MTLTexture? = nil, fieldMap: MTLTexture? = nil) -> Bool {
         guard !inFlight, t.isFinite else { return false }
         if let map {   // (the finished state, into the picture's map, first: the steps then overwrite the buffers)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: 0, cs: Float(cs), ch: 0, alpha: 0, stage: 0, va2: 0, bz0: 0, zone: 0, fargo: 0, pad0: 0)
+            // (the long-run mean's weight: τ = 5 orbits at R = 10; 1 on the first map)
+            p.alpha = lastMapT.isFinite ? Float(min(1, max(0, t - lastMapT) / (5 * 2 * Double.pi / MHDDisc.omega(10)))) : 1; lastMapT = t
             e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(means, offset: 0, index: 4)
             e.setComputePipelineState(rowMeanK); e.dispatchThreads(MTLSize(width: n.0, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
             e.setComputePipelineState(mapK); e.setTexture(map, index: 0); e.setTexture(fieldMap ?? map, index: 1)

@@ -1167,3 +1167,19 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - Why, most likely: the map gives each radius's density over its own ring's mean, so the accretion rate's swings, the main
   source of variability in those simulations, are divided out; and the 3-D ring covers only R 6.6–17 (r 2.2–5.8 M here).
   Next for this: keep the ring's mean density's change in time (over its long-run mean) in the map.
+
+## 3-D gas, step 48 (feature): the ring's accretion swings reach the picture
+- The map's density is now each column's over its ring's *long-run* mean (an exponential average over τ = 5 orbits at R = 10,
+  kept on the GPU beside the other ring means), not over the ring's mean at that moment: how much gas each ring holds, which
+  swings with the inflow, now shows. Both views use it (the thin disc's deepFactor and the radio view's clumps).
+- Sgr A* light curve, as step 47 (12 orbits, then 36 pictures ~30 M apart, 1088 M):
+
+  | | mean | σ/μ overall | M₃ (530 M windows) |
+  |---|---|---|---|
+  | step 47 (ring's mean at the moment) | 1.905 Jy | 0.015 | 0.009, 0.019 |
+  | now (long-run mean) | 1.869 Jy | 0.033 | 0.023, 0.018 |
+  | Sgr A* 2017 (Wielgus et al. 2022) | 2.4 Jy | | 0.03–0.05 |
+
+  Closer, still a little low. What's left out: the 3-D ring covers only r 2.2–5.8 M here (outside it, the noise's clumps are
+  fixed in time), the field's swings in strength over the ring's long-run rms are still divided out, and no flares (the hotspot
+  is a separate setting).
