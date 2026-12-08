@@ -1531,3 +1531,14 @@ agreement with Ricci et al. is not a test.
   printed line but the run time).
 - Times, with the machine heavily loaded (load average 60–73, so indicative): stage 1 3.9 → 1.0–1.2 s; Sgr A* in all
   ~12 → ~8 s. The Compton tests pass.
+
+## Corona (feature): the compact corona's light bent by the hole
+- `Lamppost` (KerrPhysics) traces photons from a source on the axis at height h, isotropic in its static frame, along Kerr
+  geodesics (Kerr.geodesicRHS, as Returning does) to the disc, the hole or infinity: the shares, the reflection fraction
+  R = (onto the disc)/(escaping) as Dauser et al. (2016) define it, and the energy each disc ring's gas receives.
+  New test: shares sum to 1; a source at 100 M above a large disc sees R = 1 ± 0.08; R rises as it comes down onto a hole
+  of spin 0.998: h 20 → 1.17, 10 → 1.44, 5 → 2.06, 3 → 3.25, 2 → 5.80 (hole 0.3–14% at h 2–3), the light bending of
+  Miniutti & Fabian (2004) and Dauser et al. (2013, 2016). Their exact values aren't compared here.
+- `--lamp` now uses it for the corona's light onto the disc (`--flatlamp` for flat space); what the disc sends back up stays
+  flat. Γ moves by +0.01 to +0.05 (softer, as bending predicts): with a compact corona most seed photons are the disc's own,
+  not its returned irradiation, so the geometry's Γ ≈ 2.0–2.5 (spin 0.6) and 2.4–3.0 (spin 0.9) stand. 146 tests pass.

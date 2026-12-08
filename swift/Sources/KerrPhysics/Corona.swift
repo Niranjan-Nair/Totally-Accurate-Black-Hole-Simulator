@@ -154,7 +154,7 @@ public enum Corona {
     /// The quasar's spectrum for `supply` M☉/yr onto a hole of `mSun`, spin `a`. nil when there is no thin disc reaching inside the
     /// corona (a hot flow's own Comptonization isn't modelled here).
     public static func sed(supply: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0, kTe: Double = assumedKTe,
-                           size rMin: Double = size, albedo alb: Double = albedo, lamp: (h: Double, rs: Double)? = nil) -> SED? {
+                           size rMin: Double = size, albedo alb: Double = albedo, lamp: (h: Double, rs: Double)? = nil, bending: Bool = true) -> SED? {
         let s = Accretion.state(supply: supply, mSun: m, a: a, q: q, j: j)
         guard s.thinDisc, s.truncation < rMin, supply > 0 else { return nil }
         let G = Accretion.G, c = Accretion.c, rg = G * m * Accretion.mSun / (c * c)
@@ -193,19 +193,23 @@ public enum Corona {
             // f L/2 from the rings inside R_c as above:  L_seed = S₁ + S₂ L_out,  L_out = L_seed + f L/2  ⇒  L_out = (S₁ + f L/2)/(1 − S₂).
             // Light bending, which sends more of the corona's light onto the inner disc, is left out.
             let H = lp.h * rg, Rs = min(lp.rs, lp.h) * rg
+            // with `bending`, the corona's light onto the disc is traced along Kerr geodesics (Lamppost): its share per unit area
+            // and its energy in the gas's frame, in place of flat space's h/4πd³; what the disc sends back up stays flat-space
+            let lpost = bending ? Lamppost(h: lp.h, a: a, q: q, rIn: r0, rOut: min(r1, 1e5)) : nil
+            func irr(_ r: Double, _ d3: Double) -> Double { lpost.map { $0.depositPerArea(r) / (rg * rg) } ?? H / (4 * Double.pi * d3) }
             var s1 = 0.0, s2 = 0.0
             let own = rings.map { g -> Double in g.r <= rc ? g.l / g.w * lSeed / lcd : g.l / g.w }   // (each face's own flux, the inner rings less the corona's share)
             for (i, g) in rings.enumerated() {
                 let R = g.r * rg, d2 = R * R + H * H, d3 = d2 * d2.squareRoot(), a1 = g.w / 2, cap = Rs * Rs * H / d3
                 s1 += own[i] * a1 * cap
-                s2 += (1 - alb) * H / (4 * Double.pi * d3) * a1 * cap
+                s2 += (1 - alb) * irr(g.r, d3) * a1 * cap
             }
             guard s2 < 1 else { return nil }
             let lo = (s1 + f * L / 2) / (1 - s2), ls = s1 + s2 * lo
             (lOutU, lSeedU, gainU) = (2 * lo, 2 * ls, lo / ls)
             seedRings = rings.enumerated().map { (i, g) in
                 let R = g.r * rg, d2 = R * R + H * H, d3 = d2 * d2.squareRoot()
-                let fl = own[i] + (1 - alb) * lo * H / (4 * Double.pi * d3)
+                let fl = own[i] + (1 - alb) * lo * irr(g.r, d3)
                 return (t: pow(fl / Accretion.sigmaSB, 0.25), w: g.w * Rs * Rs * H / d3)   // (both faces' coronae: weights over both faces)
             }
         }

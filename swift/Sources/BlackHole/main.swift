@@ -37,7 +37,7 @@ if args.contains("--qsed") {
     // --lamp h,R_s: a compact corona, a sphere of radius R_s at height h (r_g), instead of the slab
     let lampV = CommandLine.arguments.firstIndex(of: "--lamp").flatMap { i in i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1].split(separator: ",").compactMap { Double($0) } : nil }
     let lamp: (h: Double, rs: Double)? = lampV.flatMap { $0.count == 2 ? (h: $0[0], rs: $0[1]) : nil }
-    guard let q = Corona.sed(supply: sup, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, kTe: num("--kte", Corona.assumedKTe), lamp: lamp) else {
+    guard let q = Corona.sed(supply: sup, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, kTe: num("--kte", Corona.assumedKTe), lamp: lamp, bending: !CommandLine.arguments.contains("--flatlamp")) else {
         print(String(format: "No thin disc reaches inside %.0f M at %.3g M☉/yr onto %.3g M☉: no disc–corona spectrum (a hot flow isn't modelled here)", Corona.size, sup, cfg.mass)); exit(0)
     }
     print(String(format: "Quasar SED: %.3g M☉, spin %.2f, fed %.3g M☉/yr: L = %.3g erg/s (rings), %.3g L_Edd", cfg.mass, cfg.spin, sup, q.lDisc, q.eddington))
