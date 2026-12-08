@@ -947,3 +947,33 @@ Iterations alternate between performance and features; each is pushed to the `ex
   stars (`shots/30-m87-visible.png`). The radio view is unchanged (M87* 0.51 Jy). Only those two: Cyg X-1's assumed 2% sits just
   under ṁ_crit, and whether its disc is truncated is disputed, so it keeps its disc. `--visible` renders a preset with the radio
   view off.
+
+## 3-D gas, step 34 (feature): the radio view's field from a thick 3-D flow; Faraday rotation decides M87*'s polarisation
+- With the 3-D gas and the radio view both on, the app now runs step 30's thick flow (H/r = 0.2 at r = 10, β = 1600 at the start,
+  96 × 64 × 64, 16 cells per H) and the radio view takes its field from that (by hemisphere, as step 25), not from the thin ring.
+  Switching between the views makes the other ring afresh; the thick one gets the double warm-up budget for 8 orbits (its MRI peaks
+  at 5–9). Stills: `--deep N` takes the thick ring when the preset or look is in the radio view. 12 orbits: 48 s.
+- **Correction to step 33:** its Alfvén-speed ceiling of 3 never reached the app (the edit's anchor didn't match, unnoticed). Now
+  in `forApp` for both rings; the thin ring's step goes from 0.04 M to 0.07 M.
+- M87* at 230 GHz after 12 orbits of the thick flow (preset: β = 10, R_high = 160, n_e0 fitted to 0.5 Jy):
+
+  | | flux | net |m| | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|
+  | thick flow, as the preset is | 0.506 Jy | 0.2% | 0.6% |
+  | the same, Faraday rotation off (`BH_NOFARADAY`, test only) | — | 1.4% | 9.3% |
+  | thin-ring 2-D field, no 3-D gas | — | 0.3% | 2.8% |
+  | EHT 2017 | 0.5 Jy | 1–3.7% | 5.7–10.7% |
+
+  The thick flow's field itself gives polarisation inside the EHT range; internal Faraday rotation scrambles it to under 1%. That
+  is what EHT 2021 Paper VIII found for weakly magnetised (SANE-like) models with cold electrons; strongly magnetised (MAD) models
+  pass. Here, with R_high = 20 and n_e0 refitted towards 0.5 Jy:
+
+  | β (hot flow) | n_e0 | flux | net |m| | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|---|
+  | 10 | 3×10⁵ | 0.90 Jy | 0.2% | 0.8% |
+  | 3 | 3×10⁴ | 0.28 Jy | 1.1% | 15.9% |
+  | 1 | 5×10³ | 0.14 Jy | 1.2% | 16.2% |
+
+  Weak field: Faraday-depolarised below the EHT range; strong field: above it; the EHT's values lie between β = 3 and 10. The same
+  ordering as Paper VIII's, from this model. Not fitted further, and the preset is unchanged (a refit of β, R_high and n_e0 together
+  would also have to keep the ring's size and flux).

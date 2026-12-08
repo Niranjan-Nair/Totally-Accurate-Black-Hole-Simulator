@@ -918,7 +918,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                     // Faraday rotation: the thermal electrons turn (Q, U) by ρ_V = 4.73×10⁴ n B∥ / ν'² f(Θ) per cm in the flow's frame
                     // (RM = 0.81 rad m⁻² per cm⁻³ μG pc, cold; relativistic electrons turn it less, by f = K₀(1/Θ)/K₂(1/Θ) ≈ ln(1.12Θ)/2Θ²:
                     // Shcherbakov 2008; Dexter 2016), with B∥ the field along the light there. Nothing set: it follows from n, B and Θ.
-                    rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
+                    if (FARADAY) rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
                     // of the screen's directions, the one whose κ is a real multiple of the emitted κ
                     float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
                     qu += w * float2(cos(2.0 * chi), sin(2.0 * chi));
@@ -944,7 +944,7 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                     if (POL > 0.0 && ww > 0.0) {
                         float4 uc = fromBL(x, float4(ut, ut * vr, 0.0, ut * om), r), bc = fromBL(x, bBL, r), ul = lowerChart(x, uc, r), kl = lowerChart(x, k4, r);
                         float2 ke = kappaWP(x, r, k4, epsilon3(ul, kl, lowerChart(x, bc, r)));
-                        rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
+                        if (FARADAY) rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
                         float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
                         qu += ww * float2(cos(2.0 * chi), sin(2.0 * chi));
                     }

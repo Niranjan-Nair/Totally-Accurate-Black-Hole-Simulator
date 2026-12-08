@@ -120,7 +120,7 @@ func renderStill(_ path: String) -> Never {
     if args.contains("--quiet") { cfg.stir = 0; cfg.magnet = cfg.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
     if args.contains("--untiled") { Renderer.tiled = false }
     if cfg.deep {   // --deep N: the 3-D gas, N orbits at r = 10 M before the picture (4 by default: turbulent by 2–3)
-        if let disc = MHDDisc.forApp(dev: renderer.dev) {
+        if let disc = MHDDisc.forApp(dev: renderer.dev, thick: cfg.hot) {
             let orbits = num("--deep", 4), t0 = Date()
             disc.advance(by: orbits * 2 * Double.pi / MHDDisc.omega(10))
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)

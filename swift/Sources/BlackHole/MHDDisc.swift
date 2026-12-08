@@ -17,6 +17,7 @@ final class MHDDisc {
     static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
     var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
     var strat = false   // vertical gravity (a stratified disc)
+    var thick = false   // the radio view's thick flow (forApp), not the thin ring
     var steady = false  // (stratified) the steady accretion disc's profile, ρ₀ ∝ r^−3, not a flat one (step 32)
     let n: (Int, Int, Int), r0: Double, dr: Double, dphi: Double, dz: Double, cs: Double
     var buf: [MTLBuffer], cur = 0, t = 0.0, steps = 0, vAmax = 10.0, bz0 = 0.0, zone = 1.0   // (zone: the damping zones' width, M)
@@ -280,8 +281,9 @@ final class MHDDisc {
     }
     var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
     func r(_ i: Int) -> Double { r0 + (Double(i) + 0.5) * dr }
+    static let warmOrbitsThick = 8.0   // (β = 1600: the MRI peaks at orbits 5–9, step 30)
     static let warmOrbits = 3.5   // (β = 400: the MRI peaks an orbit later than at 80)   // the app gives it twice the budget until it's this many orbits (at r = 10) in
-    var warm: Bool { t >= MHDDisc.warmOrbits * 2 * Double.pi / MHDDisc.omega(10) }
+    var warm: Bool { t >= (thick ? MHDDisc.warmOrbitsThick : MHDDisc.warmOrbits) * 2 * Double.pi / MHDDisc.omega(10) }
     static func omega(_ r: Double) -> Double { 1 / (r.squareRoot() * (r - 2)) }   // (Paczyński–Wiita: v_φ² = r/(r − 2)²)
 
     /// the fastest signal crossing a cell, per unit time, over the grid
@@ -580,13 +582,19 @@ final class MHDDisc {
 
     /// The app's 3-D gas (Settings.deep): the turbulent ring of --mridiscturb (r 6–18 M in Paczyński–Wiita gravity, a quarter of the
     /// orbit, h = 0.1, β = 80), started from weak noise (1% of c_s): turbulent by ~2 orbits at r = 10
-    static func forApp(dev: MTLDevice) -> MHDDisc? {
-        // stratified (vertical gravity, ±2H, 32 heights: 8 per H; step 25), unless BH_DEEPFLAT: the unstratified slab, 16 heights
-        let flat = ProcessInfo.processInfo.environment["BH_DEEPFLAT"] != nil
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = (flat ? 1 : 4) * cs / om, vA = (2.0 / 400).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
-        let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : 32))
+    static func forApp(dev: MTLDevice, thick: Bool = false) -> MHDDisc? {
+        // stratified (vertical gravity, ±2H, 32 heights: 8 per H; step 25), unless BH_DEEPFLAT: the unstratified slab, 16 heights.
+        // thick (step 34, for the radio view's hot flow): H/r = 0.2 at r = 10, β = 1600, 64 heights (16 per H): step 30's thick flow,
+        // whose turbulence lasts, where β = 80 or 400 decays
+        let flat = !thick && ProcessInfo.processInfo.environment["BH_DEEPFLAT"] != nil
+        let rT = 10.0, om = omega(rT), h = thick ? 0.2 : 0.1, cs = h * rT * om, Lz = (flat ? 1 : 4) * cs / om
+        let vA = (2.0 / (thick ? 1600 : 400)).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
+        let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : thick ? 64 : 32))
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
-        disc.bz0 = vA; disc.strat = !flat
+        disc.bz0 = vA; disc.strat = !flat; disc.thick = thick
+        // (the Alfvén-speed ceiling, 3 c_s rather than 10 (step 33): the thin corona above the inner edge, where it binds, set the
+        // step; at 3 the ring takes half the steps for the same orbits, its stresses within run-to-run scatter)
+        disc.vAmax = 3
         if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { disc.vAmax = v }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
