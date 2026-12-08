@@ -1112,3 +1112,13 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the cost is the full calls inside ~20 M, where the steps are short. Left at 60 M.
 - What's left to try: fewer full calls inside (a step limit set by the flow's own gradients rather than 0.1 r), or caching the
   per-position quantities (density, temperature, field) that don't depend on the ray in a 3-D texture each frame.
+
+## 3-D gas, step 44 (feature): the radio view's lumps come from the simulated flow
+- With the 3-D gas on, the radio view's clumps were still the noise texture's (log-normal, HTURB); only the field came from the
+  3-D flow. Now, over the 3-D ring's radii (the same fade-in weight as the field), the clump factor is the thick flow's own
+  column density over its ring's mean, as the visible view's deepFactor already does for the thin disc.
+- M87* (step 36's fit, thick flow after 12 orbits): the grainy noise gives way to the flow's own large lopsided arcs and streaks
+  (`shots/33-radio-sim-density.png`, noise left, simulated right).
+- The noise's lumps averaged above 1 (a log-normal's mean is e^{σ²/2} its median), so the flux fell 0.51 → 0.385 Jy; refitted
+  n_e0 6.3×10⁴ → 7.2×10⁴: 0.514 Jy, ⟨|m|⟩ 7.7% at 20 µas (EHT 5.7–10.7%), net 0.9% (EHT 1–3.7%), |β₂| 0.064 (EHT 0.04–0.07),
+  arg β₂ +59° (step 40: the toroidal field's; the EHT needs vertical). All but the phase in or at the EHT's ranges.
