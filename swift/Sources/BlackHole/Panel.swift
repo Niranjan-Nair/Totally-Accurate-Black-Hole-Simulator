@@ -44,6 +44,13 @@ final class Control: ObservableObject {
         viewport.flight = f
     }
 
+    /// The template quasar (Settings.quasarTemplate)
+    func quasar() {
+        let (l, f) = look.quasarTemplate()
+        look = l
+        viewport.flight = f
+    }
+
     // ── wallpapers ──
     func add() {
         var n = 1; while saved.wallpapers.contains(where: { $0.name == "My View \(n)" }) { n += 1 }
@@ -227,7 +234,11 @@ struct PanelView: View {
             Toggle("Hot flow, seen in radio", isOn: $m.look.hot).toggleStyle(.switch).controlSize(.small).help("In place of the thin disc: a thick, faint, two-temperature flow seen at 230 GHz, as the Event Horizon Telescope sees M87* and Sgr A*")
             HStack {
                 Text("Real black holes"); Spacer()
-                Menu("Choose") { ForEach(Sources.all.indices, id: \.self) { i in Button(Sources.all[i].name) { m.preset(Sources.all[i]) } } }.fixedSize()
+                Menu("Choose") {
+                    ForEach(Sources.all.indices, id: \.self) { i in Button(Sources.all[i].name) { m.preset(Sources.all[i]) } }
+                    Divider()
+                    Button("Template: a quasar") { m.quasar() }.help("A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M: the inputs only")
+                }.fixedSize()
             }.help("Their measured mass, spin, tilt and feeding. M87* and Sgr A*: as the EHT saw them")
             if m.look.hot {
                 slider("Frequency", log($m.look.nu), 10...12, "") { String(format: "%.0f GHz", pow(10, $0) / 1e9) }

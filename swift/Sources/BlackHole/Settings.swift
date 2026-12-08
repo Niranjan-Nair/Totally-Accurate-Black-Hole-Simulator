@@ -101,6 +101,17 @@ struct Settings: Codable, Equatable {
         return (l.sane, Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180))
     }
 
+    /// A template: a heavy, fast-spinning hole fed generously, nothing more. The inputs only (mass, spin, gas supply, how far out the
+    /// gas lies, no magnetic flux carried in): what it becomes (the disc's temperature, thickness and edge, its brightness and blue
+    /// magnitude) is left to the physics, as with any supply. Seen from 1400 M, 20° above
+    /// the disc's plane, to take in its 1000 M.
+    func quasarTemplate() -> (Settings, Flight) {
+        var l = self
+        l.mass = 1e9; l.spin = 0.9; l.charge = 0; l.supply = 5; l.fed = []; l.flux = 0; l.edge = 1000
+        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false   // (no diagnostic overlays)
+        return (l.sane, Flight(dist: 1400, tilt: 20 * .pi / 180))
+    }
+
     /// The flux that reaches the hole, of what the gas carries (`flux`): a thin disc reaching the hole drags in only about H/R of it
     /// (KerrPhysics Jet.holeFlux)
     var holeFlux: Double {

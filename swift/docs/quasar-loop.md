@@ -1563,3 +1563,9 @@ agreement with Ricci et al. is not a test.
   over its value at the ring radius, and blurring alone fills an empty ring's centre. An infinitely thin, empty ring gives
   f_c = 0.29 at 42 µas (0.36 at 40, 0.22 at 44; checked numerically). So 0.29 is an empty centre, 0.57 was a filled one, and
   Sgr A*'s 0.08 at 53.5 µas (empty-ring value ≈ 0.06) is empty too. The EHT's f_C is from model fits, not this image measure.
+
+## Template quasar
+- Panel → Radio view → "Real black holes" → "Template: a quasar" (and `--quasar` for stills): a 10⁹ M☉ hole at spin 0.9, fed
+  5 M☉ a year, gas out to 1000 M, no flux carried in, seen from 1400 M at 20° above the plane, overlays off. Inputs only;
+  the physics gives 0.46 L_Edd (0.23 of Eddington's feeding rate), 5.8×10⁴⁶ erg/s, a thin disc to the ISCO, Toomre Q < 1
+  beyond 1231 M, and an absolute magnitude of −25.5 at 4400 Å. `shots/39-template-quasar.png`.

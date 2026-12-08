@@ -22,6 +22,7 @@ if let n = opt("--preset") {
     if let v = opt("--jet").flatMap(Double.init) { cfg.jet = v }   // (the jet sheath's strength, over the preset's)
     if args.contains("--visible") { cfg.hot = false }   // (the preset's hole in visible light, the radio view off)
 }
+if args.contains("--quasar") { let (l, f) = cfg.quasarTemplate(); cfg = l; presetFlight = f }   // (the panel's template quasar)
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
 let wallStill = opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
 if let w = wallStill { cfg = w.look.sane; prefs.gas = Saved.load().wall.gas }
