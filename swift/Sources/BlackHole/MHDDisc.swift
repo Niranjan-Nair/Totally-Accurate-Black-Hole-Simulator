@@ -295,6 +295,33 @@ final class MHDDisc {
     func r(_ i: Int) -> Double { r0 + (Double(i) + 0.5) * dr }
     static let warmOrbitsThick = 8.0   // (β = 1600: the MRI peaks at orbits 5–9, step 30)
     static let warmOrbits = 3.5   // (β = 400: the MRI peaks an orbit later than at 80)   // the app gives it twice the budget until it's this many orbits (at r = 10) in
+    // The warmed-up state on disk (step 50): the ring is the same from its seed every time, so the app keeps it once past its
+    // warm-up and starts from it after, not from the quiet disc (the thick ring's 8 orbits took ~5 minutes of the app's budget).
+    // Keyed by thin/thick, the grid and this version: bump it whenever the ring's physics or set-up changes. BH_NOSTATE: off
+    static let stateVersion = 50
+    var saved = false
+    var stateURL: URL? {
+        guard ProcessInfo.processInfo.environment["BH_NOSTATE"] == nil,
+              let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Black Hole") else { return nil }
+        return dir.appendingPathComponent("gas3d-\(thick ? "thick" : "thin")-\(n.0)x\(n.1)x\(n.2)-v\(MHDDisc.stateVersion).bin")
+    }
+    func saveState() {
+        guard !inFlight, !saved, let url = stateURL else { return }
+        saved = true
+        var tt = t, d = Data(bytes: &tt, count: 8)
+        d.append(Data(bytes: buf[cur].contents(), count: buf[cur].length))
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? d.write(to: url, options: .atomic)
+    }
+    @discardableResult func loadState() -> Bool {
+        guard !inFlight, let url = stateURL, let d = try? Data(contentsOf: url), d.count == 8 + buf[cur].length else { return false }
+        d.withUnsafeBytes { raw in
+            t = raw.load(as: Double.self)
+            buf[cur].contents().copyMemory(from: raw.baseAddress! + 8, byteCount: buf[cur].length)
+        }
+        saved = true; lastRate = 0
+        return t.isFinite
+    }
     var warm: Bool { t >= (thick ? MHDDisc.warmOrbitsThick : MHDDisc.warmOrbits) * 2 * Double.pi / MHDDisc.omega(10) }
     static func omega(_ r: Double) -> Double { 1 / (r.squareRoot() * (r - 2)) }   // (Paczyński–Wiita: v_φ² = r/(r − 2)²)
 

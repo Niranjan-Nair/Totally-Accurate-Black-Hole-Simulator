@@ -1199,3 +1199,14 @@ Iterations alternate between performance and features; each is pushed to the `ex
   settling (the flux falls 1.88 → 1.16 Jy over ~500 M, then recovers to ~2.2 Jy by ~1900 M). After it, M₃ is 0.04–0.07: in
   the observed range or a little above, as published GRMHD models tend to be (EHT 2022 Paper V). Mean flux below the preset's
   fitted 2.4 Jy: not refitted, as the swings are as large as the gap.
+
+## 3-D gas, step 50 (performance): the warmed-up ring is kept on disk
+- Profiling the radio view further found nothing cheap left: M87*'s jet sheath costs nothing measurable (trace 39 ms with or
+  without it); the time is the flow's own synchrotron coefficients, which depend on each ray's Doppler shift, so they can't be
+  computed once per position.
+- Instead, the wait the app has every time: the 3-D gas's warm-up (thin ring 3.5 orbits; thick, for the radio view, 8 orbits,
+  ~5 minutes of the app's gas budget). The ring is the same from its seed each time, so once past its warm-up the app writes it
+  (cells and disc time) to Application Support/Black Hole/gas3d-{thin|thick}-<grid>-v50.bin (6.3 MB thin, 12.6 MB thick) and
+  starts from it on the next launch, or the next switch between the views. Nothing about the physics changes.
+- `--statecheck`: a thin ring warmed, saved, loaded into a fresh ring: same time (572.23 M), max cell difference 0, warm.
+  `MHDDisc.stateVersion` keys the files: bump it whenever the ring's physics or set-up changes. `BH_NOSTATE` turns it off.

@@ -35,6 +35,14 @@ if args.contains("--mridiscbench") { MHDDisc.bench(dev: MTLCreateSystemDefaultDe
 if args.contains("--mridiscturb") { MHDDisc.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: num("--orbits", 8)); exit(0) }
 if args.contains("--mridisc") { MHDDisc.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
 if args.contains("--mritest") { MHDBox.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }   // (the 3-D gas's check: MHD3D.swift)
+if args.contains("--statecheck"), let dev = MTLCreateSystemDefaultDevice() {   // (the 3-D gas's saved state: written and read back the same)
+    let a = MHDDisc.forApp(dev: dev)!
+    a.advance(by: (MHDDisc.warmOrbits + 0.1) * 2 * Double.pi / MHDDisc.omega(10)); a.saveState()
+    let b = MHDDisc.forApp(dev: dev)!, ok = b.loadState(), N = a.n.0 * a.n.1 * a.n.2
+    var diff: Float = 0; for i in 0..<N { let d = a.cells[i] - b.cells[i]; diff = max(diff, (d * d).sum()) }
+    print("statecheck: saved \(a.saved), loaded \(ok), t \(a.t) vs \(b.t), warm \(b.warm), max cell difference² \(diff), file \(a.stateURL?.lastPathComponent ?? "-")")
+    exit(0)
+}
 let renderer: Renderer
 do { renderer = try Renderer(shaderPath: shader) } catch { fputs("Could not start the renderer: \(error)\n", stderr); exit(1) }
 
