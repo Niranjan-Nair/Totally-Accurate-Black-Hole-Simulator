@@ -1183,3 +1183,19 @@ Iterations alternate between performance and features; each is pushed to the `ex
   Closer, still a little low. What's left out: the 3-D ring covers only r 2.2–5.8 M here (outside it, the noise's clumps are
   fixed in time), the field's swings in strength over the ring's long-run rms are still divided out, and no flares (the hotspot
   is a separate setting).
+
+## 3-D gas, step 49 (feature): the field's strength swings too; Sgr A*'s M₃ in the observed range
+- The radio view's field strength is now each half-column's rms over its ring's *long-run* rms (the same 5-orbit average as
+  step 48's density), so the field's own growth and decay reach the emission (B enters steeply at 230 GHz).
+- Sgr A* light curve, 12 orbits then 72 pictures ~30 M apart (2176 M, four 530 M windows):
+
+  | | mean | σ/μ overall | M₃ by window |
+  |---|---|---|---|
+  | step 48 (density only) | 1.869 Jy | 0.033 | 0.023, 0.018 |
+  | now (density and field) | 1.57 Jy | 0.164 | 0.132*, 0.044, 0.042, 0.073 |
+  | Sgr A* 2017 (Wielgus et al. 2022) | 2.4 Jy | | 0.03–0.05 |
+
+  *The first window is a start-up transient: the long-run means start from one moment at orbit 12, while the field is still
+  settling (the flux falls 1.88 → 1.16 Jy over ~500 M, then recovers to ~2.2 Jy by ~1900 M). After it, M₃ is 0.04–0.07: in
+  the observed range or a little above, as published GRMHD models tend to be (EHT 2022 Paper V). Mean flux below the preset's
+  fitted 2.4 Jy: not refitted, as the swings are as large as the gap.

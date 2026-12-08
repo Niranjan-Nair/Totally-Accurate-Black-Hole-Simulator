@@ -154,6 +154,8 @@ final class MHDDisc {
         // map's density is over this, so the ring's own swings in how much gas it holds (the accretion rate's) reach the picture
         float m = mean[i], lr = mean[3 * n.x + int(i)];
         mean[3 * n.x + int(i)] = (p.alpha >= 1.0 || !(lr > 0.0)) ? m : lr + p.alpha * (m - lr);
+        float bm = mean[2 * n.x + int(i)], lb = mean[4 * n.x + int(i)];   // (and the field's: its strength's swings show too)
+        mean[4 * n.x + int(i)] = (p.alpha >= 1.0 || !(lb > 0.0)) ? bm : lb + p.alpha * (bm - lb);
     }
     kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
                         texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> fieldOut [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
@@ -166,7 +168,7 @@ final class MHDDisc {
         // the field averaged through each half of the height (r, φ, z) over the ring's rms strength, the lower half in the left
         // n_r columns, the upper in the right: a stratified disc's toroidal field reverses across the midplane (the MRI dynamo), and
         // averaged through the whole height would mostly cancel; each half of the flow above and below takes its own side's
-        float rms = max(mean[2 * n.x + int(id.x)], 1e-12), hz = float(n.z / 2);
+        float rms = max(mean[4 * n.x + int(id.x)], 1e-12), hz = float(n.z / 2);   // (over the ring's long-run rms)
         // (w: each half-column's own rms over the ring's, the field's strength there; xyz's length is only how coherent it is through
         // the height, a turbulent field's mean mostly cancelling)
         fieldOut.write(float4(bl / hz / rms, sqrt(ql / hz) / rms), id);
@@ -285,7 +287,7 @@ final class MHDDisc {
         rateK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRate")!)
         rowMeanK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discRowMean")!)
         mapK = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discMap")!)
-        means = dev.makeBuffer(length: n.0 * 16, options: .storageModePrivate)!   // (per ring: ρ, v_φ, |B| rms, ρ's long-run mean)
+        means = dev.makeBuffer(length: n.0 * 20, options: .storageModePrivate)!   // (per ring: ρ, v_φ, |B| rms, and ρ's and |B| rms's long-run means)
         best = dev.makeBuffer(length: 4, options: .storageModeShared)!
         buf = (0..<3).map { _ in dev.makeBuffer(length: n.0 * n.1 * n.2 * 32, options: .storageModeShared)! }
     }
