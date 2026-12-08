@@ -1574,3 +1574,15 @@ agreement with Ricci et al. is not a test.
 - The template quasar's settings (10⁹ Suns, spin 0.9, 5 Suns a year, disc to 1000 M), 1788 × 1118, one sample a pixel,
   three runs with the machine lightly loaded: trace 7.9–11.3 ms, shade 3.3–4.4 ms, ~11–16 ms a frame: half the 33 ms of
   30 fps, so no change made. The corona's light-bending tracer (`--lamp`) costs ~0.01 s a spectrum.
+
+## M87* (feature check): what scrambles the MAD preset's polarisation
+- Vertical field share (`vert`, default 0.5), MAD preset, 0.503 Jy, ring 41.5 µas throughout:
+  | vert | ⟨|m|⟩ at 20 µas | |β₂| | arg β₂ |  — with Faraday off (test only): ⟨|m|⟩₂₀, |β₂|, arg β₂ |
+  | 0   | 1.9% | 0.015 | +18°  | 13.5%, 0.124, +30°  |
+  | 0.5 | 1.3% | 0.003 | +37°  | 11.6%, 0.102, +31°  |
+  | 3   | 1.1% | 0.006 | +88°  | 15.0%, 0.098, +141° |
+  EHT 2017: ⟨|m|⟩₂₀ 5.7–10.7%, |β₂| 0.04–0.07, arg β₂ about −163° to −127° (2021 papers VII, VIII).
+- So the emission's own pattern is in range (too polarised, if anything) and Faraday rotation inside the flow scrambles it:
+  with R_high 160 the midplane electrons are cool (R ≈ 80 at β = 1), and ρ_V ∝ n B K₀/K₂(1/Θ) is strong. No vertical share
+  brings the angle to the EHT's: the nearest, +141° at vert 3 without Faraday, is still ~60° off. Nothing changed: the fix is
+  the field and electron temperatures of an actual MAD (the 3-D gas, steps 34–52), not a parameter chosen to land on −145°.
