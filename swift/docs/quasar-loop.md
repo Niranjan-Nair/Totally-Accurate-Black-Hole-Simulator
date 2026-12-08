@@ -1515,3 +1515,11 @@ agreement with Ricci et al. is not a test.
   16th site's estimate ×16: 0.29 s (Sgr A*: 0.12 s). Pass 1 is unchanged.
 - M87*'s 2–10 keV over four seeds: before 7.05, 5.11, 5.40, 5.84 (mean 5.85); after 4.61, 4.82, 5.76, 6.00 (mean 5.30), ×10³⁹
   erg/s: the means differ by about one standard error, as seed noise alone would. Sgr A*'s 1.90×10³⁰ is unchanged to 1%.
+
+## Hot-flow spectrum check (feature): Sgr A*'s near-infrared against GRAVITY 2020
+- The comparison's ~1 mJy is confirmed: GRAVITY Collaboration 2020 (A&A 638, A2, "The Flux Distribution of Sgr A*") give a
+  dereddened median of 1.1 ± 0.3 mJy at 2.2 µm, and fluxes below 0.1 mJy are hardly ever seen. `--sed`'s 0.009 mJy is ~120×
+  below the median and ~10× below the faintest states: a thermal-only flow can't make Sgr A*'s infrared, at any moment.
+  That is the published conclusion too: its NIR needs a non-thermal tail on the electrons (e.g. κ distributions in the jet
+  sheath, Davelaar et al. 2018, from reconnection, as in PIC simulations). Adding one needs its share and slope from such
+  a published prescription; noted, not done.
