@@ -1136,3 +1136,22 @@ Iterations alternate between performance and features; each is pushed to the `ex
   the flow's turbulence vary on scales the steps undersample, so the sum along the ray converges slowly.
 - Kept at 0.1 r: ~5–7% short of converged in flux. The presets' densities were fitted at this step, so their 0.5 / 2.4 Jy hold
   as fitted; the absolute n_e0 they quote is biased high by about that much. Larger steps would trade accuracy for speed, so no.
+
+## 3-D gas, step 46 (bug fix + correction): the 3-D field's strength was always capped at 5×
+- **Bug:** in discRowMean, the store of each ring's field rms, `mean[2 n_r + i] = sqrt(b2 / …)`, sat after a `//` on the same
+  line: commented out, never set. The radio view divided the 3-D field by ~10⁻¹², so its strength factor hit its 5× cap
+  everywhere: B 5× too strong across the radio flow whenever the 3-D gas was on (since step 34).
+- **And a modelling fix:** the field's strength was taken from the length of the half-column's *mean* vector over the ring's
+  rms, a turbulent field's mean mostly cancelling, so that measured how coherent the field is, not how strong. The map now
+  carries each half-column's own rms over the ring's (`.w`); strength from that, direction from the mean, as before.
+- **Corrections:** step 36's M87* fit (β 4, R_high 20, n_e0 6.3×10⁴; 40× below the preset) compensated for the 5× field; it,
+  and steps 37–39's and 44's numbers with the 3-D gas, are void. Step 40 (no 3-D gas) and the β₂ conventions stand.
+- **Now, the presets' own settings with the thick 3-D flow after 12 orbits:**
+
+  | | flux | ⟨|m|⟩ at 20 µas | net |m| | |β₂| | arg β₂ |
+  |---|---|---|---|---|---|
+  | M87* | 0.44 Jy (EHT 0.5) | 12.3% (EHT 5.7–10.7%) | 1.0% (1–3.7%) | 0.117 (0.04–0.07) | +4° (mirrored +129°…+163°) |
+  | Sgr A* | 1.87 Jy (EHT 2.4) | 24.2% | 2.2% | 0.198 | +46° |
+
+  So the 3-D gas now sits close to the measured fluxes with the presets as fitted without it (Sgr A* had been a saturated
+  15 Jy column). Not refitted yet.

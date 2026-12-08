@@ -874,12 +874,12 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             float phiF = az + view - kep(max(Rc, RIN)).x * T;
             // (the map: the disc's lower half's field in its left half, the upper's in its right; kept half a texel from the seam)
             float W2 = float(deepB.get_width()), u0 = clamp((Rm - 6.0) / 12.0, 0.5 / (0.5 * W2), 1.0 - 0.5 / (0.5 * W2));
-            float3 b = deepB.sample(ds, float2(0.5 * u0 + (x.z > 0.0 ? 0.5 : 0.0), phiF / (2.0 * M_PI_F))).xyz;
-            float bl = length(b);
+            float4 b4 = deepB.sample(ds, float2(0.5 * u0 + (x.z > 0.0 ? 0.5 : 0.0), phiF / (2.0 * M_PI_F)));
+            float3 b = b4.xyz; float bl = length(b);   // (direction from the mean, strength from the rms, b4.w)
             if (bl > 1e-3) {
                 float3 d0 = normalize(float3(bBL.y, bBL.w * r * max(sin(th0), 0.05), -bBL.z * r)), d = normalize(mix(d0, b / bl, w));   // (r, φ, z)
                 bBL = float4(0.0, d.x, -d.z / r, d.y / (r * max(sin(th0), 0.05)));
-                bScale = mix(bScale, clamp(bl, 0.2, 5.0), w);
+                bScale = mix(bScale, clamp(b4.w, 0.2, 5.0), w);
             }
             // and its density: the column's over its ring's mean, in place of the noise's clumps (as deepFactor does for the thin
             // disc): the radio view's lumps are then the simulated MRI turbulence's own

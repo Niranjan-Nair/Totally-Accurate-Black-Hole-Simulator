@@ -207,6 +207,47 @@ func renderStill(_ path: String) -> Never {
         if pass == 0 { renderer.expose(renderer.reading(sums), dt: 0); u = renderer.uniforms(cam, time: num("--time", 0) * cfg.speed, refWidth: num("--ref", Double(sz[0]))) }
         if let e = error { fputs("GPU error: \(e)\n", stderr); exit(1) }
     }
+    // --lightcurve N,dt (with --deep, the radio view and --preset): the 230 GHz flux as the 3-D gas keeps evolving, N more pictures
+    // dt ring orbits (at R = 10) apart. The ring's time is the real one scaled by the radius mapping (R = 6 r/r_isco: t ∝ (r_isco/6)^1.5).
+    // M₃: σ/μ of the flux within windows of 530 M (3 h of Sgr A*), averaged (Wielgus et al. 2022; Sgr A* 2017: 0.03–0.05)
+    if let lc = opt("--lightcurve")?.split(separator: ",").compactMap({ Double($0) }), lc.count == 2, cfg.hot, let disc = renderer.deep,
+       let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }) {
+        func flux() -> Double {
+            let h = renderer.hdr!, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
+            d.storageMode = .shared
+            let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
+            b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            var px = [Float16](repeating: 0, count: h.width * h.height * 4)
+            s.getBytes(&px, bytesPerRow: h.width * 8, from: MTLRegionMake2D(0, 0, h.width, h.height), mipmapLevel: 0)
+            var tb = 0.0; for i in 0..<(h.width * h.height) { let v = Double(px[i * 4]); if v.isFinite { tb += v } }
+            let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, pix = cfg.fov * Double.pi / 180 * cam.dist / Double(h.width) * tg
+            return 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
+        }
+        // (real M per ring M: the Kerr orbit at the radius R = 10 is laid on, r = 10 r_isco/6, P = 2π(r^1.5 + a), over the ring's own there)
+        let orbit = 2 * Double.pi / MHDDisc.omega(10), r10 = 10 * renderer.disc.RIN / 6, scale = 2 * Double.pi * (pow(r10, 1.5) + cfg.spin) / orbit
+        var ts = [0.0], fs = [flux()]
+        for k in 1...Int(lc[0]) {
+            disc.inFlight = false; disc.advance(by: lc[1] * orbit)
+            disc.tick(budget: 0, map: renderer.deepMap, fieldMap: renderer.deepField)
+            while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+            disc.inFlight = true
+            let cb = renderer.queue.makeCommandBuffer()!; renderer.bake(cb, u); cb.commit(); cb.waitUntilCompleted()
+            for y in stride(from: 0, to: H, by: 1024) { let cb = renderer.queue.makeCommandBuffer()!; _ = renderer.trace(cb, u, into: cache, rows: y..<min(y + 1024, H)); cb.commit(); cb.waitUntilCompleted() }
+            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = tex; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+            let cb2 = renderer.queue.makeCommandBuffer()!; _ = renderer.shade(cb2, u, cache, canvas: (W, H), samples: num("--samples", 20), newSky: true, to: p); cb2.commit(); cb2.waitUntilCompleted()
+            ts.append(Double(k) * lc[1] * orbit * scale); fs.append(flux())
+        }
+        print("lightcurve (t real M, flux Jy):", zip(ts, fs).map { String(format: "%.0f %.3f", $0, $1) }.joined(separator: ", "))
+        let mu = fs.reduce(0, +) / Double(fs.count), sd = (fs.map { ($0 - mu) * ($0 - mu) }.reduce(0, +) / Double(fs.count)).squareRoot()
+        var m3s = [Double](); var i0 = 0
+        while i0 < ts.count {
+            var i1 = i0; while i1 + 1 < ts.count && ts[i1 + 1] - ts[i0] <= 530 { i1 += 1 }
+            if i1 - i0 >= 3 { let w = Array(fs[i0...i1]), m = w.reduce(0, +) / Double(w.count); m3s.append((w.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(w.count)).squareRoot() / m) }
+            i0 = i1 + 1
+        }
+        print(String(format: "lightcurve: %.0f M real (%.3f real M per ring M), mean %.3f Jy, σ/μ %.3f overall; M3 (530 M windows) %@ (Sgr A* 2017: 0.03–0.05)",
+                     ts.last!, scale, mu, sd / mu, m3s.isEmpty ? "n/a" : m3s.map { String(format: "%.3f", $0) }.joined(separator: " ")))
+    }
     if args.contains("--flowstats") {   // the fluid grid's over-density Σ/Σ₀ by radius: how much structure the flow has grown
         let t = renderer.flow.now, W = FlowGrid.W, H = FlowGrid.H; var px = [Float](repeating: 0, count: W * H * 4)
         t.getBytes(&px, bytesPerRow: W * 16, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)

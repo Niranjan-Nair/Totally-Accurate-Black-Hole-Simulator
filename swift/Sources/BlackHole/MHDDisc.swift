@@ -148,22 +148,25 @@ final class MHDDisc {
         for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) {
             C c = U[idx(int(i), j, k, n)]; s += c.d; v += c.mp; b2 += c.br * c.br + c.bp * c.bp + c.bz * c.bz;
         }
-        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / max(s, 1e-6);   // (density-weighted: the thin layers above count for their mass) mean[2 * n.x + int(i)] = sqrt(b2 / float(n.y * n.z));
+        mean[i] = s / float(n.y * n.z); mean[n.x + int(i)] = v / max(s, 1e-6);   // (density-weighted: the thin layers above count for their mass)
+        mean[2 * n.x + int(i)] = sqrt(b2 / float(n.y * n.z));   // (the field's rms: it was in the comment above until step 46, so never set)
     }
     kernel void discMap(constant D &p [[buffer(0)]], device const C *U [[buffer(1)]], device const float *mean [[buffer(4)]],
                         texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> fieldOut [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
         int4 n = p.n; if (int(id.x) >= n.x || id.y >= out.get_height()) return;
-        int j = int(id.y) % n.y; float s = 0.0, v = 0.0; float3 bl = 0.0, bu = 0.0;
+        int j = int(id.y) % n.y; float s = 0.0, v = 0.0, ql = 0.0, qu = 0.0; float3 bl = 0.0, bu = 0.0;
         for (int k = 0; k < n.z; k++) {
-            C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp;
-            if (2 * k < n.z) bl += float3(c.br, c.bp, c.bz); else bu += float3(c.br, c.bp, c.bz);
+            C c = U[idx(int(id.x), j, k, n)]; s += c.d; v += c.mp; float b2 = c.br * c.br + c.bp * c.bp + c.bz * c.bz;
+            if (2 * k < n.z) { bl += float3(c.br, c.bp, c.bz); ql += b2; } else { bu += float3(c.br, c.bp, c.bz); qu += b2; }
         }
         // the field averaged through each half of the height (r, φ, z) over the ring's rms strength, the lower half in the left
         // n_r columns, the upper in the right: a stratified disc's toroidal field reverses across the midplane (the MRI dynamo), and
         // averaged through the whole height would mostly cancel; each half of the flow above and below takes its own side's
         float rms = max(mean[2 * n.x + int(id.x)], 1e-12), hz = float(n.z / 2);
-        fieldOut.write(float4(bl / hz / rms, 0.0), id);
-        fieldOut.write(float4(bu / hz / rms, 0.0), uint2(id.x + uint(n.x), id.y));
+        // (w: each half-column's own rms over the ring's, the field's strength there; xyz's length is only how coherent it is through
+        // the height, a turbulent field's mean mostly cancelling)
+        fieldOut.write(float4(bl / hz / rms, sqrt(ql / hz) / rms), id);
+        fieldOut.write(float4(bu / hz / rms, sqrt(qu / hz) / rms), uint2(id.x + uint(n.x), id.y));
         float vm = mean[n.x + int(id.x)];   // (y: the speed round the orbit, over its ring's mean, less 1: the node's ε)
         out.write(float4(s / float(n.z) / max(mean[id.x], 1e-6), v / max(s, 1e-6) / vm - 1.0, 0.0, 0.0), id);
     }
