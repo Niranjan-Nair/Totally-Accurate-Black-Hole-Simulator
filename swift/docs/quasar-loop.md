@@ -1455,3 +1455,56 @@ agreement with Ricci et al. is not a test.
   moment as Sgr A*'s own does. Unlike M87* (step 40), nothing here asks for a strongly vertical field. The EHT's β₂ for Sgr A*
   wasn't found in the quotes, so the pattern's phase isn't compared. The unblurred ⟨|m|⟩ isn't the same quantity as the EHT's
   peak, only a similar scale.
+
+## Synchrotron self-Compton spectrum of the hot flow
+- New `KerrPhysics/Comptonization.swift`, `--sed` (with `--preset`, after `--ne0`/`--rhigh`/`--jet`; `--sedgrid nR,nTh,nDir`,
+  `--sedpackets N`, `--sedseed s` for the Monte Carlo). It takes the radio view's own plasma, the shader's `hot()` term by term
+  (n ∝ r⁻¹·¹ with its Gaussian height and funnel, T_e from R(β), B from β, the plunge's thinning, the jet sheath; clumps at their
+  median, no hotspot), out to HOTRMAX = 60 M, and gives ν L_ν from 1.15×10⁸ to 2.3×10²² Hz (0.1 dex, 230 GHz a bin centre).
+- Method. Flat space, angle-averaged (as 1-D ADAF spectra: Narayan & Yi 1995; Manmoto, Mineshige & Kusunose 1997), axisymmetric.
+  - Unscattered light: the formal solution of dI/ds = j − (α + n σ_hot) I on parallel rays (8 directions × 96 × 48 impact points),
+    thermal synchrotron as the shader's (Mahadevan, Narayan & Yi 1996 emissivity, Kirchhoff/RJ absorption, nothing below Θ = 0.08)
+    plus thermal bremsstrahlung (e–i Stepney & Guilbert 1983, e–e Svensson 1982, as fitted by Narayan & Yi 1995 eqs. 3.4–3.8,
+    spectrum their eq. 3.21). Exact however optically thick (a first, emitter-based version let thick light out at the flow's sharp
+    edge at 60 M: 300× the blackbody limit at 10⁸ Hz; now tested against the blackbody and thin limits).
+  - Scattering: Monte Carlo after Pozdnyakov, Sobol & Sunyaev 1983 as in grmonty (Dolence et al. 2009): seed photons from points in
+    a 128 × 128 (r, θ) grid, 12 directions each, all frequencies at once, attenuated by absorption; the share that scatters is
+    forced to (PSS83's weights) at a point drawn along the path; Maxwell–Jüttner electrons (Sobol's sampler for Θ > 0.5, a
+    gamma-mixture rejection below), Klein–Nishina in the electron frame, the thermally averaged Klein–Nishina cross-section
+    tabulated (grmonty's hotcross); every order followed until its energy is < 10⁻⁹ of the start. Packets are kept at about one
+    energy (Russian roulette / splitting, 4×10⁶ in all): without that the X-rays came from a few heavy packets off the hottest
+    sheath gas (2–10 keV varied 6× between seeds); now ~±25% for M87*, a few % for Sgr A*. ~10 s (Sgr A*), ~25 s (M87*).
+- Tests (`ComptonizationTests`, 9; full suite 136/136 pass): Klein–Nishina limits; σ_hot → σ_T for soft photons and → σ_KN for cold
+  electrons, table vs quadrature 1%; ⟨γ⟩ of the sampler = K₁/K₂ + 3Θ (Θ 0.05–50, 4σ); mean gain per scattering = 4Θ K₃/K₂ (Θ 0.05–10,
+  4σ; → 4Θ + 16Θ² at both ends) and the recoil 4Θ − ε off cold electrons; bremsstrahlung continuous at Θ = 1, non-relativistic
+  Gaunt factor 1.1–1.5 against Rybicki & Lightman 5.15b, spectrum integrating to q_br; the shader's absorption = Kirchhoff on MNY96;
+  the plasma = `Synchrotron.Flow`; a point source in a τ = 0.01 sphere: e^−τ unscattered (10⁻⁴), first order (1 − e^−τ)A (3%),
+  the share scattering again = an independent geometric calculation (3%), and α = −ln p / ln A from the per-order shares and gains
+  to 20% (the gain of photons that scatter again is ~10–20% above A: they were turned back through large angles; the RL argument
+  ignores that); a uniform sphere: 4π²R²B_ν where thick, (4/3)πR³ 4πj_ν where thin (3%).
+- Results (preset inputs, nothing tuned; the 230 GHz density was set before, by the ray-traced picture):
+
+  | | Sgr A* model | Sgr A* observed | M87* model | M87* observed |
+  |---|---|---|---|---|
+  | 230 GHz, ray-traced (`--flux`) | 2.34 Jy | 2.4 Jy (EHT 2022) | 0.53 Jy | 0.5 Jy (EHT 2019) |
+  | 230 GHz, `--sed` (angle-avg / at the inclination) | 3.36 / 3.63 Jy | | 0.59 / 0.61 Jy | |
+  | 2.2 µm | 0.009 mJy | ~1 mJy mean (GRAVITY Collaboration 2020) | 0.017 mJy | |
+  | 2–10 keV | 1.9×10³⁰ erg/s (Compton 1.6, brems 0.3) | 3–4×10³³, mostly extended (Baganoff 2003; Wang 2013) | (4–7)×10³⁹ erg/s, Compton | ≲ 4×10⁴⁰, jet-dominated |
+  | total | 1.7×10³⁵ erg/s (Compton 1.1×10³³) | | 4.0×10⁴¹ erg/s (Compton 2.7×10⁴⁰) | |
+  | midplane τ_es (r ≤ 60 M) | 1.9×10⁻⁵ | | 4×10⁻³ | |
+
+  Sgr A* ν L_ν (erg/s): 2.3×10⁹ Hz 1.8×10³⁰; 2.3×10¹⁰ 1.8×10³³; 2.3×10¹¹ 6.3×10³⁴; 2.3×10¹² 1.5×10³⁴; 2.3×10¹³ 4.9×10³¹;
+  2.3×10¹⁴ 1.4×10³² (first-order Compton); 2.3×10¹⁵ 2.4×10³²; 2.3×10¹⁷ 1.6×10³⁰; 2.3×10¹⁸ 1.5×10³⁰; 2.3×10²⁰ 1.5×10³¹ (bremsstrahlung,
+  kT ≈ 10 MeV); 2.3×10²² 3×10²⁵. M87*: 2.3×10⁹ 5.1×10³⁵; 2.3×10¹⁰ 1.2×10³⁹; 2.3×10¹¹ 4.6×10⁴⁰; 2.3×10¹² 9.8×10⁴⁰; 2.3×10¹³ 2.0×10⁴⁰;
+  2.3×10¹⁴ 4.4×10³⁸; 2.3×10¹⁶ 1.5×10³⁹; 2.3×10¹⁷ 4.3×10³⁹; 2.3×10¹⁸ 3.7×10³⁹; 2.3×10²⁰ 3.8×10³⁷; 2.3×10²² 4.6×10³⁷.
+- Reading it. 230 GHz: the flat-space, angle-averaged flux is 1.4× (Sgr A*) and 1.1× (M87*) the ray-traced one: the same plasma,
+  without light bending, gravitational redshift, Doppler boosting, the clumps or the picture's 200 µas field. Sgr A*'s NIR is 100×
+  short of the observed mean: its electrons (Θ ≈ 10–100) are hot enough that first-order Compton dominates from 10¹³ Hz up, but
+  τ ~ 10⁻⁵ is far too thin for much of it; the observed NIR is generally modelled as non-thermal electrons (Yuan, Quataert & Narayan
+  2003), which this flow doesn't have. Its X-rays, 2×10³⁰ erg/s, are 2000× short of Chandra's quiescent 3–4×10³³, which is mostly
+  extended thermal emission from hot gas out near the Bondi radius (~10⁵ M; Baganoff et al. 2003; Wang et al. 2013), far outside this flow's 60 M; the inner flow's
+  own share is not in conflict. M87*: the Compton X-rays, (4–7)×10³⁹ erg/s, sit below the core's ≲ 4×10⁴⁰ bound (which the jet
+  dominates), with most of the scattering in the hot jet sheath (Θ up to ~130). Gamma rays from both are second-order Compton and
+  bremsstrahlung at ≲ 10³⁸ erg/s.
+- Not included: general relativity and bulk-flow Doppler shifts on the spectrum (the hot flow's orbital speeds and the sheath's
+  outflow), free–free absorption, non-thermal electrons, the flow beyond HOTRMAX.

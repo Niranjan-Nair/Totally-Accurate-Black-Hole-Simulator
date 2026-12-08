@@ -389,6 +389,36 @@ func renderStill(_ path: String) -> Never {
             print(String(format: "readout's flux: %.3g Jy", k * renderer.meanTb * 1e9 * sr / 1e-23))
         }
     }
+    if args.contains("--sed"), cfg.hot, let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }) {
+        // the hot flow's broadband spectrum (KerrPhysics Comptonization): thermal synchrotron and bremsstrahlung, Comptonized by the
+        // same electrons, from the radio view's own plasma (the preset's, with --ne0/--rhigh/--jet applied), angle-averaged, flat space
+        let d = renderer.disc
+        let flow = Comptonization.HotFlow(ne0: cfg.ne0, h: cfg.hotH, beta0: cfg.beta0, rHigh: cfg.rHigh, rLow: 1, a: cfg.spin, q: cfg.charge,
+                                          jet: cfg.supply > 0 ? 0 : cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge),
+                                          hotOut: d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9,
+                                          rMax: ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 60, mSun: cfg.hotMass)
+        var o = Comptonization.Options()
+        if let v = opt("--sedgrid") { let p = v.split(separator: ",").compactMap { Int($0) }; if p.count == 3 { (o.nR, o.nTh, o.nDir) = (p[0], p[1], p[2]) } }   // (nR,nTh,nDir)
+        if let v = opt("--sedpackets").flatMap(Int.init) { o.packets = v }
+        if let v = opt("--sedseed").flatMap(UInt64.init) { o.seed = v }
+        o.inclination = src.incl.v
+        let t0 = Date(), sp = Comptonization.spectrum(flow.medium, o)
+        let D = src.distance.v * Sources.parsec, area = 4 * Double.pi * D * D, kev = 1.602_176_634e-9 / Synchrotron.h, tot = sp.total
+        print(String(format: "SED of %@'s hot flow (n_e0 %.3g, R_high %.0f, β₀ %.3g, H/r %.2f, jet %.3g, r ≤ %.0f M): midplane τ_es %.2e  (%.1f s)",
+                     src.name, cfg.ne0, cfg.rHigh, cfg.beta0, cfg.hotH, flow.jet, flow.rMax, flow.midplaneTau, Date().timeIntervalSince(t0)))
+        print("      ν (Hz)    νL_ν total   synchrotron  bremsstr.    Compton     (1st, 2nd, 3rd, ≥4th order)                  F_ν (Jy)")
+        for i in stride(from: 0, to: sp.nu.count, by: 2) where tot[i] > 0 {
+            let f = sp.nu[i]
+            print(String(format: "  %.3e  %.3e  %.3e  %.3e  %.3e  (%.2e %.2e %.2e %.2e)  %.3e", f, f * tot[i], f * sp.synch[i], f * sp.brems[i], f * sp.compton[i],
+                         f * sp.orders[0][i], f * sp.orders[1][i], f * sp.orders[2][i], f * sp.orders[3][i], tot[i] / area / 1e-23))
+        }
+        let nir = 2.997_924_58e10 / 2.2e-4
+        print(String(format: "230 GHz: %.3g Jy angle-averaged (unscattered alone %.3g Jy), %.3g Jy seen from %.0f° (flat space; the ray-traced picture: --flux); 2.2 µm: %.3g mJy (νL_ν %.3g erg/s)", sp.lnu(at: 2.3e11) / area / 1e-23,
+                     (sp.synch[-Comptonization.kLo] + sp.brems[-Comptonization.kLo]) / area / 1e-23, sp.seen[-Comptonization.kLo] / area / 1e-23, src.incl.v, sp.lnu(at: nir) / area / 1e-26, nir * sp.lnu(at: nir)))
+        print(String(format: "2–10 keV: %.3g erg/s (Compton %.3g, bremsstrahlung %.3g); total %.3g erg/s (synchrotron %.3g, bremsstrahlung %.3g, Compton %.3g, beyond the grid %.2g); into the hole %.3g of %.3g emitted",
+                     sp.band(2 * kev, 10 * kev), sp.band(2 * kev, 10 * kev, sp.compton), sp.band(2 * kev, 10 * kev, sp.brems), sp.luminosity,
+                     sp.band(0, .infinity, sp.synch), sp.band(0, .infinity, sp.brems), sp.band(0, .infinity, sp.compton), sp.overflow, sp.swallowed, sp.emitted))
+    }
     if args.contains("--polstats"), cfg.hot, let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr {
         // linear polarisation as the EHT measures it (EHT Collaboration 2021, Paper VII): net |m| = |ΣQ + iΣU|/ΣI, and the image average
         // ⟨|m|⟩ = Σ|P|/ΣI, the latter also after blurring to 20 µas (their 2017 M87*: |m_net| 1–3.7%, ⟨|m|⟩ 5.7–10.7%)
