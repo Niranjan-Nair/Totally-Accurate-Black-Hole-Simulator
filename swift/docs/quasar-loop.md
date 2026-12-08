@@ -1508,3 +1508,10 @@ agreement with Ricci et al. is not a test.
   bremsstrahlung at ≲ 10³⁸ erg/s.
 - Not included: general relativity and bulk-flow Doppler shifts on the spectrum (the hot flow's orbital speeds and the sheath's
   outflow), free–free absorption, non-thermal electrons, the flow beyond HOTRMAX.
+
+## Performance: the hot-flow spectrum's Monte Carlo, ~20% faster
+- `BH_CTIME` times `--sed`'s stages. M87*: unscattered rays 3.9 s, pass 0 5.0 s, pass 1 14.1 s. Pass 0 marched every seed ray
+  only to set E₀, the packets' energy, which decides how finely the energy is split, not what it adds up to. It now takes every
+  16th site's estimate ×16: 0.29 s (Sgr A*: 0.12 s). Pass 1 is unchanged.
+- M87*'s 2–10 keV over four seeds: before 7.05, 5.11, 5.40, 5.84 (mean 5.85); after 4.61, 4.82, 5.76, 6.00 (mean 5.30), ×10³⁹
+  erg/s: the means differ by about one standard error, as seed noise alone would. Sgr A*'s 1.90×10³⁰ is unchanged to 1%.

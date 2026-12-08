@@ -455,6 +455,7 @@ public enum Comptonization {
         let r0 = max(m.rIn * 1.01, m.minStep), lr = log(m.rOut / r0), L = m.lengthCm
         var total = Spectrum()
         let lock = NSLock()
+        let tS0 = Date(); let timing = ProcessInfo.processInfo.environment["BH_CTIME"] != nil
         // 1. the unscattered light: rays toward an observer along n = (sin i, 0, cos i), from the far side of the medium
         var mus = (0..<o.nMu).map { (Double($0) + 0.5) / Double(o.nMu) }
         if let inc = o.inclination { mus.append(cos(inc * Double.pi / 180)) }
@@ -502,14 +503,18 @@ public enum Comptonization {
         // where it scatters, is followed by packets of about the same energy E₀ (Russian roulette below, splitting above: the
         // heavy packets from the hottest gas near the hole would otherwise make the X-rays come in a few lumps). A first pass
         // without the chains finds E₀ = ΣE / packets.
+        if timing { print(String(format: "sed stage 1 (unscattered): %.2f s", Date().timeIntervalSince(tS0))) }
         let sites = o.nR * o.nTh, chunks = min(sites, 256)
         var sumE = 0.0
         for pass in 0..<2 {
+            let tP = Date(); defer { if timing { print(String(format: "sed pass %d: %.2f s", pass, Date().timeIntervalSince(tP))) } }
             let e0 = sumE / Double(o.packets)
             DispatchQueue.concurrentPerform(iterations: chunks) { ci in
                 var out = Spectrum(), mySum = 0.0
                 var T = [Double](repeating: 0, count: K), S = T, Lk = T, next = [SIMD3<Double>](repeating: .zero, count: K)
-                for site in stride(from: ci, to: sites, by: chunks) {
+                // (pass 0 only sets the packets' energy E₀, which decides how finely the energy is split, not what it adds up to: every
+                // 16th site's estimate, ×16, serves, at a sixteenth of the marching)
+                for site in stride(from: ci, to: sites, by: pass == 0 ? chunks * 16 : chunks) {
                     var g = RNG(seed: o.seed &* 1_000_003 &+ UInt64(site))
                     let ir = site / o.nTh, it = site % o.nTh
                     // a point in the cell, drawn uniformly in its volume; the cell's volume (both hemispheres)
@@ -562,7 +567,7 @@ public enum Comptonization {
                         }
                     }
                 }
-                lock.lock(); total.add(out); sumE += mySum; lock.unlock()
+                lock.lock(); total.add(out); sumE += pass == 0 ? 16 * mySum : mySum; lock.unlock()
             }
         }
         total.finish()
