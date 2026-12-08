@@ -1577,11 +1577,11 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         if ((r < RH * 1.02 && r < rPrev) || v2 > 800.0 || (r > RESC && r > rPrev && i > 0)) break;
         nStep += 1.0;
         rPrev = r;
-        float dt = r > 62.0 ? min(0.3 * r, max(r - 61.0, 0.5)) / max(sqrt(v2), 1e-3) : min(HOTSTEP * r + 0.02, max(0.025, NSTEP * abs(r - RH))) / max(sqrt(v2), 1.0);
+        float dt = r > HOTRMAX + 2.0 ? min(0.3 * r, max(r - HOTRMAX - 1.0, 0.5)) / max(sqrt(v2), 1e-3) : min(HOTSTEP * r + 0.02, max(0.025, NSTEP * abs(r - RH))) / max(sqrt(v2), 1.0);
         if (aPrev > 0.0) dt = min(dt, max(1.0 / aPrev, 0.01));   // each step's optical depth near one where the flow is dense
-        if (RJET > 0.0 && r < 62.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
+        if (RJET > 0.0 && r < HOTRMAX + 2.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
             dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)
-        if (r < 62.0 && NOHOT == 0.0) {
+        if (r < HOTRMAX + 2.0 && NOHOT == 0.0) {
             HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD); nHot += 1.0;
             // light from here is turned by all the plasma between here and the camera; and within one step, by a turn of more than a
             // radian or so, its own parts cancel (Burn 1966): depolarised by sin(Δ/2)/(Δ/2)

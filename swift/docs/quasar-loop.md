@@ -1586,3 +1586,15 @@ agreement with Ricci et al. is not a test.
   with R_high 160 the midplane electrons are cool (R ≈ 80 at β = 1), and ρ_V ∝ n B K₀/K₂(1/Θ) is strong. No vertical share
   brings the angle to the EHT's: the nearest, +141° at vert 3 without Faraday, is still ~60° off. Nothing changed: the fix is
   the field and electron temperatures of an actual MAD (the 3-D gas, steps 34–52), not a parameter chosen to land on −145°.
+
+## Performance: the radio view's hot flow ends at 30 M (and a correction: f_c depends on resolution)
+- The hot flow was evaluated out to 60 M (`HOTRMAX`), with the fine steps of the flow out to 62 M. At 500 px the 230 GHz
+  picture beyond 30 M adds nothing to M87* (0.488 Jy either way, same ring, f_c, polarisation) and 1.6% to Sgr A*
+  (2.48 → 2.44 Jy; ring, f_c, β₂ unchanged). Now 30 M by default (`BH_HOTRMAX` to change), and the fine steps end with it
+  (HOTRMAX + 2). M87* at 1788 × 1118: trace 31–32 → 26–27 ms, under the 33 ms of 30 fps.
+- **Correction to the MAD entry above.** Its f_c = 0.29 ("an empty centre") was an artefact of 200 px images (1 µas
+  pixels): f_c is 0.29 at 200 px, 0.43 at 300, 0.57–0.58 at 400–800, so it converges at 0.58: M87*'s centre is still
+  filled, now by the disc itself (with the disc hot enough to shine, the jet adds nothing: `--jet 0` and `--jet 1` match).
+  The ring, 39.5–41.5 µas, and the flux, 0.488–0.503 Jy, do converge. Sgr A*'s f_c is 0.08 at 200 px and 0.15–0.17 at
+  500 px. The old β₀ = 10 preset was worse than thought: 0.5 Jy at 200 px but 3.38 Jy at 600 px (its light came from the
+  narrow jet wall, under-sampled), ring 32.5 µas, f_c 0.67. Use ≥ 400 px for `--polstats` and `--flux` from here on.
