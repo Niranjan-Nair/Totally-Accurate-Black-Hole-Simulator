@@ -1317,3 +1317,19 @@ Iterations alternate between performance and features; each is pushed to the `ex
   < 4×10⁻⁶): image identical (max pixel difference 0), flux 0.511 Jy both. Time, five alternating runs with the Compton agents
   sharing the GPU: 15.2–32.1 ms without, 15.4–32.1 ms with: no measurable gain (the branch diverges within the GPU's groups).
   Kept, as it changes nothing.
+
+## 3-D gas, step 59 (feature): Sgr A* refitted with the corrected 3-D field
+- The preset's n_e0 (1.9×10⁷, fitted without the 3-D gas) gives 1.87 Jy with it. Scan at orbit 12: 1.9×10⁷ → 1.87 Jy,
+  2.2×10⁷ → 2.47 Jy, 2.5×10⁷ → 3.13 Jy. At 2.2×10⁷ (+16%):
+
+  | orbit | flux | diameter | f_c | net |m| | ⟨|m|⟩ at 20 µas |
+  |---|---|---|---|---|---|
+  | 10 | 2.54 Jy | 54.5 µas | 0.12 | 4.5% | 19.7% |
+  | 12 | 2.47 Jy | 54.5 µas | 0.13 | 1.6% | 22.6% |
+  | 14 | 2.54 Jy | 54.5 µas | 0.12 | 0.6% | 21.1% |
+  | EHT 2017 | 2.4 Jy | 51.8 ± 2.3 µas | dip | | |
+
+- Flux right, the ring ~1σ larger than measured, a clear dip. Both presets' 3-D fits now sit within 8% (M87*) and 16% (Sgr A*)
+  of the densities fitted without the 3-D gas, so the presets are left as they are. The flux varies over the light curve
+  (step 49: 1.2–2.2 Jy at 1.9×10⁷), so a single moment's fit is only indicative. I haven't compared the polarisation with the
+  EHT's 2024 Sgr A* results here. `shots/37-sgra-deep-fit.png`.
