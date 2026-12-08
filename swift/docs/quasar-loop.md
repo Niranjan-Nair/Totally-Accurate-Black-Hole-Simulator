@@ -1218,3 +1218,20 @@ Iterations alternate between performance and features; each is pushed to the `ex
   a real hole (matched by mass to its preset): "M87* at 230 GHz: 0.51 Jy in view". With the 3-D gas on, it flickers with it.
 - Checked against the per-pixel sum (`--flux`): M87* 0.511 = 0.511 Jy, Sgr A* 2.39 = 2.39 Jy. It's the flux *in view*: zoomed in,
   only what's on screen counts.
+
+## 3-D gas, step 52 (feature): M87* with the corrected 3-D field, refitted
+- R_high scan at the preset's n_e0 (2.4×10⁶), thick 3-D flow, 12 orbits: R_high 40 → 0.84 Jy, ⟨|m|⟩ 2.5% at 20 µas; 80 → 0.64 Jy,
+  2.7%; 160 (the preset's) → 0.44 Jy, 12.3%. Hotter electrons give more flux but Faraday-depolarise it, as in EHT 2021 Paper VIII.
+- Kept R_high 160 and β 10; n_e0 2.4 → 2.6×10⁶ (+8%) brings the flux to 0.5 Jy and adds a little Faraday rotation:
+
+  | orbit | flux | ⟨|m|⟩ at 20 µas | net |m| | |β₂| | arg β₂ |
+  |---|---|---|---|---|---|
+  | 10 | 0.507 Jy | 9.9% | 0.9% | 0.095 | +9° |
+  | 12 | 0.507 Jy | 11.5% | 1.1% | 0.110 | +5° |
+  | 14 | 0.506 Jy | 11.0% | 0.0% | 0.104 | +10° |
+  | EHT 2017 | 0.5 Jy | 5.7–10.7% | 1–3.7% | 0.04–0.07 | +129° to +163° (mirrored) |
+
+  Flux right, ⟨|m|⟩ at the top of the range or just over, net |m| at the bottom or under, |β₂| ~1.5× too high, and the phase off
+  as step 40 explained (a toroidal field; the EHT's pattern needs a strong vertical one). Unlike step 36's (void) fit, this
+  needs only +8% density over the preset's own, fitted without the 3-D gas: the two now agree. The preset keeps 2.4×10⁶, as it
+  serves the radio view without the 3-D gas too. `shots/34-m87-deep-fixed.png`.
