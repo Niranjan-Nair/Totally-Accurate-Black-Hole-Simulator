@@ -1574,7 +1574,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         if ((r < RH * 1.02 && r < rPrev) || v2 > 800.0 || (r > RESC && r > rPrev && i > 0)) break;
         nStep += 1.0;
         rPrev = r;
-        float dt = r > 62.0 ? min(0.3 * r, max(r - 61.0, 0.5)) / max(sqrt(v2), 1e-3) : min(0.1 * r + 0.02, max(0.025, NSTEP * abs(r - RH))) / max(sqrt(v2), 1.0);
+        float dt = r > 62.0 ? min(0.3 * r, max(r - 61.0, 0.5)) / max(sqrt(v2), 1e-3) : min(HOTSTEP * r + 0.02, max(0.025, NSTEP * abs(r - RH))) / max(sqrt(v2), 1.0);
         if (aPrev > 0.0) dt = min(dt, max(1.0 / aPrev, 0.01));   // each step's optical depth near one where the flow is dense
         if (RJET > 0.0 && r < 62.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
             dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)

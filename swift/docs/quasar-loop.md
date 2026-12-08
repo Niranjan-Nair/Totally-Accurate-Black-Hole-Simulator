@@ -1122,3 +1122,17 @@ Iterations alternate between performance and features; each is pushed to the `ex
 - The noise's lumps averaged above 1 (a log-normal's mean is e^{σ²/2} its median), so the flux fell 0.51 → 0.385 Jy; refitted
   n_e0 6.3×10⁴ → 7.2×10⁴: 0.514 Jy, ⟨|m|⟩ 7.7% at 20 µas (EHT 5.7–10.7%), net 0.9% (EHT 1–3.7%), |β₂| 0.064 (EHT 0.04–0.07),
   arg β₂ +59° (step 40: the toroidal field's; the EHT needs vertical). All but the phase in or at the EHT's ranges.
+
+## 3-D gas, step 45 (performance, not taken): the radio view's step inside 62 M
+- `BH_HOTSTEP` sets the step cap inside 62 M (fraction of r; 0.1 by default; the optical-depth cap stays). Time at 1788×1118
+  (M87*): 0.1 → 33 ms, 0.15 → 28 ms, 0.2 → 19 ms. But the flux converges only first-order:
+
+  | step | 0.2 r | 0.15 r | 0.1 r | 0.05 r | 0.025 r |
+  |---|---|---|---|---|---|
+  | M87* | 0.475 Jy | 0.491 | 0.509 | 0.529 | 0.537 |
+  | Sgr A* | 2.34 Jy | 2.40 | 2.48 | 2.53 | 2.58 |
+
+  and per-pixel structure keeps changing even between 0.05 r and 0.025 r (Sgr A*: mean |Δ| 5/255): the clumps' noise and
+  the flow's turbulence vary on scales the steps undersample, so the sum along the ray converges slowly.
+- Kept at 0.1 r: ~5–7% short of converged in flux. The presets' densities were fitted at this step, so their 0.5 / 2.4 Jy hold
+  as fitted; the absolute n_e0 they quote is biased high by about that much. Larger steps would trade accuracy for speed, so no.
