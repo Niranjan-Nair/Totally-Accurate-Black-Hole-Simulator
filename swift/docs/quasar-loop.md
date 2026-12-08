@@ -1598,3 +1598,71 @@ agreement with Ricci et al. is not a test.
   The ring, 39.5–41.5 µas, and the flux, 0.488–0.503 Jy, do converge. Sgr A*'s f_c is 0.08 at 200 px and 0.15–0.17 at
   500 px. The old β₀ = 10 preset was worse than thought: 0.5 Jy at 200 px but 3.38 Jy at 600 px (its light came from the
   narrow jet wall, under-sampled), ring 32.5 µas, f_c 0.67. Use ≥ 400 px for `--polstats` and `--flux` from here on.
+
+## Hot-flow spectrum (feature): κ electrons, the published reconnection tail
+- `--sed --kappa [--kappa-eps ε] [--kappa-rinj r] [--kappa-where all|jet]` (`Comptonization.Kappa`, `KappaModel`). Without
+  `--kappa` everything is thermal as before (Sgr A*'s `--sed` output re-checked line for line: 3.36 Jy, 0.00888 mJy, 1.9×10³⁰).
+- The electrons, from papers only (sources read, not recalled: the arXiv sources of each):
+  - distribution: relativistic κ, dn/dγ = N γ(γ² − 1)^½ (1 + (γ − 1)/κw)^−(κ+1) (Xiao 2006; Pandya, Zhang, Chandra & Gammie 2016
+    eq. 9), p = κ − 1, κ → ∞ is Maxwell–Jüttner at Θ = w.
+  - synchrotron j_ν and α_ν: Pandya et al. 2016 §5.3 (arXiv 1602.08749, ApJ 822, 34), Stokes I: J_lo = X_κ^⅓ sinθ 4πΓ(κ − 4/3)/
+    (3^{7/3}Γ(κ − 2)), J_hi = X_κ^−(κ−2)/2 sinθ 3^{(κ−1)/2}(κ − 2)(κ − 1)/4 Γ(κ/4 − ⅓)Γ(κ/4 + 4/3), x = 3κ^−3/2; A_lo = X_κ^−⅔ 3^⅙
+    (10/41) 2π (wκ)^{κ−10/3} (κ − 2)(κ − 1)κ/(3κ − 1) Γ(5/3) ₂F₁(κ − ⅓, κ + 1; κ + ⅔; −κw), A_hi = X_κ^−(1+κ)/2 (π^{3/2}/3)(κ − 2)
+    (κ − 1)κ/(wκ)³ (2Γ(2 + κ/2)/(2 + κ) − 1)((3/κ)^{19/4} + 3/5), x = (−7/4 + 8κ/5)^−43/50; bridged (lo^−x + hi^−x)^−1/x;
+    X_κ = ν/(ν_c (wκ)² sinθ). Cross-checked against symphony's `kappa_fits.c` (its (2π)²/(wκ)^{16/3−κ} n e/(B sinθ) X^−5/3 is the
+    same A_lo; ₂F₁ by the same 1/(1 − z) connection formula, whose first part is closed-form here). Averaged over the angle to
+    the field (as the thermal MNY96 coefficients are): tables of J̄(ν/ν_c(wκ)², κ) and of the absorptivity's shape, 0.3%.
+    Not Kirchhoff: j and α separately.
+  - κ: Ball, Sironi & Özel 2018 eq. 5 (arXiv 1803.05556), p = 1.8 + 0.7/√σ + 3.7σ^−0.19 tanh(23.4σ^0.26 β), κ = p + 1, with
+    the flow's σ = B²/4πn m_p c² and plasma β, as Davelaar et al. 2019 eq. 7 and Fromm et al. 2022 eq. 7 use it. (Ball et al.
+    fit 0.1 < σ < 7.2, β < 1.5, with β their proton β; the GRMHD papers plug in the fluid's.)
+  - width: Davelaar et al. 2019 (arXiv 1906.10065) eqs. 3–6, 3κ/(κ − 3) n w = 3nΘ_e + ε̃ B²/8π, so w = (κ − 3)/κ Θ_e + ε̃
+    (κ − 3)/(6κ)(m_p/m_e)σ, ε̃ = ε ½(1 + tanh(r − r_inj)). Published ε: Davelaar et al. 2019 0 and 0.015 (r_inj = 10 r_g);
+    Fromm et al. 2022 (arXiv 2111.02518) 0, 0.25, 0.5, 0.75, 1 (r_inj = 10 M; their comparisons 0 and 1). Run here: 0, 0.015, 1.
+  - where: default the flow and the jet sheath (Davelaar et al. 2019: κ "into the disk and jet sheath"); `--kappa-where jet`
+    the sheath only (Fromm et al. 2022). In both, κ only where 3 < κ ≤ 8, thermal elsewhere (Fromm et al. 2022 §2.3: the
+    fits' range); this flow has no σ > 5 spine (its funnel is empty), Davelaar's other cut.
+  - Compton: the scattering electron is drawn from the κ distribution (a Lomax-envelope rejection sampler); the scattering rate
+    stays the thermal σ_hot(Θ_e) table (equal in the Thomson limit, n σ_T). Packets' splitting uses the thermal gain (only a
+    variance choice).
+  - No cooling break or γ_max (none in the fits; Davelaar et al. 2019 discuss one for M87's optical).
+- Tests (`KappaTests`, 8; full suite 153/153): Ball's limits (σ = 1, β → 0: κ = 3.5; p → 1.8 + 0.7/√σ); w ↔ the energy
+  equation; ⟨γ⟩ → 3κw/(κ − 3) for κw ≫ 1 (Davelaar's eq. 3) by quadrature, and the sampler's mean (5σ) and tail share above
+  100κw (5σ); ₂F₁'s series = connection formula (10⁻⁵); κ → ∞: J_lo = the thermal low-frequency J exactly, and the
+  low-frequency source function j/α = 2ν²kw/c² to 2.5% (0.979 for w → ∞, the fits' constants; 1.018 at w = 10); J_hi = the
+  power-law emissivity of the tail n(κ − 2)(κ − 1)κ^{κ−1}w^{κ−2}/2 γ^−(κ−1) exactly (1e-9), the fits' slopes −(κ − 2)/2 (j) and
+  −(κ + 3)/2 (α); tables vs quadrature and vs a 4000-point sphere average of the fits (0.3%); a uniform κ sphere: thin
+  (4/3)πR³ 4πj̄, thick 4π²R² j̄/ᾱ (3%); the hot flow thermal unless asked, κ only in 3 … 8, w = (κ − 3)Θ_e/κ at ε = 0.
+  (Pandya's A_hi is a fit, not the power-law asymptote: it is 1.24× that at κ = 3.5, 0.56× at κ = 7; their quoted accuracy 40%.)
+- Results (nothing tuned; n_e0, R_high as the presets):
+
+  | | thermal | κ, ε = 0 | κ, ε = 0.015 | κ, ε = 1 | observed |
+  |---|---|---|---|---|---|
+  | Sgr A* 230 GHz (angle-avg) | 3.36 Jy | 3.36 | 3.36 | 3.36 | 2.4 Jy (EHT 2022) |
+  | Sgr A* 2.2 µm | 0.0089 mJy | 0.0089 | 0.0089 | 0.0089 | 1.1 ± 0.3 mJy median (GRAVITY 2020) |
+  | Sgr A* 2–10 keV | 1.9×10³⁰ | 1.9×10³⁰ | 1.9×10³⁰ | 1.9×10³⁰ erg/s | |
+  | M87* 230 GHz | 0.59 Jy | 0.46 | 0.46 | 0.57 | 0.5 Jy (EHT 2019) |
+  | M87* 2.2 µm | 0.017 mJy | 0.54 | 0.54 | 0.67 mJy | |
+  | M87* NIR α (F_ν ∝ ν^α, 1.65–3.8 µm) | | −1.69 | −1.69 | −1.75 | |
+  | M87* 2–10 keV | 4.4×10³⁹ | 8.0×10³⁹ | 7.7×10³⁹ | 9.2×10³⁹ erg/s | ≲ 4×10⁴⁰ |
+
+- Sgr A*: nothing changes. Its preset has no jet sheath, and its flow is weakly magnetised: σ = 0.003–0.1 (β ≥ 0.3), where
+  Ball et al.'s fit gives κ = 11–28 (e.g. r = 5 M: κ 11 at 45°, 18 in the plane): steeper than the fits' κ ≤ 8, and below the
+  PIC fit's own σ > 0.1. By the published rule those electrons stay thermal, so the NIR stays ~120× short of GRAVITY's median.
+  In the published models the hard tails (κ ≈ 3–7) sit where σ ~ 0.1–5: the jet sheath (Davelaar et al. 2018/2019; Fromm et
+  al. 2022, who find "the kappa eDF is mainly used in the jet sheath region"). For Sgr A* that needs a magnetised sheath or a
+  MAD-like flow, which this preset doesn't have; adding one would be a model change, not this prescription. The NIR index
+  printed (−0.30) is the thermal first-order Compton's.
+- M87*: the sheath (σ ≈ 7/r: 0.5–3, β = 0.1) gets κ ≈ 6.7–7.7 out to ~15 M (beyond, κ > 8 and thermal); the flow stays thermal,
+  so `all` and `jet` give the same. The NIR rises 33–40× (to 0.5–0.7 mJy, 97% synchrotron), with α ≈ −1.7: the steep
+  κ ≈ 7 tail (asymptotically −(κ − 2)/2 ≈ −2.5, flattened by the mix and by absorption). 230 GHz falls 22% at ε ≤ 0.015 (w =
+  (κ − 3)/κ Θ_e moves the thermal energy into the tail, so the core is cooler), and is back to −3% at ε = 1. The 2–10 keV
+  rises ~2× (seed photons and κ electrons; seed-to-seed noise ±25%), still under the core's bound.
+- GRAVITY 2020's spectral index: the paper itself quotes (from Gillessen et al. 2006) νF_ν ∝ ν^{+0.5} (F_ν ∝ ν^−0.5) for flares
+  and νF_ν ∝ ν^−2 in the faint state. Neither run is comparable: Sgr A* has no κ electrons here, and M87*'s −1.7 is a
+  different source.
+- Uncertainties: Pandya's fits 35–40% (Stokes I, at their range's edges); Ball's fit used at the published papers' (and
+  beyond its σ, β) range; the fluid β in place of the proton β; no cooling break (the tail's X-ray synchrotron is an upper
+  limit); flat space and angle-averaged as before; the scattering rate thermal.
+- (Merged. The M87* numbers above were run on the earlier preset, β₀ 10 and n_e0 2.4e6, before the MAD change; thermal
+  `--sed` output is unchanged by the merge. 154 tests pass.)

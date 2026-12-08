@@ -394,10 +394,13 @@ func renderStill(_ path: String) -> Never {
         // the hot flow's broadband spectrum (KerrPhysics Comptonization): thermal synchrotron and bremsstrahlung, Comptonized by the
         // same electrons, from the radio view's own plasma (the preset's, with --ne0/--rhigh/--jet applied), angle-averaged, flat space
         let d = renderer.disc
-        let flow = Comptonization.HotFlow(ne0: cfg.ne0, h: cfg.hotH, beta0: cfg.beta0, rHigh: cfg.rHigh, rLow: 1, a: cfg.spin, q: cfg.charge,
+        var flow = Comptonization.HotFlow(ne0: cfg.ne0, h: cfg.hotH, beta0: cfg.beta0, rHigh: cfg.rHigh, rLow: 1, a: cfg.spin, q: cfg.charge,
                                           jet: cfg.supply > 0 ? 0 : cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge),
                                           hotOut: d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9,
                                           rMax: ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 60, mSun: cfg.hotMass)
+        // --kappa [--kappa-eps ε] [--kappa-rinj r] [--kappa-where all|jet]: κ electrons (Comptonization.Kappa) where 3 < κ ≤ 8
+        let kap = args.contains("--kappa") || opt("--kappa-eps") != nil
+        if kap { flow.kappa = Comptonization.KappaModel(eps: num("--kappa-eps", 0), rInj: num("--kappa-rinj", 10), jetOnly: opt("--kappa-where") == "jet") }
         var o = Comptonization.Options()
         if let v = opt("--sedgrid") { let p = v.split(separator: ",").compactMap { Int($0) }; if p.count == 3 { (o.nR, o.nTh, o.nDir) = (p[0], p[1], p[2]) } }   // (nR,nTh,nDir)
         if let v = opt("--sedpackets").flatMap(Int.init) { o.packets = v }
@@ -419,6 +422,20 @@ func renderStill(_ path: String) -> Never {
         print(String(format: "2–10 keV: %.3g erg/s (Compton %.3g, bremsstrahlung %.3g); total %.3g erg/s (synchrotron %.3g, bremsstrahlung %.3g, Compton %.3g, beyond the grid %.2g); into the hole %.3g of %.3g emitted",
                      sp.band(2 * kev, 10 * kev), sp.band(2 * kev, 10 * kev, sp.compton), sp.band(2 * kev, 10 * kev, sp.brems), sp.luminosity,
                      sp.band(0, .infinity, sp.synch), sp.band(0, .infinity, sp.brems), sp.band(0, .infinity, sp.compton), sp.overflow, sp.swallowed, sp.emitted))
+        if let km = flow.kappa {
+            // F_ν ∝ ν^α: across 1.65–3.8 µm (H to L′) and at 2.2 µm (±0.1 dex)
+            let nuH = 2.997_924_58e10 / 1.65e-4, nuL = 2.997_924_58e10 / 3.8e-4, d = pow(10, 0.1)
+            let aHL = log(sp.lnu(at: nuH) / sp.lnu(at: nuL)) / log(nuH / nuL), aK = log(sp.lnu(at: nir * d) / sp.lnu(at: nir / d)) / log(d * d)
+            let iK = Int((log10(nir / Comptonization.nuRef) / Comptonization.dex).rounded()) - Comptonization.kLo
+            print(String(format: "κ electrons (%@; ε %.3g, r_inj %.0f): NIR index α (F_ν ∝ ν^α) %.2f across 1.65–3.8 µm, %.2f at 2.2 µm; synchrotron's share there %.2f",
+                         km.jetOnly ? "jet sheath only, Fromm et al. 2022" : "flow and sheath, Davelaar et al. 2019", km.eps, km.rInj, aHL, aK, sp.synch[iK] / max(tot[iK], 1e-300)))
+            print("      r or z (M)   midplane κ, w, Θ_e        sheath wall κ, w, Θ_e")
+            for r in [2.5, 4.0, 6.0, 10.0, 20.0, 40.0] {
+                let c0 = flow.cell(SIMD3(r, 0, 0)), rh = Kerr.horizon(a: cfg.spin, q: cfg.charge), rw = 1.6 * rh * (1 + r / rh).squareRoot()
+                let c1 = flow.cell(SIMD3(rw, 0, r))
+                print(String(format: "      %5.1f        %5.2f %8.3g %8.3g     %5.2f %8.3g %8.3g", r, c0.k0, c0.w0, c0.th0, c1.k1, c1.w1, c1.n1 > 0 ? c1.th1 : 0))
+            }
+        }
     }
     if args.contains("--polstats"), cfg.hot, let n = opt("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr {
         // linear polarisation as the EHT measures it (EHT Collaboration 2021, Paper VII): net |m| = |ΣQ + iΣU|/ΣI, and the image average

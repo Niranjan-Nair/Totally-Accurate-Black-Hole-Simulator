@@ -111,10 +111,11 @@ public enum Comptonization {
     /// scatter_super_photon): draw the electron (γ from Maxwell–Jüttner, its direction μ = cos∠(v, k) kept with probability
     /// (1 − βμ) σ_KN(ε')/2σ_T, the rate at which it meets the photon), go to its rest frame, draw the scattering angle from
     /// Klein–Nishina's dσ/dΩ ∝ (ε₁/ε')²(ε₁/ε' + ε'/ε₁ − sin²θ) with Compton's ε₁ = ε'/(1 + ε'(1 − cos θ)), and come back.
-    public static func scatter(eps: Double, k: SIMD3<Double>, theta: Double, _ g: inout RNG) -> (eps: Double, k: SIMD3<Double>) {
+    /// With `kappa` > 0 the electron is drawn from the κ distribution of width `w` instead (`Kappa.sampleGamma`).
+    public static func scatter(eps: Double, k: SIMD3<Double>, theta: Double, kappa: Double = 0, w: Double = 0, _ g: inout RNG) -> (eps: Double, k: SIMD3<Double>) {
         var gam = 1.0, beta = 0.0, mu = 0.0
         for _ in 0..<100_000 {
-            gam = sampleGamma(theta: theta, &g); beta = (1 - 1 / (gam * gam)).squareRoot(); mu = 2 * g.next() - 1
+            gam = kappa > 0 ? Kappa.sampleGamma(kappa: kappa, w: w, &g) : sampleGamma(theta: theta, &g); beta = (1 - 1 / (gam * gam)).squareRoot(); mu = 2 * g.next() - 1
             let d = 1 - beta * mu
             if g.next() < 0.5 * d * kleinNishina(eps * gam * d) { break }
         }
@@ -222,9 +223,11 @@ public enum Comptonization {
     }
 
     // ── the medium ──
-    /// One or two thermal components at a point (the flow and the jet sheath): electron density cm⁻³, Θ_e, field G.
+    /// One or two thermal components at a point (the flow and the jet sheath): electron density cm⁻³, Θ_e, field G; and, where
+    /// a component's electrons are κ-distributed instead (`Kappa`), its κ and width w (κ = 0: thermal).
     public struct Cell {
         public var n0 = 0.0, th0 = 1.0, b0 = 0.0, n1 = 0.0, th1 = 1.0, b1 = 0.0
+        public var k0 = 0.0, w0 = 0.0, k1 = 0.0, w1 = 0.0
         public init() {}
         public init(n: Double, theta: Double, b: Double) { (n0, th0, b0) = (n, theta, b) }
     }
@@ -319,9 +322,20 @@ public enum Comptonization {
     /// The scattering and absorption coefficients (cm⁻¹ over lengthCm: per unit length) at ν for the cell's components
     @inline(__always) static func coeffs(_ c: Cell, eps: Double, nu: Double, synch: Bool, L: Double) -> (s: Double, a: Double, s0: Double) {
         var s0 = 0.0, s1 = 0.0, a = 0.0
-        if c.n0 > 0 { s0 = c.n0 * sigmaT * hotCross(eps: eps, theta: c.th0) * L; if synch { a += synchAlpha(n: c.n0, b: c.b0, theta: c.th0, nu: nu) * L } }
-        if c.n1 > 0 { s1 = c.n1 * sigmaT * hotCross(eps: eps, theta: c.th1) * L; if synch { a += synchAlpha(n: c.n1, b: c.b1, theta: c.th1, nu: nu) * L } }
+        if c.n0 > 0 { s0 = c.n0 * sigmaT * hotCross(eps: eps, theta: c.th0) * L; if synch { a += synchAlphaAny(n: c.n0, b: c.b0, theta: c.th0, kappa: c.k0, w: c.w0, nu: nu) * L } }
+        if c.n1 > 0 { s1 = c.n1 * sigmaT * hotCross(eps: eps, theta: c.th1) * L; if synch { a += synchAlphaAny(n: c.n1, b: c.b1, theta: c.th1, kappa: c.k1, w: c.w1, nu: nu) * L } }
         return (s0 + s1, a, s0)
+    }
+    /// The absorption coefficient of thermal (κ = 0) or κ electrons, cm⁻¹
+    @inline(__always) static func synchAlphaAny(n: Double, b: Double, theta: Double, kappa: Double, w: Double, nu: Double) -> Double {
+        if kappa > 0 { return Kappa.pre(n: n, b: b, kappa: kappa, w: w).map { Kappa.coefficients($0, nu: nu).a } ?? 0 }
+        return synchAlpha(n: n, b: b, theta: theta, nu: nu)
+    }
+    /// Synchrotron (4π j_ν, α_ν) of a component, thermal (`th`) or κ (`kp`)
+    @inline(__always) static func synchJA(_ th: (ok: Bool, nuc3: Double, pre: Double), _ kp: Kappa.Pre?, theta: Double, nu: Double) -> (j4: Double, a: Double) {
+        if let q = kp { return Kappa.coefficients(q, nu: nu) }
+        let a = synchAlphaPre(th, nu: nu)
+        return (8 * Double.pi * a * theta * nu * nu * mec2 / (c * c), a)
     }
     /// synchAlpha split in two: what depends on the cell (once), and on the frequency
     @inline(__always) static func synchPre(n: Double, b: Double, theta: Double) -> (ok: Bool, nuc3: Double, pre: Double) {
@@ -371,7 +385,7 @@ public enum Comptonization {
             let cl = m.cell(x)
             let w0 = cl.n0 > 0 ? cl.n0 * hotCross(eps: eps, theta: cl.th0) : 0, w1 = cl.n1 > 0 ? cl.n1 * hotCross(eps: eps, theta: cl.th1) : 0
             if w0 + w1 <= 0 { return }
-            let th = g.next() * (w0 + w1) < w0 ? cl.th0 : cl.th1
+            let first = g.next() * (w0 + w1) < w0, th = first ? cl.th0 : cl.th1, kk = first ? cl.k0 : cl.k1, kw = first ? cl.w0 : cl.w1
             // a packet that would carry much more than `target` after this scattering goes on as several
             let w = N * eps * mec2 * (1 + meanGain(theta: th)) / target
             if w > 2 {
@@ -379,7 +393,7 @@ public enum Comptonization {
                 for _ in 0..<n { chain(m, x: x, d: d, eps: eps, photons: N / Double(n), order: order, maxOrders: maxOrders, target: target * max(1, w / Double(2 * n)), &g, &out) }
                 return
             }
-            (eps, d) = scatter(eps: eps, k: d, theta: th, &g)
+            (eps, d) = scatter(eps: eps, k: d, theta: th, kappa: kk, w: kw, &g)
             order += 1
             let nu = eps * mec2 / h
             // the march: escape with e^−τ; the share that scatters first, forced to (PSS83), at a point drawn from where it does
@@ -438,16 +452,18 @@ public enum Comptonization {
         return out
     }
 
-    /// Thermal synchrotron (4π j_ν, j_ν = α_ν 2ν²kT_e/c² as the shader has it) and bremsstrahlung emissivities, erg s⁻¹ cm⁻³ Hz⁻¹
+    /// Thermal synchrotron (4π j_ν, j_ν = α_ν 2ν²kT_e/c² as the shader has it; κ electrons' by Pandya et al.) and bremsstrahlung emissivities, erg s⁻¹ cm⁻³ Hz⁻¹
     /// (all directions), of a cell at ν
     @inline(__always) static func emission(_ cl: Cell, nu: Double, _ m: Medium) -> (syn: Double, br: Double) {
         var j = 0.0, q = 0.0
         if cl.n0 > 0 {
-            if m.synchrotron { j += 8 * Double.pi * synchAlpha(n: cl.n0, b: cl.b0, theta: cl.th0, nu: nu) * nu * nu * cl.th0 * mec2 / (c * c) }
+            if m.synchrotron && cl.k0 > 0 { j += Kappa.pre(n: cl.n0, b: cl.b0, kappa: cl.k0, w: cl.w0).map { Kappa.coefficients($0, nu: nu).j4 } ?? 0 }
+            else if m.synchrotron { j += 8 * Double.pi * synchAlpha(n: cl.n0, b: cl.b0, theta: cl.th0, nu: nu) * nu * nu * cl.th0 * mec2 / (c * c) }
             if m.bremsstrahlung { q += bremsEmissivity(n: cl.n0, theta: cl.th0, nu: nu) }
         }
         if cl.n1 > 0 {
-            if m.synchrotron { j += 8 * Double.pi * synchAlpha(n: cl.n1, b: cl.b1, theta: cl.th1, nu: nu) * nu * nu * cl.th1 * mec2 / (c * c) }
+            if m.synchrotron && cl.k1 > 0 { j += Kappa.pre(n: cl.n1, b: cl.b1, kappa: cl.k1, w: cl.w1).map { Kappa.coefficients($0, nu: nu).j4 } ?? 0 }
+            else if m.synchrotron { j += 8 * Double.pi * synchAlpha(n: cl.n1, b: cl.b1, theta: cl.th1, nu: nu) * nu * nu * cl.th1 * mec2 / (c * c) }
             if m.bremsstrahlung { q += bremsEmissivity(n: cl.n1, theta: cl.th1, nu: nu) }
         }
         return (j, q)
@@ -491,9 +507,19 @@ public enum Comptonization {
                     if cl.n0 <= 0 && cl.n1 <= 0 { continue }
                     // (what synchAlpha needs of the cell, not the frequency, once a step: K₂(1/θ) was worked out four times a frequency)
                     let sy = m.synchrotron, p0 = synchPre(n: cl.n0, b: cl.b0, theta: cl.th0), p1 = synchPre(n: cl.n1, b: cl.b1, theta: cl.th1)
+                    let kp0 = cl.k0 > 0 ? Kappa.pre(n: cl.n0, b: cl.b0, kappa: cl.k0, w: cl.w0) : nil, kp1 = cl.k1 > 0 ? Kappa.pre(n: cl.n1, b: cl.b1, kappa: cl.k1, w: cl.w1) : nil
+                    let anyK = kp0 != nil || kp1 != nil
                     for k in 0..<K {
-                        let nu = nus[k], a0 = sy && cl.n0 > 0 ? synchAlphaPre(p0, nu: nu) : 0, a1 = sy && cl.n1 > 0 ? synchAlphaPre(p1, nu: nu) : 0
-                        var em = (syn: 8 * Double.pi * (a0 * cl.th0 + a1 * cl.th1) * nu * nu * mec2 / (c * c), br: 0.0)
+                        let nu = nus[k]
+                        var a0 = 0.0, a1 = 0.0, js = 0.0
+                        if !anyK {
+                            a0 = sy && cl.n0 > 0 ? synchAlphaPre(p0, nu: nu) : 0; a1 = sy && cl.n1 > 0 ? synchAlphaPre(p1, nu: nu) : 0
+                            js = 8 * Double.pi * (a0 * cl.th0 + a1 * cl.th1) * nu * nu * mec2 / (c * c)
+                        } else if sy {   // (κ electrons in the cell: their own j and α, not Kirchhoff's)
+                            if cl.n0 > 0 { let q = synchJA(p0, kp0, theta: cl.th0, nu: nu); a0 = q.a; js += q.j4 }
+                            if cl.n1 > 0 { let q = synchJA(p1, kp1, theta: cl.th1, nu: nu); a1 = q.a; js += q.j4 }
+                        }
+                        var em = (syn: js, br: 0.0)
                         if m.bremsstrahlung { if cl.n0 > 0 { em.br += bremsEmissivity(n: cl.n0, theta: cl.th0, nu: nu) }; if cl.n1 > 0 { em.br += bremsEmissivity(n: cl.n1, theta: cl.th1, nu: nu) } }
                         let sc = (cl.n0 > 0 ? cl.n0 * sigmaT * hotCross(eps: epss[k], theta: cl.th0) : 0) + (cl.n1 > 0 ? cl.n1 * sigmaT * hotCross(eps: epss[k], theta: cl.th1) : 0)
                         let cf = (s: sc * L, a: (a0 + a1) * L)
@@ -560,9 +586,11 @@ public enum Comptonization {
                             let c2 = m.cell(xm)
                             if c2.n0 > 0 || c2.n1 > 0 {
                                 let sy = m.synchrotron, q0 = synchPre(n: c2.n0, b: c2.b0, theta: c2.th0), q1 = synchPre(n: c2.n1, b: c2.b1, theta: c2.th1)
+                                let kq0 = c2.k0 > 0 ? Kappa.pre(n: c2.n0, b: c2.b0, kappa: c2.k0, w: c2.w0) : nil, kq1 = c2.k1 > 0 ? Kappa.pre(n: c2.n1, b: c2.b1, kappa: c2.k1, w: c2.w1) : nil
                                 for k in 0..<kMax where Lk[k] > 0 {
                                     let sc = (c2.n0 > 0 ? c2.n0 * sigmaT * hotCross(eps: epss[k], theta: c2.th0) : 0) + (c2.n1 > 0 ? c2.n1 * sigmaT * hotCross(eps: epss[k], theta: c2.th1) : 0)
-                                    let ab = sy ? (c2.n0 > 0 ? synchAlphaPre(q0, nu: nus[k]) : 0) + (c2.n1 > 0 ? synchAlphaPre(q1, nu: nus[k]) : 0) : 0
+                                    let ab = sy ? (c2.n0 > 0 ? (kq0.map { Kappa.coefficients($0, nu: nus[k]).a } ?? synchAlphaPre(q0, nu: nus[k])) : 0)
+                                                + (c2.n1 > 0 ? (kq1.map { Kappa.coefficients($0, nu: nus[k]).a } ?? synchAlphaPre(q1, nu: nus[k])) : 0) : 0
                                     let cf = (s: sc * L, a: ab * L), dt = (cf.s + cf.a) * ds
                                     if dt <= 0 { continue }
                                     let cc = exp(-T[k]) * (cf.s / (cf.s + cf.a)) * -expm1(-dt)
@@ -606,6 +634,8 @@ public enum Comptonization {
         public var a: Double, q: Double, jet: Double
         /// The supply's edge (HOTOUT; .infinity: none), the flow's outer radius (HOTRMAX), the hole's mass in suns
         public var hotOut: Double, rMax: Double, mSun: Double
+        /// κ electrons (nil: thermal everywhere, as the shader)
+        public var kappa: KappaModel? = nil
         let rh: Double, rin: Double, ei: Double, li: Double
         public init(ne0: Double, h: Double = 0.5, beta0: Double = 10, rHigh: Double, rLow: Double = 1, a: Double, q: Double = 0,
                     jet: Double, hotOut: Double = .infinity, rMax: Double = 60, mSun: Double) {
@@ -636,10 +666,14 @@ public enum Comptonization {
                     n *= 0.5 / (0.5 - ur)
                 }
                 (out.n0, out.th0, out.b0) = (n, tb.theta, tb.b)
+                if let km = kappa, !km.jetOnly, let el = km.electrons(n: n, theta: tb.theta, b: tb.b, beta: beta, r: r) { (out.k0, out.w0) = el }
             }
             if jet > 0 && z > rh && hotOut > rin {
                 let w = (rc - rw) / (0.3 * rw), ns = jet * 0.02 * ne0 / (r * r) * exp(-0.5 * w * w)
-                if ns > 0 { let tb = thermal(n: ns, beta: 0.1, r: r); (out.n1, out.th1, out.b1) = (ns, tb.theta, tb.b) }
+                if ns > 0 {
+                    let tb = thermal(n: ns, beta: 0.1, r: r); (out.n1, out.th1, out.b1) = (ns, tb.theta, tb.b)
+                    if let km = kappa, let el = km.electrons(n: ns, theta: tb.theta, b: tb.b, beta: 0.1, r: r) { (out.k1, out.w1) = el }
+                }
             }
             return out
         }
@@ -654,6 +688,208 @@ public enum Comptonization {
             var t = 0.0, r = rh * 1.01
             while r < rMax { let c = cell(SIMD3(r, 0, 0)), dr = 0.01 * r; t += (c.n0 + c.n1) * sigmaT * dr * Synchrotron.rgSun * mSun; r += dr }
             return t
+        }
+    }
+}
+
+// ── κ-distribution electrons: a non-thermal tail (opt-in; `--kappa`) ──
+extension Comptonization {
+    /// Electrons in a relativistic κ distribution (Xiao 2006; Pandya et al. 2016 eq. 9), dn/dγ = N γ (γ² − 1)^½ (1 + (γ − 1)/κw)^−(κ+1):
+    /// a thermal-like core of width w and a power-law tail dn/dγ ∝ γ^−(κ−1) (p = κ − 1); κ → ∞ is Maxwell–Jüttner at Θ = w.
+    ///  - synchrotron emission and absorption: the fitting formulae of Pandya, Zhang, Chandra & Gammie 2016 (ApJ 822, 34; arXiv
+    ///    1602.08749 §5.3, Stokes I; as symphony's kappa_fits.c and ipole), averaged here over the angle to the field (tabulated);
+    ///  - κ from the plasma: the PIC fit of Ball, Sironi & Özel 2018 (ApJ 862, 80, eq. 5), p = A + B tanh(Cβ), A = 1.8 + 0.7/√σ,
+    ///    B = 3.7 σ^−0.19, C = 23.4 σ^0.26, κ = p + 1, as Davelaar et al. 2019 (A&A 632, A2, eq. 7) and Fromm et al. 2022 (A&A 660,
+    ///    A107, eq. 7) use it with the GRMHD σ = b²/ρ and plasma β;
+    ///  - the width: Davelaar et al. 2019 eqs. 3–6 (Fromm et al. 2022 eq. 6), the κ electrons' energy 3κ/(κ − 3) n w = 3 n Θ_e +
+    ///    ε̃ B²/8π, so w = (κ − 3)/κ Θ_e + ε̃ (κ − 3)/(6κ) (m_p/m_e) σ, ε̃ = ε ½(1 + tanh(r − r_inj));
+    ///  - only where 3 < κ ≤ 8 (Fromm et al. 2022 §2.3, the fits' range); thermal elsewhere;
+    ///  - Compton scattering: the electron is drawn from the κ distribution (`sampleGamma`, in `scatter`), so the scattered spectrum
+    ///    is the κ electrons'; the scattering rate stays the thermal σ_hot(ε, Θ_e) table (the same in the Thomson limit, n σ_T; it
+    ///    differs only by Klein–Nishina, for εγ ≳ 1).
+    public enum Kappa {
+        public static let kMin = 3.0, kMax = 8.0
+        static let mpme = Synchrotron.mp / Synchrotron.me
+
+        /// κ from the magnetisation σ and plasma β (Ball, Sironi & Özel 2018 eq. 5, κ = p + 1)
+        public static func ball(sigma: Double, beta: Double) -> Double {
+            2.8 + 0.7 / sigma.squareRoot() + 3.7 * pow(sigma, -0.19) * tanh(23.4 * pow(sigma, 0.26) * beta)
+        }
+        /// The distribution's width w (Davelaar et al. 2019 eq. 5–6): thermal energy, plus a share ε̃ of the magnetic energy
+        public static func width(kappa k: Double, thetaE: Double, sigma: Double, eps: Double, r: Double, rInj: Double) -> Double {
+            let et = eps * 0.5 * (1 + tanh(r - rInj))
+            return (k - 3) / k * thetaE + et * (k - 3) / (6 * k) * mpme * sigma
+        }
+
+        // ── Pandya et al. 2016's fits (Stokes I) ──
+        /// J_lo = X^⅓ sinθ · jLo, J_hi = X^−(κ−2)/2 sinθ · jHi, bridged as (J_lo^−x + J_hi^−x)^−1/x, x = 3κ^−3/2
+        public static func jLo(_ k: Double) -> Double { 4 * Double.pi * exp(lgamma(k - 4.0 / 3) - lgamma(k - 2)) / pow(3, 7.0 / 3) }
+        public static func jHi(_ k: Double) -> Double { pow(3, (k - 1) / 2) * (k - 2) * (k - 1) / 4 * tgamma(k / 4 - 1.0 / 3) * tgamma(k / 4 + 4.0 / 3) }
+        public static func xJ(_ k: Double) -> Double { 3 * pow(k, -1.5) }
+        /// A_lo = X^−⅔ · aLo, A_hi = X^−(1+κ)/2 · aHi, bridged with x = (−7/4 + 8κ/5)^−43/50
+        public static func aLo(_ k: Double, w: Double) -> Double {
+            pow(3, 1.0 / 6) * (10.0 / 41) * 2 * Double.pi * (k - 2) * (k - 1) * k / (3 * k - 1) * tgamma(5.0 / 3) * lowCore(k, w: w)
+        }
+        public static func aHi(_ k: Double, w: Double) -> Double {
+            pow(Double.pi, 1.5) / 3 * (k - 2) * (k - 1) * k / pow(w * k, 3) * (2 * tgamma(2 + k / 2) / (2 + k) - 1) * (pow(3 / k, 19.0 / 4) + 0.6)
+        }
+        public static func xA(_ k: Double) -> Double { pow(-1.75 + 1.6 * k, -43.0 / 50) }
+
+        /// ₂F₁(a, b; c; z) by its series (|z| < 1)
+        public static func hyp2f1Series(_ a: Double, _ b: Double, _ c: Double, _ z: Double) -> Double {
+            var s = 1.0, t = 1.0
+            for n in 0..<100_000 {
+                let d = Double(n)
+                t *= (a + d) * (b + d) / ((c + d) * (d + 1)) * z
+                s += t
+                if abs(t) < 1e-16 * abs(s) && n > 2 { break }
+            }
+            return s
+        }
+        /// (κw)^{κ−10/3} ₂F₁(κ − ⅓, κ + 1; κ + ⅔; −κw), the absorptivity's low-frequency factor. For κw < ½ the series; beyond, the
+        /// connection to 1/(1 − z) (Abramowitz & Stegun 15.3.7, as symphony and ipole), whose first part is a closed form here
+        /// (its ₂F₁(a, c − b; a − b + 1) has c − b = a − b + 1 = −⅓, so it is (1 − y)^−a): T₁ (κw)^−3 + T₂ (κw)^{κ−10/3} (1 + κw)^−(κ+1)
+        /// ₂F₁(κ + 1, 1; 7/3; 1/(1 + κw)), T₁ = Γ(c)Γ(⁴⁄₃)/Γ(b), T₂ = Γ(c)Γ(−⁴⁄₃)/(Γ(a)Γ(−⅓)).
+        public static func lowCore(_ k: Double, w: Double, transform: Bool? = nil) -> Double {
+            let K = k * w, a = k - 1.0 / 3, b = k + 1, c = k + 2.0 / 3
+            if !(transform ?? (K >= 0.5)) { return pow(K, k - 10.0 / 3) * hyp2f1Series(a, b, c, -K) }
+            let t1 = exp(lgamma(c) - lgamma(b)) * tgamma(4.0 / 3)
+            let t2 = exp(lgamma(c) - lgamma(a)) * tgamma(-4.0 / 3) / tgamma(-1.0 / 3)
+            let y = 1 / (1 + K)
+            return t1 / (K * K * K) + t2 * exp((k - 10.0 / 3) * log(K) - (k + 1) * log1p(K)) * hyp2f1Series(b, 1, 7.0 / 3, y)
+        }
+        /// Pandya's dimensionless J_I and A_I at X_κ = ν/ν_κ, ν_κ = ν_c (wκ)² sinθ
+        public static func J(x: Double, sinTheta s: Double, kappa k: Double) -> Double {
+            let lo = s * jLo(k) * cbrt(x), r = jLo(k) / jHi(k) * pow(x, (3 * k - 4) / 6), xj = xJ(k)
+            return lo * pow(1 + pow(r, xj), -1 / xj)
+        }
+        public static func A(x: Double, kappa k: Double, w: Double) -> Double {
+            let lo = aLo(k, w: w), r = lo / aHi(k, w: w) * pow(x, (3 * k - 1) / 6), xa = xA(k)
+            return lo * pow(x, -2.0 / 3) * pow(1 + pow(r, xa), -1 / xa)
+        }
+        static func nuc(_ b: Double) -> Double { e * b / (2 * Double.pi * me * c) }
+        /// j_ν (erg s⁻¹ cm⁻³ Hz⁻¹ sr⁻¹) and α_ν (cm⁻¹) at angle θ to the field (Pandya et al. 2016 eqs. 29–30)
+        public static func emissivity(n: Double, b: Double, kappa k: Double, w: Double, nu: Double, sinTheta s: Double) -> Double {
+            let nc = nuc(b)
+            return n * e * e * nc / c * J(x: nu / (nc * w * w * k * k * s), sinTheta: s, kappa: k)
+        }
+        public static func absorptivity(n: Double, b: Double, kappa k: Double, w: Double, nu: Double, sinTheta s: Double) -> Double {
+            n * e * e / (nu * me * c) * A(x: nu / (nuc(b) * w * w * k * k * s), kappa: k, w: w)
+        }
+
+        // ── averaged over the angle to the field (a tangled field, as the thermal coefficients here are): tables ──
+        /// J̄(Y, κ) = ∫₀^{π/2} sinθ J(Y/sinθ, θ) dθ, Ḡ(u, κ) = ∫₀^{π/2} sinθ G(u/sinθ) dθ with G(v) = v^−⅔ (1 + v^{x(3κ−1)/6})^−1/x: then
+        /// ᾱ = n e²/(ν m c) A_lo s^⅔ Ḡ(sY), s = (A_lo/A_hi)^{6/(3κ−1)}, Y = ν/(ν_c (wκ)²). Logs, on κ 3 … 8 by 0.025 and log₁₀ 10⁻¹⁰ … 10¹²
+        /// by 0.05; beyond, the asymptotic slopes.
+        static let tK0 = 3.0, tDK = 0.025, tNK = 201, tL0 = -10.0, tDL = 0.05, tNL = 441
+        static let thetaNodes: ([Double], [Double]) = {   // Gauss–Legendre on [0, π/2], 64 nodes: (sinθ, weight × sinθ)
+            let n = 64
+            var x = [Double](), w = [Double]()
+            for i in 1...n {
+                var z = cos(Double.pi * (Double(i) - 0.25) / (Double(n) + 0.5)), dp = 0.0
+                for _ in 0..<100 {
+                    var p0 = 1.0, p1 = z
+                    for k in 2...n { let p2 = ((2 * Double(k) - 1) * z * p1 - (Double(k) - 1) * p0) / Double(k); p0 = p1; p1 = p2 }
+                    dp = Double(n) * (z * p1 - p0) / (z * z - 1)
+                    let dz = p1 / dp; z -= dz
+                    if abs(dz) < 1e-15 { break }
+                }
+                let th = Double.pi / 4 * (z + 1), s = sin(th)
+                x.append(s); w.append(Double.pi / 4 * 2 / ((1 - z * z) * dp * dp) * s)
+            }
+            return (x, w)
+        }()
+        static func gFunc(_ v: Double, _ k: Double) -> Double { let xa = xA(k); return pow(v, -2.0 / 3) * pow(1 + pow(v, xa * (3 * k - 1) / 6), -1 / xa) }
+        /// The averages by quadrature (what the tables hold)
+        public static func jAvgExact(y: Double, kappa k: Double) -> Double {
+            let (s, w) = thetaNodes
+            var t = 0.0
+            for i in 0..<s.count { t += w[i] * J(x: y / s[i], sinTheta: s[i], kappa: k) }
+            return t
+        }
+        public static func gAvgExact(u: Double, kappa k: Double) -> Double {
+            let (s, w) = thetaNodes
+            var t = 0.0
+            for i in 0..<s.count { t += w[i] * gFunc(u / s[i], k) }
+            return t
+        }
+        static let tables: (j: [Double], g: [Double]) = {
+            var tj = [Double](repeating: 0, count: tNK * tNL), tg = tj
+            DispatchQueue.concurrentPerform(iterations: tNK) { ik in
+                let k = tK0 + Double(ik) * tDK
+                var rj = [Double](repeating: 0, count: tNL), rg = rj
+                for il in 0..<tNL { let y = pow(10, tL0 + Double(il) * tDL); rj[il] = log(jAvgExact(y: y, kappa: k)); rg[il] = log(gAvgExact(u: y, kappa: k)) }
+                tj.withUnsafeMutableBufferPointer { b in for il in 0..<tNL { b[ik * tNL + il] = rj[il] } }
+                tg.withUnsafeMutableBufferPointer { b in for il in 0..<tNL { b[ik * tNL + il] = rg[il] } }
+            }
+            return (tj, tg)
+        }()
+        /// ln of a table at (κ, log₁₀ y), bilinear, extended beyond log y's ends along the asymptotic slopes lo, hi (d ln/d ln y)
+        @inline(__always) static func look(_ t: [Double], _ k: Double, _ ly: Double, lo: Double, hi: Double) -> Double {
+            let fk = min(max((k - tK0) / tDK, 0), Double(tNK - 1) - 1e-9), ik = Int(fk), ak = fk - Double(ik)
+            var fl = (ly - tL0) / tDL, extra = 0.0
+            if fl < 0 { extra = lo * fl * tDL * M_LN10; fl = 0 }
+            if fl > Double(tNL - 1) { extra = hi * (fl - Double(tNL - 1)) * tDL * M_LN10; fl = Double(tNL - 1) - 1e-9 }
+            let il = min(Int(fl), tNL - 2), al = fl - Double(il)
+            return t.withUnsafeBufferPointer { b in
+                let i0 = ik * tNL + il, i1 = i0 + tNL
+                return (1 - ak) * ((1 - al) * b[i0] + al * b[i0 + 1]) + ak * ((1 - al) * b[i1] + al * b[i1 + 1])
+            } + extra
+        }
+        /// Angle-averaged J̄ and Ḡ, from the tables
+        public static func jAvg(y: Double, kappa k: Double) -> Double { exp(look(tables.j, k, log10(y), lo: 1.0 / 3, hi: -(k - 2) / 2)) }
+        public static func gAvg(u: Double, kappa k: Double) -> Double { exp(look(tables.g, k, log10(u), lo: -2.0 / 3, hi: -(k + 1) / 2)) }
+
+        /// What a cell's κ component needs, once: 4π j̄_ν = j4 J̄(ys ν), ᾱ_ν = an/ν Ḡ(us ν)
+        public struct Pre { public var k = 0.0, j4 = 0.0, ys = 0.0, an = 0.0, us = 0.0 }
+        public static func pre(n: Double, b: Double, kappa k: Double, w: Double) -> Pre? {
+            if k <= 0 || n <= 0 || b <= 0 || w <= 0 { return nil }
+            let nc = nuc(b), ys = 1 / (nc * w * w * k * k), lo = aLo(k, w: w), s = pow(lo / aHi(k, w: w), 6 / (3 * k - 1))
+            return Pre(k: k, j4: 4 * Double.pi * n * e * e * nc / c, ys: ys, an: n * e * e / (me * c) * lo * pow(s, 2.0 / 3), us: s * ys)
+        }
+        /// (4π j̄_ν, ᾱ_ν), erg s⁻¹ cm⁻³ Hz⁻¹ and cm⁻¹
+        @inline(__always) public static func coefficients(_ p: Pre, nu: Double) -> (j4: Double, a: Double) {
+            (p.j4 * jAvg(y: p.ys * nu, kappa: p.k), p.an / nu * gAvg(u: p.us * nu, kappa: p.k))
+        }
+
+        // ── the electrons themselves (for Compton scattering) ──
+        /// A Lorentz factor from the κ distribution: t = γ − 1 = κw u, u drawn from the Lomax envelope ∝ (1 + u)^−(κ−1) (inverse CDF),
+        /// kept with probability (1 + t)√(t(t + 2)) / (max(1, κw)² (1 + u)²) ≤ 1 (needs κ > 2)
+        public static func sampleGamma(kappa k: Double, w: Double, _ g: inout RNG) -> Double {
+            let K = k * w, m2 = max(1, K) * max(1, K)
+            for _ in 0..<1_000_000 {
+                let u = pow(g.open(), -1 / (k - 2)) - 1, t = K * u
+                if g.next() * m2 * (1 + u) * (1 + u) < (1 + t) * (t * (t + 2)).squareRoot() { return 1 + t }
+            }
+            return 1 + K
+        }
+        /// ⟨γ⟩ by quadrature (in ln t, out to 10¹⁴ κw): for κw ≫ 1 it is 3κw/(κ − 3) (Davelaar et al. 2019 eq. 3)
+        public static func meanGamma(kappa k: Double, w: Double) -> Double {
+            let K = k * w, l0 = log(1e-8 * min(K, 1)), l1 = log(1e14 * max(K, 1)), n = 20_000
+            var s0 = 0.0, s1 = 0.0
+            for i in 0..<n {
+                let t = exp(l0 + (Double(i) + 0.5) / Double(n) * (l1 - l0))
+                let f = (1 + t) * (t * (t + 2)).squareRoot() * exp(-(k + 1) * log1p(t / K)) * t
+                s0 += f; s1 += f * (1 + t)
+            }
+            return s1 / s0
+        }
+    }
+
+    /// Where the κ electrons go, and the free parameter of their width
+    public struct KappaModel {
+        /// ε: the share of the magnetic energy given to the electrons beyond r_inj (Davelaar et al. 2019: 0 and 0.015 with r_inj = 10;
+        /// Fromm et al. 2022: 0, 0.25, 0.5, 0.75, 1 with r_inj = 10 M)
+        public var eps: Double, rInj: Double
+        /// false: the flow and the jet sheath (Davelaar et al. 2019: "disk and jet sheath"); true: the jet sheath only (Fromm et al. 2022)
+        public var jetOnly: Bool
+        public init(eps: Double = 0, rInj: Double = 10, jetOnly: Bool = false) { (self.eps, self.rInj, self.jetOnly) = (eps, rInj, jetOnly) }
+        /// (κ, w) for electrons of density n, Θ_e, field B, plasma β at r; nil where they stay thermal (κ outside 3 … 8)
+        public func electrons(n: Double, theta: Double, b: Double, beta: Double, r: Double) -> (k: Double, w: Double)? {
+            let sigma = b * b / (4 * Double.pi * n * Synchrotron.mp * Comptonization.c * Comptonization.c)
+            let k = Kappa.ball(sigma: sigma, beta: beta)
+            if !(k > Kappa.kMin && k <= Kappa.kMax) { return nil }
+            return (k, Kappa.width(kappa: k, thetaE: theta, sigma: sigma, eps: eps, r: r, rInj: rInj))
         }
     }
 }
