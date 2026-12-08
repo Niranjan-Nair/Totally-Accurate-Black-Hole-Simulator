@@ -1542,3 +1542,8 @@ agreement with Ricci et al. is not a test.
 - `--lamp` now uses it for the corona's light onto the disc (`--flatlamp` for flat space); what the disc sends back up stays
   flat. Γ moves by +0.01 to +0.05 (softer, as bending predicts): with a compact corona most seed photons are the disc's own,
   not its returned irradiation, so the geometry's Γ ≈ 2.0–2.5 (spin 0.6) and 2.4–3.0 (spin 0.9) stand. 146 tests pass.
+
+## Performance (no gain): checking the 3-D gas's step length less often
+- The thick 3-D ring rechecks its time step every 10 steps (`BH_CHUNK`). Every 20 saves 2–4% of GPU time a step
+  (2.51 → 2.47 ms, then 1.41 → 1.35 ms once the load dropped): within the noise, and the comment there records why 10
+  was chosen (the speeds jump ~10% within 20 steps as the MRI saturates). Left at 10.
