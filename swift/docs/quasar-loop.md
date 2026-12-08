@@ -1061,3 +1061,24 @@ Iterations alternate between performance and features; each is pushed to the `ex
   doesn't make a magnetically arrested flow: the flux can't pile up at the hole, and the first channel burst wrecks it (step 30).
   So β₂'s phase isn't fixed by the start's strength. Open questions: the field's handedness as the radio view lays it on (the sign
   of B_r B_φ relative to the orbit, which sets the spiral's twist), and the radio view's own analytic field still mixed in.
+
+## 3-D gas, step 40 (feature check): β₂'s conventions verified; the EHT pattern needs vertical field
+- The radio view's own analytic field, no 3-D gas, Faraday rotation off (`BH_NOFARADAY`), M87* preset, after the published
+  expectations for a face-on ring (Palumbo, Wong & Prather 2020; Narayan et al. 2021: toroidal → radial EVPAs, arg β₂ ≈ 0°;
+  radial → azimuthal EVPAs, ≈ ±180°; the two spiral senses opposite signs):
+
+  | field | |β₂| | arg β₂ |
+  |---|---|---|
+  | toroidal (pitch 0°) | 0.35 | −12° |
+  | radial (pitch 90°) | 0.37 | +168° |
+  | trailing spiral (+45°) | 0.28 | +90° |
+  | leading spiral (−45°) | 0.25 | −115° |
+  | toroidal + strong vertical (vertical share 3) | 0.07 | **+132°** |
+  | EHT 2017 (mirrored) | 0.04–0.07 | +129° to +163° |
+
+- So the measure is right, and the 3-D gas's +17° to +59° (steps 38–39) is its field being mostly toroidal. A dominant vertical
+  field lands in the EHT's range, with its |β₂| too: the argument EHT 2021 Paper VIII makes for M87* being magnetically arrested.
+- The periodic 3-D ring can't make that: its net vertical flux is fixed by the start (periodic in z), and the MRI's toroidal
+  field always outgrows it. Arrested flux has to come from the flux carried in with the gas (item 1's φ, the same input that sets
+  the jet), not from the ring. Next for this: tie the radio view's vertical share to φ/φ_MAD, if a published relation for the
+  field's mix near the hole in arrested flows can be found (Tchekhovskoy et al. 2011; Narayan et al. 2022).
