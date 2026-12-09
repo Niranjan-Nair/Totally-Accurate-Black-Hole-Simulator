@@ -145,24 +145,27 @@ struct Settings: Codable, Equatable {
 
     /// Gargantua, the black hole in Interstellar (2014), with its parameters but real physics: 10⁸ Suns (Thorne, The Science of
     /// Interstellar); spinning as fast as the story's time dilation needs (a/M ≈ 1: here 0.998, Thorne's limit for a hole fed by a
-    /// disc); a thin, "anemic" disc, fed little, 4500 K (James, von Tunzelmann, Franklin & Thorne 2015, Class. Quantum Grav. 32,
-    /// 065001). The film gave its disc that temperature throughout and left out the Doppler and gravitational shifts; here it is a
-    /// Novikov–Thorne disc fed just enough to be 4500 K where it is hottest, cooler outwards, its thickness and opacity following
-    /// from that rate, and its light shifted by its motion and the hole's gravity. Light this cool lies on the Wien tail: the side
-    /// coming towards the camera, blueshifted, blazes, and the side moving away is reddened nearly out of sight (their Fig. 15c,
-    /// "exceedingly lopsided"), and beyond ~10 M the disc is too cool to glow. Seen from close, 9 M, 4.6° above the disc, so that
-    /// what glows fills the view: the inner disc streaming in, its far side lensed up over the shadow.
+    /// disc); a thin, "anemic" disc, fed little, that "has cooled to a position-independent temperature T=4500K" (James, von
+    /// Tunzelmann, Franklin & Thorne 2015, Class. Quantum Grav. 32, 065001). One temperature throughout isn't physics, and the film
+    /// left out the Doppler and gravitational shifts. Here it is a Novikov–Thorne disc giving off as much light as the film's, so
+    /// hottest near the hole and cooler outwards, its thickness and opacity following from how fast it is fed, and its light
+    /// shifted by its motion and the hole's gravity: the side coming towards the camera brighter and bluer, the other dimmer and
+    /// redder. Taking the film's disc out to 18.70 M, that is 16 000 K where it is hottest. Seen from 22 M, 8.6° above the disc: its
+    /// far side lensed up over the shadow.
     func gargantua() -> (Settings, Flight) {
         var l = self, d = Settings()
         l.mass = 1e8; l.spin = Settings.maxSpin; l.charge = 0; l.supply = 0; l.fed = []; l.flux = 0; l.hot = false
         l.torque = d.torque
-        let t1 = Kerr.diskPeakTemperature(a: l.spin, q: 0, mSun: l.mass, mdotEdd: 1e-6, j: l.torque)
-        l.light = 1e-6 * pow(4500 / t1, 4)   // (fed so as to be 4500 K at its hottest: T ∝ L^¼); l.fcol = d.fcol; l.returning = d.returning
+        // as much light as the film's disc gives: 4500 K throughout, both faces, from the innermost stable orbit out to 18.70 M (the
+        // only disc radii the paper gives, its Fig. 13; it gives none for the film's own)
+        let rg = 1.476625e5 * l.mass, rIn = Kerr.isco(a: l.spin, q: 0), rOut = 18.70
+        l.light = 2 * .pi * (rOut * rOut - rIn * rIn) * rg * rg * 5.6704e-5 * pow(4500, 4) / Accretion.eddingtonLuminosity(mSun: l.mass)
+        l.fcol = d.fcol; l.returning = d.returning
         let shape = Settings.thinShape(mdot: l.light / Kerr.efficiency(a: l.spin, q: 0, j: l.torque), a: l.spin, q: 0, j: l.torque, alpha: l.alpha)
         l.height = shape.height; l.depth = shape.depth; l.profile = true; l.edge = 60
         l.contrast = d.contrast; l.grain = d.grain; l.swell = d.swell; l.fray = d.fray
-        l.deep = false; l.ringEddies = false; l.fieldLines = false; l.roll = 0.1; l.fov = 95; l.exposure = d.exposure
-        return (l.sane, Flight(dist: 9, tilt: 0.08))
+        l.deep = false; l.ringEddies = false; l.fieldLines = false; l.roll = 0.1; l.fov = 80; l.exposure = d.exposure
+        return (l.sane, Flight(dist: 22, tilt: 0.15))
     }
 
     /// 3C 273, the first quasar identified (Schmidt 1963), as measured: the hole's mass from GRAVITY's resolved broad-line region,
