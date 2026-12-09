@@ -1,0 +1,42 @@
+# Loop: under 500 MB and 30 fps with the user's settings, nothing given up
+
+Goal (user, 2026-12-07): with the current look and quality settings, the app uses < 500 MB and runs at 30 fps on this Mac (M1 Pro,
+14-core GPU, 16 GB; window 1280 × 800 pt = 2560 × 1600 px), or as close as possible. No loss of physical accuracy or visual quality;
+fewer artifacts, less jitter. Each upgrade is pushed to main.
+
+The settings measured (from the user's settings.json): disc to 499 M, H/R 0.15, optical depth 1, contrast 0.45, a = 0.6, 10⁸ M☉;
+quality: 2 MP, gas map detail 1, 4 samples, 11 ms budget, 60 fps asked. The camera starts at 22 M, 0.2 rad above the plane: inside a
+thick disc that is thin to its own light, so each ray crosses hundreds of M of gas (~9 pieces a pixel, 8 of them reached by the light).
+
+How: `BH_STATS=1` prints the frame statistics and now the GPU memory (all of it, and each ray cache's records + directions + pieces);
+`BH_HOME=folder` runs with the settings in another folder, so test runs can't touch the real ones; `BH_PSO=1` prints each
+pipeline's thread limits (register pressure). The process footprint is from `footprint PID`.
+
+## Baseline (main at ccc46ea, with the two type-checker fixes it needs to build in release)
+- Camera still: 6–8 fps, GPU ~170 ms a frame; footprint 1569–1587 MB, GPU 1462 MB: live rays 60 + 40 + 274 MB (records, directions,
+  pieces), full-resolution rays 46 + 732 MB, both kept at once.
+- Bench (1788 × 1118, 4 samples): trace 177 ms, shade 150 ms, gas 5 ms. 17.9 M pieces for 2.0 M pixels.
+- Shading: the turbulence below the gas map (`eddy`, 2–4 field reads a sample) is ~73 ms of it, nodes beyond the first ten a piece
+  ~35 ms, the gas map's density ~15 ms, the corona's light ~5 ms. `shade` and `traceRays` are limited to 384 threads a group by their
+  registers (light kernels: 1024). Keeping `eddy` or `node` out of line makes it slower.
+- Stopping the trace at a smaller optical depth saves little (τ > 6: −10% pieces): along most rays this disc stays thin.
+
+## Iteration 1 (memory): one set of rays at a time
+- The full-resolution rays are let go as soon as the view changes (they no longer match it), and the live rays once the full picture
+  is up (as the wallpaper already did). Each new cache starts with room for as many pieces a pixel as the live rays last needed (×1.1),
+  so it seldom has to be traced twice; the live cache's records are sized to the live picture, not to the largest it could be.
+- The picture's textures are sized to the largest picture (as the wallpaper's were), not the window: 3 × 31 → 3 × 20 MB.
+- Camera still: footprint 1036 MB (GPU 922: full rays 46 + 599 MB); turning: 499 MB (GPU 381: live rays 11 + 7 + 86 MB), 28 fps at the
+  live 640 × 400. Pictures unchanged (stills don't use the app's caches).
+
+## Iteration 2 (memory): pieces kept as the points between them
+- A piece was 32 bytes: both ends' position, momentum, time and beam width, and its length. Along a ray, one piece's end is the next
+  one's start, the very same numbers, so the pool now holds 18-byte points (position, momentum, time, beam, and the length of the
+  piece that starts there, if one does); a piece is two neighbouring points. A point is shared only if it is bit for bit the one the
+  next piece would start with, so shading reads exactly the numbers it did: the picture is identical (max difference 0/255).
+- Runs of up to 15 points (was 9 pieces); each starts with the previous run's last point. A ray can now keep 42 pieces (was 27), so
+  fewer are lit as they are traced, the coarse fallback (pixels that did: ≤ 1/255 different, now as the rest).
+- Lighting pieces as they are traced (only when there is no room) is now one out-of-line function: inlined at each place a piece is
+  kept, it made the trace 60% slower. Trace 177 → 167 ms; shade ~155 ms (unchanged within noise).
+- Bench: 20.8 M points (374 MB) where there were 17.9 M pieces (571 MB). App, camera still: footprint 830 MB (GPU 715: full rays
+  46 + 392 MB); turning: 474 MB.

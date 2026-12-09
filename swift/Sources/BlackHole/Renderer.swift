@@ -206,26 +206,36 @@ struct Uniforms {
 }
 
 /// What the rays met, for a picture of w × h pixels. Tracing fills it; shading turns it into an image as often as you like.
-let EXTRA_PIECES = 12   // (the most pieces a pixel can have room for, on average)
+let EXTRA_PIECES = 14   // (the most points of pieces a pixel can have room for, on average: about 13 pieces, as ray paths mostly go on unbroken)
 final class RayCache {
-    let recs: MTLBuffer, used: MTLBuffer, capacity: Int
+    private(set) var recs: MTLBuffer, capacity: Int
+    let used: MTLBuffer
     /// where the rays that got away went: needed only to draw the sky, once, after they are traced (made again by the next trace)
     var dirs: MTLBuffer?
     private(set) var pool: MTLBuffer, room: UInt32
     var w = 0, h = 0
     private let dev: MTLDevice
-    init(_ dev: MTLDevice, pixels: Int) {
-        self.dev = dev; capacity = pixels
-        recs = dev.makeBuffer(length: pixels * Renderer.recordSize, options: .storageModePrivate)!
-        room = UInt32(pixels)   // (pieces: about one a pixel, to start with; most pictures need fewer)
-        pool = dev.makeBuffer(length: max(Int(room), 1) * Renderer.pieceSize, options: .storageModePrivate)!
+    /// room: pieces to make room for at first (by default about one a pixel; a view that has been traced before knows better)
+    init(_ dev: MTLDevice, pixels: Int, room: UInt32? = nil) {
+        self.dev = dev; capacity = max(pixels, 1)
+        recs = dev.makeBuffer(length: capacity * Renderer.recordSize, options: .storageModePrivate)!
+        self.room = max(min(room ?? UInt32(capacity), UInt32(capacity * EXTRA_PIECES)), 1)
+        pool = dev.makeBuffer(length: Int(self.room) * Renderer.pieceSize, options: .storageModePrivate)!
         used = dev.makeBuffer(length: 4, options: .storageModePrivate)!
+    }
+    /// Records for a picture of this many pixels: made again (nothing in them is kept) if there are too few, or far too many.
+    /// Only before tracing into it: the records are all written again then.
+    func fit(_ pixels: Int) {
+        guard pixels > capacity || pixels < capacity / 2 else { return }
+        capacity = max(pixels, 1)
+        recs = dev.makeBuffer(length: capacity * Renderer.recordSize, options: .storageModePrivate)!
+        dirs = nil
     }
     /// How many overflow pieces the last trace asked for, room or not. Read only once the GPU is done with it.
     /// Makes room for this many, if there isn't: what didn't fit was lit then and there, in a frozen and coarser way,
     /// and shows as a patch with straight edges. Lets go of most of it if far less is needed. True if the rays have to be traced again.
     @discardableResult func grow(_ want: UInt32) -> Bool {
-        let most = UInt32(capacity * EXTRA_PIECES), least = UInt32(max(capacity / 2, 1))   // (at most 252 bytes a pixel, as when three were kept in each record)
+        let most = UInt32(capacity * EXTRA_PIECES), least = UInt32(max(capacity / 2, 1))   // (at most 252 bytes a pixel)
         if want > room {
             guard room < most else { return false }   // (at the most already: tracing again would change nothing)
             room = UInt32(min(Double(want) * 1.25, Double(most)))
@@ -241,7 +251,7 @@ final class Renderer {
     static var zone: Double { max(0.45, log(cfg.edge) / 6.66) }   // eight of these, in ln r, have to reach the outer edge
     let dev: MTLDevice, queue: MTLCommandQueue
     private(set) var disc = Disc()
-    static let recordSize = 32, pieceSize = 32, gasMaps = [(512, 384, 32), (768, 512, 48), (1024, 768, 64), (1536, 1024, 64)], mapW = 48, mapH = 30
+    static let recordSize = 32, pieceSize = 18, gasMaps = [(512, 384, 32), (768, 512, 48), (1024, 768, 64), (1536, 1024, 64)], mapW = 48, mapH = 30
     private let lib: MTLLibrary, variance: [Double], presentPSO: MTLRenderPipelineState
     private var stage: [String: MTLComputePipelineState], constants: [String: Double]   // the stages, and the constants compiled into them
     private var radial, colour: MTLBuffer
@@ -422,6 +432,7 @@ final class Renderer {
             catch { lock.withLock { failed = error } }
         }
         if let e = failed { throw e }
+        if ProcessInfo.processInfo.environment["BH_PSO"] != nil { for (k, p) in out.sorted(by: { $0.key < $1.key }) { print(k, p.maxTotalThreadsPerThreadgroup, p.threadExecutionWidth, p.staticThreadgroupMemoryLength) } }
         return out
     }
 
@@ -840,7 +851,8 @@ final class Viewport: NSObject, MTKViewDelegate {
     private var traces = 0                     // which set of full-resolution rays is being traced, so a late reading can't spoil a newer one
     private var last: Flight?, still = 0, rowsDone = 0, scale = 0.5, time = 0.0, clock = CACurrentMediaTime()
     private var counted = 0.0
-    private var gpuDone = 0.0, liveSamples = 8.0, liveWanted: UInt32 = 0
+    private var gpuDone = 0.0, liveSamples = 8.0
+    private var density = 0.0, liveArea = 0   // pieces a pixel the last live rays needed (to size the next caches), and how many pixels they were
     private var gpuMs = 0.0, fps = 60.0, samples = 9.0, shown: RayCache?
     private let inFlight = DispatchSemaphore(value: 2)
     private static let maxScale = 0.8
@@ -892,21 +904,26 @@ final class Viewport: NSObject, MTKViewDelegate {
         if now - counted > 1 { counted = now; r.countEddies() }   // (the census, about once a second)   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
         var traced = false, wanted: MTLBuffer?, fullDone = false
         var like = cfg; like.exposure = lit.exposure; like.glare = lit.glare; like.speed = lit.speed; like.flare = lit.flare; like.grain35 = lit.grain35; like.wide = lit.wide   // (these don't change what the rays meet)
-        // made only when there are rays to trace: once the wallpaper has its full picture up, it lets this go
-        if live == nil && (flight != last || like != lit || rowsDone < FH) { live = RayCache(r.dev, pixels: Int(Double(W * H) * top * top) + W + H); last = nil }
+        // Only one set of rays is kept at a time, as most of the memory is theirs: the live ones are let go once the full picture
+        // is up, and the full ones as soon as the view changes (they no longer match it). Each is made with room for as many pieces
+        // a pixel as the live rays last needed, so that it seldom has to be traced twice.
+        func room(_ pixels: Int) -> UInt32? { density > 0 ? UInt32(density * Double(pixels) * 1.1) : nil }
+        if live == nil && (flight != last || like != lit || rowsDone < FH) { last = nil }
         if flight != last || like != lit {
             last = flight; lit = like; still = 0; rowsDone = 0; traced = true
+            if full != nil { if shown === full { shown = nil }; full = nil }
+            let w = Int(Double(W) * scale), h = Int(Double(H) * scale)
+            if live == nil { live = RayCache(r.dev, pixels: w * h, room: room(w * h)) }
             let live = live!
-            live.w = Int(Double(W) * scale); live.h = Int(Double(H) * scale)
+            live.w = w; live.h = h; live.fit(w * h)
             wanted = r.trace(cb, u, into: live, rows: 0..<live.h)
             traces += 1
         } else {
             still += 1
-            if still > 5 && rowsDone < FH, let live {
-                if full == nil { full = RayCache(r.dev, pixels: FW * FH) }
+            if still > 5 && rowsDone < FH {
+                if full == nil { full = RayCache(r.dev, pixels: FW * FH, room: room(FW * FH)) }
                 full!.w = FW; full!.h = FH
-                if rowsDone == 0 { full!.grow(UInt32(Double(liveWanted) * Double(FW * FH) / Double(max(live.w * live.h, 1)) * 1.1)) }   // as much room as the live rays needed, for as many more
-                let n = min(FH - rowsDone, max(8, live.w * live.h / FW / 2))
+                let n = min(FH - rowsDone, max(8, max(liveArea, 1) / FW / 2))
                 let w = r.trace(cb, u, into: full!, rows: rowsDone..<rowsDone + n)
                 rowsDone += n
                 if rowsDone >= FH { wanted = w; fullDone = true }
@@ -918,9 +935,9 @@ final class Viewport: NSObject, MTKViewDelegate {
         let n = traced ? liveSamples : samples, newSky = traced || shown !== src, settled = !traced && !newSky && src === full
         shown = src
         if settled { finished += 1 }
-        if wallpaper && settled && finished == 1 { self.live = nil }   // (made again if the view changes)
+        if settled && finished == 1 { self.live = nil }   // (made again if the view changes)
         // the picture's textures need only be as big as the picture can get: no bigger than the window, nor than the most traced
-        let canvas = wallpaper ? (min(W, max(FW, Int(Double(W) * top) + 1)), min(H, max(FH, Int(Double(H) * top) + 1))) : (W, H)
+        let canvas = (min(W, max(FW, Int(Double(W) * top) + 1)), min(H, max(FH, Int(Double(H) * top) + 1)))
         let sums = r.shade(cb, u, src, canvas: canvas, samples: n, newSky: newSky, to: pass)
         if newSky && src === full { src.dirs = nil }   // (its sky is drawn, and stays until the rays change: tracing them again makes these again)
         cb.present(drawable)
@@ -932,7 +949,7 @@ final class Viewport: NSObject, MTKViewDelegate {
                 let t = to - max(from, s.gpuDone) + (s.r.flow.lastMs + (s.r.deep?.lastMs ?? 0)) / 1e3; s.gpuDone = to   // (frames overlap on the GPU: count only this one's share; and the gas's, 2-D and 3-D, in their own buffers)
                 if let w = wanted, let c = cache {   // too little room for the gas the rays pass through: make more, and trace them again
                     let n = w.contents().load(as: UInt32.self)
-                    if c === s.live { s.liveWanted = n }
+                    if c === s.live { s.density = Double(n) / Double(max(c.w * c.h, 1)); s.liveArea = c.w * c.h }
                     if c.grow(n) && gen == s.traces { if c === s.full { s.rowsDone = 0 } else { s.last = nil } }
                 }
                 s.r.expose(s.r.reading(sums), dt: dt)
@@ -955,6 +972,12 @@ final class Viewport: NSObject, MTKViewDelegate {
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
             lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, r.flow.lastMs, r.deep?.lastMs ?? 0, src.w, src.h)); fflush(stdout)
         }
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, r.flow.lastMs) + (r.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) : ""))
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, r.flow.lastMs) + (r.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
+    }
+    /// What the GPU holds, MB: all of it, and the ray caches' records, directions and pieces (BH_STATS)
+    private var memory: String {
+        func mb(_ b: MTLBuffer?) -> Double { Double(b?.allocatedSize ?? 0) / 1048576 }
+        func cache(_ c: RayCache?) -> String { c.map { String(format: "%.0f+%.0f+%.0f", mb($0.recs), mb($0.dirs), mb($0.pool)) } ?? "-" }
+        return String(format: "   GPU memory %.0f MB (live %@, full %@)", Double(r.dev.currentAllocatedSize) / 1048576, cache(live), cache(full))
     }
 }
