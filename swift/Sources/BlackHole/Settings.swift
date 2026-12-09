@@ -11,6 +11,7 @@ struct Settings: Codable, Equatable {
     var charge = 0.0              // Q/M; spin² + charge² < 1 (real black holes are neutral: plasma shorts out any charge)
     var mass = 1e8                // M☉ (Gargantua: 100 million Suns)
     var light = 2.5e-6            // luminosity / Eddington (with the mass, this sets the disc's temperature: here a warm golden white)
+    var isothermal = 0.0          // K: the disc at one temperature throughout, as Interstellar's Gargantua (gargantua()); 0: heated by accretion, as real discs are
     var supply = 0.0              // gas reaching the hole, M☉ per year: with it, KerrPhysics Accretion sets the brightness and the flow; 0: set by hand
     // a hot-flow preset's measured feeding (ṁ, Eddington units), with the mass and brightness it was set with: while those are
     // unchanged and the supply is off, it sets the flow's state (where the thin disc starts, if anywhere), as a supply would
@@ -103,7 +104,7 @@ struct Settings: Codable, Equatable {
         l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0; l.supply = 0
         // what the source doesn't measure goes back to the defaults, not whatever was set before (after 3C 273, a 0.3-thick disc out
         // to 1000 M, the 3-D gas and full magnetic flux carried over and buried the small holes in white)
-        let d = Settings(); l.height = d.height; l.profile = false; l.edge = d.edge; l.depth = d.depth; l.torque = d.torque; l.flux = src.flux; l.deep = false; l.fieldLines = false; l.ringEddies = false
+        let d = Settings(); l.height = d.height; l.profile = false; l.isothermal = 0; l.edge = d.edge; l.depth = d.depth; l.torque = d.torque; l.flux = src.flux; l.deep = false; l.fieldLines = false; l.ringEddies = false
         if src.disk == 3 {
             l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.beta0 = src.beta0; l.jet = src.jet; l.nu = 2.3e11
             // white at the ring's measured brightness temperature, T_b = S c² / (2 k ν² Ω), from the EHT's total 230 GHz flux and a ring
@@ -131,14 +132,40 @@ struct Settings: Codable, Equatable {
     }
 
     /// A template: a heavy, fast-spinning hole fed generously, nothing more. The inputs only (mass, spin, gas supply, how far out the
-    /// gas lies, no magnetic flux carried in): what it becomes (the disc's temperature, thickness and edge, its brightness and blue
-    /// magnitude) is left to the physics, as with any supply. Seen from 1400 M, 20° above
-    /// the disc's plane, to take in its 1000 M.
+    /// gas lies, the magnetic flux the gas carries): what it becomes (the disc's temperature, thickness and edge, its brightness and
+    /// blue magnitude, the jets' power) is left to the physics, as with any supply. The flux, 120, is enough that the thin disc drags
+    /// φ ≈ 26 onto the hole: jets of ~8×10⁴⁶ erg/s, 1.4× the disc's light, as in the most powerful radio-loud quasars, whose jets
+    /// carry as much as their discs shine or more (Ghisellini et al. 2014, Nature 515, 376), and they show above the disc's glare.
+    /// Seen from 1400 M, 20° above the disc's plane, to take in its 1000 M.
     func quasarTemplate() -> (Settings, Flight) {
         var l = self
-        l.mass = 1e9; l.spin = 0.9; l.charge = 0; l.supply = 5; l.fed = []; l.flux = 0; l.edge = 1000; l.profile = false
+        l.mass = 1e9; l.spin = 0.9; l.charge = 0; l.supply = 5; l.fed = []; l.flux = 120; l.edge = 1000; l.profile = false; l.isothermal = 0
         l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.ringEddies = false; l.fieldLines = false   // (no diagnostic overlays)
         return (l.sane, Flight(dist: 1400, tilt: 20 * .pi / 180))
+    }
+
+    /// Gargantua, the black hole in Interstellar (2014), with the film's own physics, as it would really look. Its makers
+    /// (James, von Tunzelmann, Franklin & Thorne 2015, Class. Quantum Grav. 32, 065001) give: 10⁸ Suns (Thorne, The Science of
+    /// Interstellar); spinning as fast as a hole can, which the story's time dilation on Miller's planet needs (a/M ≈ 1, here the
+    /// model's 0.998; the film's disc shots slowed it to 0.6, to keep the lensing simple for an audience); a thin, "marginally optically
+    /// thick" disc in the equatorial plane, no longer fed and cooled to 4500 K; seen from r = 74.1 M, 3.44° above it (their Fig. 13).
+    /// The film left out the light's Doppler and gravitational shifts, in colour and brightness, as too lopsided; here they stay:
+    /// the side coming towards the camera bright and blue-white, the other dim and red (their Fig. 15c).
+    /// Its 4500 K throughout is the film's, not physics: an accretion disc is hottest near the hole, and one that isn't fed has
+    /// nothing to keep it warm (`isothermal`, which only this sets; the brightness below sets only how fast it would be fed).
+    func gargantua() -> (Settings, Flight) {
+        var l = self, d = Settings()
+        l.mass = 1e8; l.spin = Settings.maxSpin; l.charge = 0; l.supply = 0; l.fed = []; l.flux = 0; l.hot = false
+        l.torque = 0   // (Novikov–Thorne's disc, Thorne's own: no stress at its inner edge)
+        l.isothermal = 4500
+        let t1 = Kerr.diskPeakTemperature(a: l.spin, q: 0, mSun: l.mass, mdotEdd: 1e-6, j: 0)
+        l.light = 1e-6 * pow(4500 / t1, 4)   // (as if fed just enough to be 4500 K at its hottest: T ∝ L^¼)
+        l.fcol = 1   // (cool gas: blackbody, no electron scattering to blue it)
+        l.depth = 1   // (marginally optically thick)
+        let shape = Settings.thinShape(mdot: l.light / Kerr.efficiency(a: l.spin, q: 0, j: 0), a: l.spin, q: 0, j: 0, alpha: l.alpha)
+        l.height = shape.height; l.profile = true; l.edge = d.edge
+        l.deep = false; l.ringEddies = false; l.fieldLines = false; l.roll = 0; l.fov = 60; l.exposure = d.exposure
+        return (l.sane, Flight(dist: 74.1, tilt: (90 - 86.56) * .pi / 180))
     }
 
     /// 3C 273, the first quasar identified (Schmidt 1963), as measured: the hole's mass from GRAVITY's resolved broad-line region,
@@ -150,7 +177,7 @@ struct Settings: Codable, Equatable {
     /// the radio lobes they inflate, 7×10⁴³–4×10⁴⁴ erg/s, ~1.6×10⁴⁴ (Punsly & Kharb 2016).
     func quasar3C273() -> (Settings, Flight) {
         var l = self
-        l.mass = 2.6e8; l.spin = 0.9; l.charge = 0; l.fed = []; l.flux = 0; l.edge = 1000; l.profile = false; l.torque = Settings().torque
+        l.mass = 2.6e8; l.spin = 0.9; l.charge = 0; l.fed = []; l.flux = 0; l.edge = 1000; l.profile = false; l.isothermal = 0; l.torque = Settings().torque
         let eta = Kerr.efficiency(a: l.spin, q: 0, j: l.torque)
         l.supply = 1e47 / (eta * 2.997_924_58e10 * 2.997_924_58e10) / 1.989e33 * 3.156e7   // g/s → Suns a year
         l.hot = false; l.fov = 60; l.roll = 0; l.ringEddies = false; l.fieldLines = false; l.deep = false; l.exposure = 0.5

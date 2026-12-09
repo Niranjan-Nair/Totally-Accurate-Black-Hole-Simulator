@@ -24,6 +24,8 @@ if let n = opt("--preset") {
 }
 if args.contains("--3c273") { let (l, f) = cfg.quasar3C273(); cfg = l; presetFlight = f }
 if args.contains("--quasar") { let (l, f) = cfg.quasarTemplate(); cfg = l; presetFlight = f }   // (the panel's template quasar)
+if args.contains("--gargantua") { let (l, f) = cfg.gargantua(); cfg = l; presetFlight = f }   // (the panel's Gargantua)
+if let v = opt("--phi").flatMap(Double.init) { cfg.flux = v; cfg = cfg.sane }   // (the magnetic flux the gas carries, over a preset's)
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail)
 let wallStill = opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
 if let w = wallStill { cfg = w.look.sane; prefs.gas = Saved.load().wall.gas }
@@ -64,7 +66,7 @@ if args.contains("--qsed") {
 // --presets: what each preset sets, and what its physics then gives (the disc's thickness and opacity, the jets' power)
 if args.contains("--presets") {
     var all = Sources.all.map { ($0.name, Settings().preset($0).0) }
-    all.append(("3C 273", Settings().quasar3C273().0)); all.append(("Template quasar", Settings().quasarTemplate().0))
+    all.append(("3C 273", Settings().quasar3C273().0)); all.append(("Template quasar", Settings().quasarTemplate().0)); all.append(("Gargantua", Settings().gargantua().0))
     for (n, s) in all {
         print(String(format: "%@: M %.3g, a %.3f, supply %.3g M☉/yr, L/L_Edd %.3g, H/R %.3f, opacity %.1f, edge %.0f M, torque %.2f, flux %.1f (on the hole %.1f)", n, s.mass, s.spin, s.supply, s.light, s.height, s.depth, s.edge, s.torque, s.flux, s.holeFlux))
         if s.supply > 0 { print(String(format: "   jets %.3g erg/s", Jet.power(supply: s.supply, a: s.spin, q: s.charge, flux: s.holeFlux))) }
