@@ -484,6 +484,29 @@ kernel void bakeSwell(constant Uniforms &u [[buffer(0)]], texture3d<float> noise
 #define SURF 0.1
 #define RLO 0.1
 #define RSPAN (log(ROUT) - RLO)
+// The most the disc swells (bakeSwell: e^{SWELL s}, s within ±2.5; its taper towards the rim only thins it)
+#define WMAX exp(2.5 * SWELL)
+// The least and the most the disc's thickness can be at r over the smooth model's, at any moment and any φ (swellAt: the swelling
+// within e^{±2.5 SWELL}, thinned to 0.4 at the rim, which wanders RIM × ±2.5). The trace uses these, not swellAt: its rays are kept
+// for as long as the camera holds still, while the gas, its swellings with it, goes on turning.
+static inline float2 swellRange(float r) {
+    float lo = smoothstep(0.0, 6.0, ROUT - r - 2.5 * RIM), hi = smoothstep(0.0, 6.0, ROUT - r + 2.5 * RIM);
+    return float2(exp(-2.5 * SWELL) * mix(0.4, 1.0, lo), WMAX * mix(0.4, 1.0, hi));
+}
+// Where tracing stops: the optical depth so far, as the trace reckons it, the least there can be (swellRange). Taken for the smooth
+// disc instead, and at a long piece's middle (h.xa to h.xb, where the disc can be much thinner than at the step), it was far more
+// than the shading met in a thick disc's swollen patches: rays stopped with light still coming through, and the gas behind went
+// undrawn, as dark wedges cut along the steps (GRS 1915+105). Reckoned so, 20 and no stop at all give the same picture; 40, for the
+// clumps and the flow's thin streams, which the trace can't count on (they move on while its rays are kept), costs nothing measurable.
+#define TAUSTOP 40.0
+// The disc's own thickness at (r, φ) over the smooth model's, hr(r): its swelling, thinning towards the rim. Heights in the gas map
+// and everywhere the gas is drawn (ζ) are measured in this thickness, so a swollen patch is the same gas spread over more height,
+// with its column, its surface and its heat (the depth above each point) all swollen together.
+static inline float swellAt(float r, float phi, texture2d<float> swell) {
+    constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+    float2 w = swell.sample(smp, float2((log(r) - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
+    return w.x * mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));   // tapers off towards the rim
+}
 // The markers, where the gas is painted green (march's paint): field lines and the eddies' rings. They are flat, so made once for each
 // (r, φ) of the gas map, not for each of its heights; bakeGas copies them into its second channel.
 kernel void bakeMarks(texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
@@ -537,9 +560,8 @@ kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [
     if (abs(8.0 * t.z - 4.0) > 3.75) { out.write(float4(1.0), id); return; }   // (no gas there)
     constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
     float2 w = swell.sample(smp, float2((lr - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
-    w.x *= mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));   // tapers off towards the rim
+    // (its height, ζ, is in the swollen thickness, swellAt: the swelling spreads the gas through the march's ζ, not here)
     float z = 8.0 * t.z - 4.0, d = clumps(phi, z, rings[id.x], noise);
-    d *= min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0);              // same gas, spread over another height
     d *= min(rim(r + w.y) / max(rim(r), 1e-4), 6.0);
     // The large scale, from the fluid grid: surface density over its mean round the ring, Σ / ⟨Σ⟩_φ. The disc's mean profile, and so
     // its temperature, stay the Page–Thorne one (the grid's own drains inwards and would count the inner edge twice); the flow adds
@@ -566,8 +588,7 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
     float2 t = (float2(id) + 0.5) / dim.xy;
     float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
     constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
-    float2 w = swell.sample(smp, float2((lr - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
-    w.x *= mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));
+    float2 w = swell.sample(smp, float2((lr - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;   // (y: the ragged rim; x, the swelling: see bakeGas)
     float col = min(rim(r + w.y) / max(rim(r), 1e-4), 6.0);
     if (FLOW > 0.0) {
         constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
@@ -595,7 +616,7 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
             bigB = clumpSum(phi, za + float(BIGSTEP) * zk, ring, noise, 0); knot = kn;
         }
         float big = mix(bigA, bigB, float(k - kn) / float(BIGSTEP));
-        float d = exp(SIGMA * (big + clumpSum(phi, z, ring, noise, 1)) - ring.mean) * min(layer(z / w.x) / (w.x * max(layer(z), 1e-5)), 6.0) * col;
+        float d = exp(SIGMA * (big + clumpSum(phi, z, ring, noise, 1)) - ring.mean) * col;
         out.write(float4(d, mk, 0.0, 0.0), uint3(id, k));
     }
 }
@@ -1012,7 +1033,7 @@ static inline float depth(float r) {   // optical depth through the disc, top to
 // Going outwards, a ray comes down by LAMP/(HR r) in ζ for every unit of ln r, so one sweep carries the light over the whole
 // map, each cell handing on what it lets through. out: the share that gets there. id: (φ, side of the disc)
 #define LAMP 10.0   // the corona's height, M
-kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, access::read> gasMap [[texture(0)]], texture3d<float, access::write> out [[texture(1)]],
+kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, access::read> gasMap [[texture(0)]], texture3d<float, access::write> out [[texture(1)]], texture2d<float> swell [[texture(2)]],
                       uint2 tid [[thread_position_in_threadgroup]], uint2 tg [[threadgroup_position_in_grid]], uint2 tpg [[threads_per_threadgroup]]) {
     // One thread a height, side by side: each height takes only what the last column (radius) left at the heights above it, so all of
     // them can be worked out at once (where the light comes straight down, the one below too, but with no weight). A few rows a group.
@@ -1026,8 +1047,9 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
     for (int x = 0; x < W; x++) {
         float next = 1.0;
         if (live) {
-            float r = exp(RLO + (float(x) + 0.5) * dl), down = min(dl * LAMP / (hr(r) * r) / dz, 8.0), full = r > RIN ? 0.5 * depth(r) / (hr(r) * r) * dl : 0.0;
-            float at = float(k) - down, z = 4.0 - (float(k) + 0.5) * dz, h = LAMP - z * hr(r) * r; int a = int(floor(at));
+            float r = exp(RLO + (float(x) + 0.5) * dl), Hs = hr(r) * swellAt(r, (float(row) + 0.5) / float(H) * 2.0 * M_PI_F, swell) * r;   // (its own thickness: swellAt)
+            float down = min(dl * LAMP / Hs / dz, 8.0), full = r > RIN ? 0.5 * depth(r) / Hs * dl : 0.0;
+            float at = float(k) - down, z = 4.0 - (float(k) + 0.5) * dz, h = LAMP - z * Hs; int a = int(floor(at));
             float from = mix(a < 0 ? 1.0 : L[a], a + 1 < 0 ? 1.0 : L[a + 1], at - float(a));
             uint3 c = uint3(x, row, side == 0 ? D - 1 - k : k);
             float n = 0.5 * gasMap.read(c, level).x + 0.25 * (gasMap.read(uint3(x, (row + 1) % H, c.z), level).x + gasMap.read(uint3(x, (row + H - 1) % H, c.z), level).x), pass = full > 0.0 ? exp(-full * layer(z) * n * sqrt(r * r + h * h)) : 1.0;
@@ -1136,14 +1158,17 @@ static inline Pieces of(thread const Rec &rec, device const Piece *pool) {
     return q;
 }
 struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil, when; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
-static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad, texture2d<float> deep) {
+static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad, texture2d<float> deep, texture2d<float> swell) {
     float3 x = c.at(t), p = c.dir(t); Node n;
-    float r = rKS(x), H = hr(r) * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
-    float3 g = gas(x, r, p, pt, rad); n.dil = g.z;
+    float r = rKS(x);
     // Light-travel delay: the gas map holds the disc now; this light left it a time T < 0 ago, when the gas now at φ − Ω T was at φ
     // (Cunningham & Bardeen 1973). The clumps, the eddies and the corona's shadows all turn with it.
     float when = c.ta + c.td * t, om = kep(max(r, RIN)).x;
-    n.back = om * when; n.when = when; n.q = float3(atan2(x.y, x.x) + u.view.w - n.back, r, z);
+    n.back = om * when; n.when = when;
+    float phi = atan2(x.y, x.x) + u.view.w - n.back, sw = swellAt(r, phi + STALESIGN * om * u.stale.x, swell);   // (the disc's own thickness here: swellAt; baked with the gas map, so as stale)
+    float H = hr(r) * sw * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
+    float3 g = gas(x, r, p, pt, rad); n.dil = g.z;
+    n.q = float3(phi, r, z);
     if (DEEP > 0.0 && r > RIN && g.x > 0.0) {
         // The 3-D gas's orbits: its speed round the orbit, averaged through the height, differs from its ring's mean by a fraction ε;
         // the gas there turns at Ω(1 + ε). Its shift, g = 1/|u^t (p_t + Ω L)|, then changes in both u^t and the Doppler term; u^t for
@@ -1161,7 +1186,7 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
     n.heat = up * (1.0 - up / max(whole, 1e-3)) + 2.0 / 3.0;
     float foot = c.footAt(t);
     n.foot = pixa * length(x - u.C.xyz) * foot;
-    n.rate = fine * BASE * length(c.v) / (c.len * max(hr(r), 0.25 * HR) * sqrt(r * r + 9.0) * max(foot, 1.0));
+    n.rate = fine * BASE * length(c.v) / (c.len * max(hr(r) * min(sw, 1.0), 0.25 * HR) * sqrt(r * r + 9.0) * max(foot, 1.0));   // (thinned: finer)
     return n;
 }
 // how long the finest eddies are along direction w (x, y, z), at q: they are 0.61 × 0.125 × 0.065 H round, out and up
@@ -1253,7 +1278,7 @@ static inline float seen(float tr) { return max(tr - 0.015, 0.0) / 0.985; }
 // gets through, so its clouds needn't be followed as finely (twice as far apart below 30%, four times below 10%)
 static inline float spacing(float tr) { return tr < 0.1 ? 4.0 : tr < 0.3 ? 2.0 : 1.0; }
 static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
-                  texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
+                  texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
     float S = 0.0, tau = 0.0, d = 1.0, T = 0.0, g = 1.0, Dl = 1.0, next = 0.0; bool have = false;   // Dl: the colour correction's dilution   // S: samples' worth of path so far
     float mk = 0.0;   // … and how much of it is marked
     float dc = 0.0; bool got = false;   // the last sample's density, times what the corona adds to its heating; whether there is one yet
@@ -1276,13 +1301,13 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
             next = floor(S) + jit; if (next < S) next += 1.0;
         }
         end = h.xb;
-        Node a = node(c, 0.0, pt, count, pixa, u, rad, deep);
+        Node a = node(c, 0.0, pt, count, pixa, u, rad, deep, swell);
         // Nodes: as many as the light's shift and the gas's heat need to be followed in straight lines between them, to well
         // within 1% in brightness. Ten nearly everywhere; near the horizons they can change many times faster, and too few would show
         // as steps wherever a ray's pieces are cut differently from its neighbour's. (Samples are for the clouds: the shift and the
         // heat are taken from the nodes for each bit of path, whatever stretch of it a sample stands for.)
         // (always even, so that the middle and the end, needed to choose, are nodes too, and aren't worked out twice)
-        Node last = node(c, 1.0, pt, count, pixa, u, rad, deep), mid = node(c, 0.5, pt, count, pixa, u, rad, deep);
+        Node last = node(c, 1.0, pt, count, pixa, u, rad, deep, swell), mid = node(c, 0.5, pt, count, pixa, u, rad, deep, swell);
         int M;
         {
             float lt = log(max(mid.T, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(last.T, 1.0))), lg = log(mid.g) - 0.5 * (log(a.g) + log(last.g));
@@ -1290,12 +1315,15 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
         }
         bool sharp = fine && WISP > 0.0;
         for (int i = 1; i <= M && tr > 0.015; i++) {
-            Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep);
+            Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep, swell);
             float L = c.len / float(M), dS = max(0.5 * L * (a.rate + b.rate), 1e-6), f0 = 0.0;
             float turnBy = b.q.x - a.q.x; turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
             for (int guard = 0; guard < 2000 && next <= S + dS; guard++) {
                 float f = saturate((next - S) / dS);
-                if (!have) {   // take a sample
+                if (!have && abs(mix(a.q.z, b.q.z, f)) >= 4.0) {   // (above all the gas, layer: none to sample. The trace keeps room
+                    d = 0.0; mk = 0.0; dc = 0.0; got = true;           // for the most the disc can swell, so many fall here)
+                    have = true; next += 0.5 * spacing(tr);
+                } else if (!have) {   // take a sample
                     float3 q = float3(a.q.x + f * turnBy, mix(a.q.yz, b.q.yz, f));
                     float size = max(mix(a.foot, b.foot, f), GAP * length(c.v) / float(M) / dS);
                     // (spread over 3 × 3 pixels, the picture is averaged over them again, so the eddies needn't be sharper than that)
@@ -1382,7 +1410,7 @@ static inline uint spreadOf(thread const Pieces &ps, constant Uniforms &u) {
     if (WISP > 0.0) for (int k = 0; k < min(ps.K, 3); k++) {
         Piece s = ps[k]; float3 a = float3(s.a[0], s.a[1], s.a[2]) / POS, b = float3(s.b[0], s.b[1], s.b[2]) / POS, m = 0.5 * (a + b);
         float r = length(m), zeta = m.z / (hr(r) * r);
-        if (abs(zeta) > 3.0 || r < 1.0 || r > ROUT) continue;
+        if (abs(zeta) > 3.0 * swellRange(r).y || r < 1.0 || r > ROUT) continue;
         float gap = HR * sqrt(r * r + 9.0) * max(exp(0.5 * (unpackFoot(s.foot & 255u) + unpackFoot(s.foot >> 8))), 1.0) / BASE;   // M between samples, at one an M
         c = max(c, gap / along(float3(atan2(m.y, m.x) + u.view.w, r, zeta), normalize(b - a), u));
     }
@@ -1393,21 +1421,21 @@ static inline float spread(device const Rec &rec, constant Uniforms &u) {
     return max(sparse(u) * sk, WISP > 0.0 ? smoothstep(0.7, 1.4, c / (float(u.pace.x) / 16.0)) : 0.0);
 }
 static void flush(thread Rec &rec, thread Piece *buf, thread int &nb, thread int &chunks, thread bool &full, device Piece *pool, device atomic_uint &used, uint room,
-                  float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, thread float3 &em, thread float &tr) {
+                  float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, thread float3 &em, thread float &tr) {
     uint at0 = atomic_fetch_add_explicit(&used, uint(nb), memory_order_relaxed);
     if (!full && at0 + uint(nb) <= room) { for (int i = 0; i < nb; i++) pool[at0 + uint(i)] = buf[i]; rec.more[chunks++] = at0 * 16u + uint(nb); }
-    else { full = true; Pieces q = just(buf, nb); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, false, 1.0, em, tr); }
+    else { full = true; Pieces q = just(buf, nb); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, swell, false, 1.0, em, tr); }
     nb = 0;
 }
 static void keep(Piece p, thread Rec &rec, thread int &n, thread Piece *buf, thread int &nb, thread int &chunks, thread bool &full, device Piece *pool, device atomic_uint &used, uint room,
-                 float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, thread float3 &em, thread float &tr) {
-    if (full || chunks == RUNS) { Pieces q = just(&p, 1); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, false, 1.0, em, tr); return; }
+                 float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col, texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, thread float3 &em, thread float &tr) {
+    if (full || chunks == RUNS) { Pieces q = just(&p, 1); march(q, pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, swell, false, 1.0, em, tr); return; }
     buf[nb++] = p; n++;
-    if (nb == CHUNK) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
+    if (nb == CHUNK) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
 }
 
 kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
-                      constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], texture3d<float> noise [[texture(0)]], texture3d<float> eddies [[texture(1)]], texture3d<float> light [[texture(2)]], texture2d<float> deep [[texture(6)]],
+                      constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], texture3d<float> noise [[texture(0)]], texture3d<float> eddies [[texture(1)]], texture3d<float> light [[texture(2)]], texture2d<float> deep [[texture(6)]], texture2d<float> swell [[texture(8)]],
                       device Piece *pool [[buffer(5)]], device atomic_uint &used [[buffer(6)]], constant uint &room [[buffer(7)]],
                       uint2 gid [[thread_position_in_grid]]) {
     uint2 px = gid + uint2(0, u.size.z);
@@ -1478,8 +1506,11 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
             dx2 += 0.5 * dt * (ax + bx); dp2 += 0.5 * dt * (ap + bp);
         }
 
-        // the part of this step, ta to tb, within 4 H of the midplane
-        float ba = 4.0 * hr(r) * r, bz = 4.0 * hr(g1.r) * g1.r, qa = abs(x.z) - ba, qb = abs(x1.z) - bz, ta = 0.0, tb = 1.0;
+        // the part of this step, ta to tb, within 4 H of the midplane (H as swollen as the disc can get there, swellRange, over 1.15:
+        // above 4/1.15 of its thickness lies under 0.1% of a patch's gas, and a thin disc's swellings, under 1.15×, need no more room
+        // than it had. All of it, 1.15× more, cost 15% more tracing and 10% more shading, for the same picture)
+        float ba = 4.0 / 1.15 * swellRange(r).y * hr(r) * r, bz = 4.0 / 1.15 * swellRange(g1.r).y * hr(g1.r) * g1.r,
+              qa = abs(x.z) - ba, qb = abs(x1.z) - bz, ta = 0.0, tb = 1.0;
         bool crossed = x.z * x1.z < 0.0, in = !far && (qa < 0.0 || qb < 0.0 || crossed) && min(r, g1.r) < ROUT;
         if (in) {
             if (qa > 0.0) ta = qa / (qa - (sign(x.z) * x1.z - bz));
@@ -1496,8 +1527,15 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
             h.len += (tb - ta) * dt;
             h.xb = x + tb * (dt * g.v + tb * (c2 + tb * c3)); h.pb = p + tb * (dt * g.a + tb * (e2 + tb * e3));
             h.fb = beamOf(mix(ex1, dx1, tb), mix(ex2, dx2, tb), mix(g.v, g1.v, tb), h.xb, u.C.xyz, pixa); h.tb = mix(T, T1, tb);
-            float3 m = 0.5 * (h.xa + h.xb); float rm = max(length(m), 0.5);
-            float hm = hr(rm) * rm; tau += depth(rm) * layer(0.5 * (x.z + x1.z) / hm) * funnel(0.5 * (x + x1), rm) / hm * min((tb - ta) * dt, 4.0 * hm);
+            // (taken at this step's own middle, in the gas: the piece's middle, h.xa to h.xb, can lie far inwards of it on a long piece,
+            // where the disc is thinner, and its depth per M much greater)
+            float3 m = mix(x, x1, 0.5 * (ta + tb)); float rm = max(length(m), 0.5);
+            // (as little as there can be: the disc as thin or as swollen as it can get there, whichever leaves less here. Where it
+            // swells its gas is spread higher and thinner, and taken as the smooth disc, the light would seem used up early, leaving
+            // the gas behind undrawn: dark wedges cut along the steps)
+            float hm = hr(rm) * rm, zm = 0.5 * (x.z + x1.z) / hm; float2 wr = swellRange(rm);
+            float least = min(layer(zm / wr.x) / wr.x, layer(zm / wr.y) / wr.y);
+            tau += depth(rm) * least * funnel(0.5 * (x + x1), rm) / hm * min((tb - ta) * dt, 4.0 * wr.y * hm);
             // Too long now: end the piece exactly where it got too long (found by halving), and go on with a new one from there. Ended at
             // the end of the step instead, the next pixel's ray, a step's length different, would be cut into pieces somewhere else,
             // and the small errors of the cubics change where that changes: sharp-edged arcs across the gas, fixed on the screen.
@@ -1512,21 +1550,21 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
                 float fs = beamOf(mix(ex1, dx1, sc), mix(ex2, dx2, sc), vs, xs, u.C.xyz, pixa);
                 float ts = mix(T, T1, sc);
                 Path q = h; q.xb = xs; q.pb = ps; q.fb = fs; q.tb = ts; q.len = h.len - (tb - sc) * dt;
-                if (q.len >= 1e-3) keep(pack(q), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
-                if (tau > 20.0 || tr < 0.005) { open = false; break; }
+                if (q.len >= 1e-3) keep(pack(q), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
+                if (tau > TAUSTOP || tr < 0.005) { open = false; break; }
                 h.xa = xs; h.pa = ps; h.fa = fs; h.ta = ts; vo = vs; h.len = (tb - sc) * dt;
             }
         }
         // close the piece when it leaves the gas (or, in one long step, has got too long again)
         if (open && (!in || tb < 1.0 || tooLong(h.xa, h.pa, vo, h.xb, h.pb, mix(g.v, g1.v, tb), mix(r, g1.r, tb), fall))) {
-            if (h.len >= 1e-3) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
+            if (h.len >= 1e-3) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
             open = false;
-            if (tau > 20.0 || tr < 0.005) break;   // (even a thin patch of cloud stops all the light by then)
+            if (tau > TAUSTOP || tr < 0.005) break;   // (even a thin patch of cloud stops all the light by then)
         }
         x = x1; p = p1; g = g1; T = T1;
     }
-    if (open) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
-    if (nb > 0) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, em, tr);
+    if (open) keep(pack(h), rec, n, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
+    if (nb > 0) flush(rec, buf, nb, chunks, full, pool, used, room, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
     rec.spread = spreadOf(of(rec, pool), u);
     for (int i = 0; i < 3; i++) rec.em[i] = half(min(em[i], 6e4));
     rec.tr = half(tr);
@@ -1735,14 +1773,14 @@ kernel void haloMap(texture2d<float> src [[texture(0)]], texture2d<float, access
 // the sky direction's change to the neighbouring pixel on whichever side it is smoother
 
 kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]],
-                  texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]], texture2d<float> deep [[texture(6)]],
+                  texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]], texture2d<float> deep [[texture(6)]], texture2d<float> swell [[texture(8)]],
                   device const Piece *pool [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
     uint W = u.size.x, H = u.size.y;
     device const Rec &rec = recs[id.y * W + id.x];
     Pieces ps = of(rec, pool);
     float sp = saturate(2.0 * spread(rec, u) - 1.0), pixa = 2.0 * u.view.x / float(W), jit = mix(0.5, depthOf(id), sp), pt = startRay(float2(id) + 0.5, float2(W, H), u).w;
     float3 xyz = 0.0; float Tr = 1.0;
-    if (ps.K > 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, deep, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
+    if (ps.K > 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, deep, swell, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
     xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]) + jetFlicker(float(rec.pad), u) * float3(rec.jet[0], rec.jet[1], rec.jet[2]); Tr *= float(rec.tr);
     float3 rgb = min(max(XYZ2RGB * (xyz * u.film.x), 0.0), 6e4);
     if (HOT > 0.0) { out.write(float4(float3(rec.em[0], rec.em[1], rec.em[2]), 0.0), id); return; }   // (Stokes I, Q, U, 10⁹ K)

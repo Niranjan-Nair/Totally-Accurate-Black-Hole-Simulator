@@ -159,7 +159,7 @@ func renderStill(_ path: String) -> Never {
     let ss = max(1, Int(num("--ss", 2))), W = sz[0] * ss, H = sz[1] * ss
     guard max(W, H) <= 16384 else { fputs("too big: size × ss must stay within 16384\n", stderr); exit(1) }
     var fl = wallStill?.flight ?? Flight(dist: num("--dist", Cfg.START), tilt: num("--tilt", Cfg.START_TILT))
-    if let f = presetFlight { fl = f }
+    if let f = presetFlight, opt("--dist") == nil { fl = f }   // (--dist, --tilt: a preset seen from elsewhere)
     let fall = num("--fall", 0)
     if fall > 0 { var k = Input(); k.fall = true; for _ in 0..<Int(fall * 60) { fl.step(1 / 60, k, renderer.disc) } }
     if let lim = opt("--slingpath").flatMap(Double.init) {   // --slingpath seconds: where the slingshot goes, each second (r, height, crossing the plane)

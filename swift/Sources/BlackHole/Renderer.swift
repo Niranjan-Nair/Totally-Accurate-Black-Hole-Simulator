@@ -722,7 +722,7 @@ final class Renderer {
         e.endEncoding()
         let b = cb.makeBlitCommandEncoder()!; b.generateMipmaps(for: gas); b.endEncoding()
         let l = cb.makeComputeCommandEncoder()!
-        l.setComputePipelineState(stage["bakeLight"]!); l.setBytes(&level, length: 4, index: 1); l.setTexture(gas, index: 0); l.setTexture(light, index: 1)
+        l.setComputePipelineState(stage["bakeLight"]!); l.setBytes(&level, length: 4, index: 1); l.setTexture(gas, index: 0); l.setTexture(light, index: 1); l.setTexture(swell, index: 2)
         let n = light.depth / 2, rows = min(8, max(1, 64 / n))   // (a thread a height, a few rows of them a group: see bakeLight)
         l.dispatchThreadgroups(MTLSize(width: (light.height + rows - 1) / rows, height: 2, depth: 1), threadsPerThreadgroup: MTLSize(width: n, height: rows, depth: 1))
         l.endEncoding()
@@ -735,6 +735,7 @@ final class Renderer {
         let e = cb.makeComputeCommandEncoder()!
         e.setComputePipelineState(stage[cfg.hot ? "traceHot" : "traceRays"]!)
         e.setTexture(deepOrBlank, index: 6); e.setTexture(deepFieldOrBlank, index: 7)   // (the 3-D gas's maps: read only with DEEP)
+        e.setTexture(swell, index: 8)   // (the disc's own thickness: swellAt)
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         if c.dirs == nil { c.dirs = dev.makeBuffer(length: c.capacity * 16, options: .storageModePrivate)! }
         e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)
@@ -770,7 +771,7 @@ final class Renderer {
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)
         e.setBuffer(radial, offset: 0, index: 3); e.setBuffer(colour, offset: 0, index: 4)
-        e.setBuffer(c.pool, offset: 0, index: 5); e.setTexture(deepOrBlank, index: 6)
+        e.setBuffer(c.pool, offset: 0, index: 5); e.setTexture(deepOrBlank, index: 6); e.setTexture(swell, index: 8)
         run(stage["shade"]!, c.w, c.h, [gas, fresh, fine, light])
         if newSky {
             e.setBuffer(starlight, offset: 0, index: 4)
