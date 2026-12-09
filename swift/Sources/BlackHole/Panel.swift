@@ -227,7 +227,7 @@ struct PanelView: View {
                 Button("3C 273: a real quasar") { m.quasar3C273() }.help("The first quasar found: 2.6×10⁸ Suns (GRAVITY 2018), fed as its measured light requires, seen 12° from its axis")
                 Button("Template: a quasar") { m.quasar() }.help("A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M, with magnetic flux: its jets and its disc")
                 Divider()
-                Button("Gargantua, from Interstellar") { m.gargantua() }.help("The film's black hole, as its makers specified it (James et al. 2015), with the physics the film left out: the light's Doppler and gravitational shifts")
+                Button("Gargantua, from Interstellar") { m.gargantua() }.help("A real black hole with Gargantua's parameters: 10⁸ Suns, spinning near the limit, an anemic thin disc, 4500 K at its hottest, with the Doppler and gravitational shifts the film left out")
             } label: { Label("Black holes", systemImage: "scope") }
                 .help("Real ones, with their measured mass, spin, tilt and feeding (M87* and Sgr A*: as the EHT saw them); a template quasar; and Interstellar's Gargantua")
             Button { m.sling() } label: { Label("Slingshot", systemImage: "arrow.triangle.swap") }.help("The manoeuvre from Interstellar, as a real free fall (G)")
@@ -271,10 +271,7 @@ struct PanelView: View {
                 slider("Speed", $m.look.speed, 0...60, "Simulated time, M per second", f("%.0f"))
             }
         }
-        section("Disc light", reset: { var l = m.look; l.isothermal = d.isothermal; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }) {
-            if m.look.isothermal > 0 && m.look.supply == 0 {
-                toggle(String(format: "One temperature throughout, %.0f K (the film's)", m.look.isothermal), Binding(get: { m.look.isothermal > 0 }, set: { if !$0 { m.look.isothermal = 0 } }), "Interstellar's Gargantua: its disc no longer fed, and cooled to 4500 K everywhere (James et al. 2015). Off: heated as an accretion disc is, hottest near the hole")
-            }
+        section("Disc light", reset: { var l = m.look; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }) {
             slider("Inner-edge torque", $m.look.torque, 0...0.5, "How much the field holds on to gas at the innermost stable orbit (0: Novikov–Thorne's free edge). More heats the inner disc", f("%.2f"))
             toggle("Light bent back onto the disc", $m.look.returning, "The hole bends some of the disc's own light back onto it, which heats the inner parts. Strongest for fast spin")
             slider("Colour correction", $m.look.fcol, 0...2.5, "How much bluer than its temperature the gas glows, scattered by electrons. 0: worked out for each ring", { $0 < 0.05 ? "auto" : String(format: "%.2f", $0) })

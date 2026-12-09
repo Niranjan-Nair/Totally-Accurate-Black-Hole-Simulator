@@ -123,7 +123,6 @@ struct Disc {
         FPEAK = peak
         // the peak of the disc's own light sets the scale: what returns heats it beyond that
         TPEAK = Kerr.diskPeakTemperature(a: a, q: q, mSun: cfg.mass, mdotEdd: cfg.light, j: j)
-        if cfg.isothermal > 0 && cfg.supply == 0 { TPEAK = cfg.isothermal }   // (fed, it is heated as any disc is)
         TPEAK = clamp(TPEAK, 500, 2e5)   // (what the colour table covers, with room for colour correction and Doppler shifts)
         refY = Disc.blackbody(TPEAK).y
     }
@@ -132,7 +131,6 @@ struct Disc {
     /// effective temperature, K, from the horizon out
     func teff(_ r: Double) -> Double {
         if r < RTR * 0.999 && RTR > RIN * 1.0001 { return 0 }   // a hot flow: what little it radiates, it radiates in the radio and X-rays
-        if cfg.isothermal > 0 && cfg.supply == 0 { return r >= RIN ? cfg.isothermal : cfg.isothermal * Kerr.plungeTemperature(r, a: cfg.spin, q: cfg.charge) }   // (one temperature: Gargantua's)
         if r >= RIN { return TPEAK * pow(max(flux(r), 0) / FPEAK, 0.25) }
         let edge = TPEAK * pow(max(flux(RIN * 1.0001), 0) / FPEAK, 0.25)
         return edge * Kerr.plungeTemperature(r, a: cfg.spin, q: cfg.charge)
