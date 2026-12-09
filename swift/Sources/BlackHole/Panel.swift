@@ -181,104 +181,136 @@ struct PanelView: View {
     }
     private func percent(_ x: Double) -> String { String(format: "%.0f%%", x * 100) }
 
+    // Collapsible sections, which stay open or closed between launches
+    @AppStorage("panel.open") private var openNames = "Black hole,Feeding,Disc"
+    private func isOpen(_ t: String) -> Bool { openNames.split(separator: ",").contains(Substring(t)) }
+    private func flip(_ t: String) {
+        var v = openNames.split(separator: ",").map(String.init)
+        if let i = v.firstIndex(of: t) { v.remove(at: i) } else { v.append(t) }
+        openNames = v.joined(separator: ",")
+    }
+    private func section<C: View>(_ title: String, reset: (() -> Void)? = nil, @ViewBuilder _ content: () -> C) -> some View {
+        let open = isOpen(title)
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Button { flip(title) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(open ? "Hide \(title)" : "Show \(title)")
+                Spacer()
+                if open, let reset { Button("Reset", action: reset).buttonStyle(.link) }
+            }.padding(.top, 4)
+            if open { content() }
+        }
+    }
+    private func toggle(_ name: String, _ v: Binding<Bool>, _ help: String = "") -> some View {
+        Toggle(name, isOn: v).toggleStyle(.switch).controlSize(.small).help(help)
+    }
+    private func note(_ s: String) -> some View { Text(s).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+
     @ViewBuilder private var scene: some View {
         let d = Settings()
-        Group {
-            head("Black hole") { var l = m.look; l.spin = d.spin; l.charge = d.charge; l.mass = d.mass; l.light = d.light; m.look = l }
+        // where to go: real holes, and the slingshot
+        HStack {
+            Menu {
+                ForEach(Sources.all.indices, id: \.self) { i in Button(Sources.all[i].name) { m.preset(Sources.all[i]) } }
+                Divider()
+                Button("3C 273: a real quasar") { m.quasar3C273() }.help("The first quasar found: 2.6×10⁸ Suns (GRAVITY 2018), fed as its measured light requires, seen 12° from its axis")
+                Button("Template: a quasar") { m.quasar() }.help("A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M: the inputs only")
+            } label: { Label("Real black holes", systemImage: "scope") }
+                .help("Their measured mass, spin, tilt and feeding. M87* and Sgr A*: as the EHT saw them")
+            Button { m.sling() } label: { Label("Slingshot", systemImage: "arrow.triangle.swap") }.help("The manoeuvre from Interstellar, as a real free fall (G)")
+        }.controlSize(.regular)
+        section("Black hole", reset: { var l = m.look; l.spin = d.spin; l.charge = d.charge; l.mass = d.mass; m.look = l }) {
             slider("Spin", $m.look.spin, -Settings.maxSpin...Settings.maxSpin, "0 doesn't rotate; ±1 would be the fastest possible. Negative: the hole turns against the disc", f("%.3f"))
             slider("Electric charge", $m.look.charge, 0...0.99, "Spin and charge share a limit, so raising one can lower the other", f("%.2f"))
             slider("Mass", log($m.look.mass), 6...10, "Heavier black holes have cooler, redder discs") { $0 < 9 ? String(format: "%.3g million Suns", pow(10, $0 - 6)) : String(format: "%.1f billion Suns", pow(10, $0 - 9)) }
-            Toggle("Fed by a gas supply", isOn: Binding(get: { m.look.supply > 0 }, set: { m.look.supply = $0 ? 1 : 0 })).toggleStyle(.switch).controlSize(.small).help("Set how much gas reaches the hole; the physics of accretion then decides how bright it is and what kind of flow forms")
+        }
+        section("Feeding", reset: { var l = m.look; l.supply = d.supply; l.flux = d.flux; l.light = d.light; m.look = l }) {
+            toggle("Fed by a gas supply", Binding(get: { m.look.supply > 0 }, set: { m.look.supply = $0 ? 1 : 0 }), "Set how much gas reaches the hole; the physics of accretion then decides how bright it is and what kind of flow forms")
             if m.look.supply > 0 {
                 slider("Gas falling in", log($m.look.supply), -9...2, "Mass reaching the hole each year. Accretion physics sets the rest: brightness, temperature, thin disc or hot flow") { String(format: "%.2g Suns a year", pow(10, $0)) }
                 slider("Magnetic flux in the gas", $m.look.flux, 0...50, "Field the infalling gas carries, as φ = Φ/√(Ṁ r_g² c). A thick, hot flow brings all of it onto the hole, a thin disc only about H/R of it (Lubow, Papaloizou & Pringle 1994); with spin, what reaches the hole powers jets (Blandford–Znajek), up to 47, all a hole can hold") { $0 < 0.5 ? "none" : String(format: "φ = %.0f", $0) }
+                note(String(format: "From the physics: thickness %.3f, corona heats the disc %.0f%%", cfg.height, 100 * Accretion.coronaHeating(eddington: cfg.light)))
             } else {
                 slider("Brightness of the disc", log($m.look.light), -6...0, "Compared with the most it could shine (the Eddington limit). Brighter is hotter and bluer") { String(format: "%.2g%% of the limit", pow(10, $0 + 2)) }
             }
         }
-        Group {
-            head("Disc") {
-                var l = m.look
-                l.edge = d.edge; l.height = d.height; l.profile = d.profile; l.depth = d.depth; l.contrast = d.contrast; l.grain = d.grain; l.fray = d.fray; l.swell = d.swell; l.ragged = d.ragged; l.shadows = d.shadows; l.speed = d.speed
-                m.look = l
-            }
+        section("Disc", reset: {
+            var l = m.look
+            l.edge = d.edge; l.height = d.height; l.profile = d.profile; l.depth = d.depth; l.contrast = d.contrast; l.grain = d.grain; l.fray = d.fray; l.swell = d.swell; l.ragged = d.ragged; l.shadows = d.shadows; l.speed = d.speed
+            m.look = l
+        }) {
             slider("Size", log($m.look.edge), log10(12)...log10(1000), "Outer edge, in units of the black hole's mass. Real discs go on for hundreds to thousands; the gas flow is simulated out to 60") { String(format: "%.0f M", pow(10, $0)) }
-            if m.look.supply > 0 { Text(String(format: "Thickness %.3f, from the light's pressure", cfg.height)).font(.caption).foregroundColor(.secondary) } else {
-            slider("Thickness", log($m.look.height), log10(0.005)...log10(0.3), "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973); slim discs, fed near or past Eddington’s rate, up to ~0.3 (Abramowicz et al. 1988)") { String(format: "%.3f", pow(10, $0)) }
+            if m.look.supply == 0 {
+                slider("Thickness", log($m.look.height), log10(0.005)...log10(0.3), "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973); slim discs, fed near or past Eddington’s rate, up to ~0.3 (Abramowicz et al. 1988)") { String(format: "%.3f", pow(10, $0)) }
             }
-            if m.look.supply > 0 && Accretion.state(supply: cfg.supply, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, rOut: cfg.edge).thinDisc { Text(String(format: "Opacity %.0f, from electron scattering in the disc (Shakura & Sunyaev 1973)", cfg.depth)).font(.caption).foregroundColor(.secondary) } else {
-            slider("Opacity", $m.look.depth, 1...40, "Optical depth through the disc, top to bottom: how much of what lies behind its thinner clouds shows through. Real discs fed this fast are far past 40, which looks the same", f("%.0f"))
+            if m.look.supply > 0 && Accretion.state(supply: cfg.supply, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, rOut: cfg.edge).thinDisc {
+                note(String(format: "Opacity %.0f, from electron scattering in the disc (Shakura & Sunyaev 1973)", cfg.depth))
+            } else {
+                slider("Opacity", $m.look.depth, 1...40, "Optical depth through the disc, top to bottom: how much of what lies behind its thinner clouds shows through. Real discs fed this fast are far past 40, which looks the same", f("%.0f"))
             }
-            slider("Cloudiness", $m.look.contrast, 0...1.5, "0 is a smooth disc", f("%.2f"))
-            slider("Small clouds", $m.look.grain, 0...1, "Small eddies, as opposed to big clumps", percent)
-            slider("Fine detail", $m.look.fray, 0...1, "Turbulent eddies finer than the clouds, through all the gas: 100% is as much as real disc turbulence has. Costs GPU time; 0% costs none", percent)
+            Group {
+                slider("Cloudiness", $m.look.contrast, 0...1.5, "0 is a smooth disc", f("%.2f"))
+                slider("Small clouds", $m.look.grain, 0...1, "Small eddies, as opposed to big clumps", percent)
+                slider("Fine detail", $m.look.fray, 0...1, "Turbulent eddies finer than the clouds, through all the gas: 100% is as much as real disc turbulence has. Costs GPU time; 0% costs none", percent)
+                slider("Uneven surface", $m.look.swell, 0...0.5, "How much the disc's thickness varies from place to place", f("%.2f"))
+                slider("Ragged edge", $m.look.ragged, 0...2.5, "How far the outer edge wanders in and out", f("%.1f M"))
+                if m.look.supply == 0 { slider("Shadows", $m.look.shadows, 0...1, "How deep the shadows are that clouds cast on each other", percent) }
+                slider("Speed", $m.look.speed, 0...60, "Simulated time, M per second", f("%.0f"))
+            }
         }
-        Group {
-            slider("Uneven surface", $m.look.swell, 0...0.5, "", f("%.2f"))
-            slider("Ragged edge", $m.look.ragged, 0...2.5, "", f("%.1f M"))
-            if m.look.supply > 0 { Text(String(format: "Corona heats the disc %.0f%%, from how bright it is (Duras et al. 2020)", 100 * Accretion.coronaHeating(eddington: cfg.light))).font(.caption).foregroundColor(.secondary) }
-            else { slider("Shadows", $m.look.shadows, 0...1, "How deep the shadows are that clouds cast on each other", percent) }
-            slider("Speed", $m.look.speed, 0...60, "Simulated time, M per second", f("%.0f"))
-        }
-        Group {
-            head("Gas physics") { var l = m.look; l.flow = d.flow; l.stir = d.stir; l.alpha = d.alpha; l.magnet = d.magnet; l.resist = d.resist; l.fieldLines = d.fieldLines; l.deep = d.deep; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }
-            slider("Simulated flow", $m.look.flow, 0...1.5, "How much the fluid simulation's spiral waves and streams shape the clouds: 0 is none", percent)
-            slider("Stirring", $m.look.stir, 0...3, "Stands in for the magnetic turbulence that drives the disc's flow", f("%.2f"))
-            Toggle("Simulate the plunge", isOn: $m.look.plunge).toggleStyle(.switch).controlSize(.small).help("Also simulate the gas falling in from the innermost stable orbit. Its fast fall makes the gas simulation about 2.5× slower")
-            Toggle("3-D gas (experimental)", isOn: $m.look.deep).toggleStyle(.switch).controlSize(.small).help("A 3-D magnetised gas simulation of the inner disc (r 6–18 M, scaled by the innermost stable orbit) shapes its density: its turbulence grows by itself, from the magnetorotational instability, rather than being stirred in. Takes about a minute to grow; about 4 ms of GPU a frame")
-            Toggle("Ring the eddies", isOn: $m.look.markEddies).toggleStyle(.switch).controlSize(.small).help("Counts the eddies in the flow (shown bottom left) and rings the largest in the gas. E")
-            slider("Magnetic field", $m.look.magnet, 0...3, "The gas carries a magnetic field: the disc's shear winds it up, it pushes back on the gas, and its stress carries spin outwards. 100% is as strong as 3-D simulations of discs settle to. Also sets the polarisation in the radio view", percent)
-            if m.look.magnet > 0 {
-                slider("Resistivity", $m.look.resist, 0...0.1, "How easily field lines break and reconnect", f("%.3f"))
-                Toggle("Show field lines", isOn: $m.look.fieldLines).toggleStyle(.switch).controlSize(.small).help("Draws the magnetic field lines into the gas")
-            }
-            slider("Viscosity", $m.look.alpha, 0.01...0.3, "Shakura–Sunyaev α: how fast the gas loses its spin and falls in. With a magnetic field, its own stress does part of this", f("%.2f"))
+        section("Disc light", reset: { var l = m.look; l.torque = d.torque; l.returning = d.returning; l.fcol = d.fcol; l.band = d.band; m.look = l }) {
             slider("Inner-edge torque", $m.look.torque, 0...0.5, "How much the field holds on to gas at the innermost stable orbit (0: Novikov–Thorne's free edge). More heats the inner disc", f("%.2f"))
-            Toggle("Light bent back onto the disc", isOn: $m.look.returning).toggleStyle(.switch).controlSize(.small).help("The hole bends some of the disc's own light back onto it, which heats the inner parts. Strongest for fast spin")
+            toggle("Light bent back onto the disc", $m.look.returning, "The hole bends some of the disc's own light back onto it, which heats the inner parts. Strongest for fast spin")
             slider("Colour correction", $m.look.fcol, 0...2.5, "How much bluer than its temperature the gas glows, scattered by electrons. 0: worked out for each ring", { $0 < 0.05 ? "auto" : String(format: "%.2f", $0) })
             slider("Observing band", log($m.look.band), -2...2, "Wavelength the camera sees, next to visible light: 1 is the eye") { String(format: "×%.3g", pow(10, $0)) }
         }
-        Group {
-            head("Radio view") { var l = m.look; l.hot = d.hot; l.nu = d.nu; l.ne0 = d.ne0; l.beta0 = d.beta0; l.rHigh = d.rHigh; l.jet = d.jet; l.spot = d.spot; l.spotR = d.spotR; l.pol = d.pol; l.pitch = d.pitch; l.tbRef = d.tbRef; l.hotTurb = d.hotTurb; m.look = l }
-            Toggle("Hot flow, seen in radio", isOn: $m.look.hot).toggleStyle(.switch).controlSize(.small).help("In place of the thin disc: a thick, faint, two-temperature flow seen at 230 GHz, as the Event Horizon Telescope sees M87* and Sgr A*")
-            HStack {
-                Text("Real black holes"); Spacer()
-                Menu("Choose") {
-                    ForEach(Sources.all.indices, id: \.self) { i in Button(Sources.all[i].name) { m.preset(Sources.all[i]) } }
-                    Divider()
-                    Button("3C 273: a real quasar") { m.quasar3C273() }.help("The first quasar found: 2.6×10⁸ Suns (GRAVITY 2018), fed as its measured light requires, seen 12° from its axis")
-                    Button("Template: a quasar") { m.quasar() }.help("A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M: the inputs only")
-                }.fixedSize()
-            }.help("Their measured mass, spin, tilt and feeding. M87* and Sgr A*: as the EHT saw them")
+        section("Gas simulation", reset: { var l = m.look; l.flow = d.flow; l.stir = d.stir; l.alpha = d.alpha; l.magnet = d.magnet; l.resist = d.resist; l.plunge = d.plunge; l.deep = d.deep; m.look = l }) {
+            slider("Simulated flow", $m.look.flow, 0...1.5, "How much the fluid simulation's spiral waves and streams shape the clouds: 0 is none", percent)
+            slider("Stirring", $m.look.stir, 0...3, "Stands in for the magnetic turbulence that drives the disc's flow", f("%.2f"))
+            slider("Magnetic field", $m.look.magnet, 0...3, "The gas carries a magnetic field: the disc's shear winds it up, it pushes back on the gas, and its stress carries spin outwards. 100% is as strong as 3-D simulations of discs settle to. Also sets the polarisation in the radio view", percent)
+            if m.look.magnet > 0 { slider("Resistivity", $m.look.resist, 0...0.1, "How easily field lines break and reconnect", f("%.3f")) }
+            slider("Viscosity", $m.look.alpha, 0.01...0.3, "Shakura–Sunyaev α: how fast the gas loses its spin and falls in. With a magnetic field, its own stress does part of this", f("%.2f"))
+            toggle("Simulate the plunge", $m.look.plunge, "Also simulate the gas falling in from the innermost stable orbit. Its fast fall makes the gas simulation about 2.5× slower")
+            toggle("3-D gas (experimental)", $m.look.deep, "A 3-D magnetised gas simulation of the inner disc (r 6–18 M, scaled by the innermost stable orbit) shapes its density: its turbulence grows by itself, from the magnetorotational instability, rather than being stirred in. Takes about a minute to grow; about 4 ms of GPU a frame")
+        }
+        section("Radio view", reset: { var l = m.look; l.hot = d.hot; l.nu = d.nu; l.ne0 = d.ne0; l.beta0 = d.beta0; l.rHigh = d.rHigh; l.jet = d.jet; l.spot = d.spot; l.spotR = d.spotR; l.pol = d.pol; l.pitch = d.pitch; l.tbRef = d.tbRef; l.hotTurb = d.hotTurb; m.look = l }) {
+            toggle("Hot flow, seen in radio", $m.look.hot, "In place of the thin disc: a thick, faint, two-temperature flow seen at 230 GHz, as the Event Horizon Telescope sees M87* and Sgr A*")
             if m.look.hot {
-                slider("Frequency", log($m.look.nu), 10...12, "") { String(format: "%.0f GHz", pow(10, $0) / 1e9) }
+                slider("Frequency", log($m.look.nu), 10...12, "The frequency observed; the EHT's is 230 GHz") { String(format: "%.0f GHz", pow(10, $0) / 1e9) }
                 slider("Density", log($m.look.ne0), 4...8, "Electrons per cm³ at r = 1 M") { String(format: "%.2g cm⁻³", pow(10, $0)) }
                 slider("Plasma β", log($m.look.beta0), -1...2, "Gas pressure over field pressure at the midplane") { String(format: "%.2g", pow(10, $0)) }
                 slider("Electron cooling", $m.look.rHigh, 1...160, "Ion over electron temperature where the field is weak (R_high)", f("%.0f"))
                 slider("Jet", $m.look.jet, 0...3, "Next to the power the hole's spin can give it", percent)
-                slider("Hotspot", $m.look.spot, 0...3, "A flare orbiting the hole", f("%.1f"))
-                slider("Hotspot orbit", $m.look.spotR, 3...20, "", f("%.1f M"))
-                slider("White at", log($m.look.tbRef), 9...12, "Brightness temperature shown as white") { String(format: "%.1g K", pow(10, $0)) }
-                Toggle("Polarisation", isOn: $m.look.pol).toggleStyle(.switch).controlSize(.small).help("Ticks along the light's electric field, as long as the light is polarised")
-                if m.look.pol { slider("Field pitch", $m.look.pitch, 0...90, "How tightly the magnetic field winds, from the toroidal", f("%.0f°")) }
+                Group {
+                    slider("Hotspot", $m.look.spot, 0...3, "A flare orbiting the hole", f("%.1f"))
+                    slider("Hotspot orbit", $m.look.spotR, 3...20, "Radius of the flare's orbit", f("%.1f M"))
+                    slider("White at", log($m.look.tbRef), 9...12, "Brightness temperature shown as white") { String(format: "%.1g K", pow(10, $0)) }
+                    toggle("Polarisation", $m.look.pol, "Ticks along the light's electric field, as long as the light is polarised")
+                    if m.look.pol { slider("Field pitch", $m.look.pitch, 0...90, "How tightly the magnetic field winds, from the toroidal", f("%.0f°")) }
+                }
             }
         }
-        Group {
-            head("Film") { var l = m.look; l.tint = d.tint; l.flare = d.flare; l.grain35 = d.grain35; l.wide = d.wide; m.look = l; m.saved.prefs.aberration = 1 }
-            Button { m.sling() } label: { Label("Slingshot around the black hole", systemImage: "arrow.triangle.swap").frame(maxWidth: .infinity) }.help("The manoeuvre from Interstellar, as a real free fall (G)")
-            slider("Temperature colours", $m.look.tint, 0...1, "Very hot discs look blue all over. This shows cooler gas as redder. 0 is what your eyes would see", percent)
+        section("Camera", reset: { var l = m.look; l.exposure = d.exposure; l.glare = d.glare; l.sky = d.sky; l.roll = d.roll; l.fov = d.fov; m.look = l; m.saved.prefs.aberration = 1 }) {
+            slider("Exposure", log($m.look.exposure), 0...1.8, "How bright the picture is made") { String(format: "%.1f", pow(10, $0)) }
+            slider("Field of view", $m.look.fov, 15...120, "Degrees across", f("%.0f°"))
+            slider("Camera tilt", Binding(get: { m.look.roll * 180 / .pi }, set: { m.look.roll = $0 * .pi / 180 }), -90...90, "Roll of the camera", f("%.0f°"))
             slider("Aberration", $m.saved.prefs.aberration, 0...2, "How much your own motion bends, tints and brightens the view. 100% is real", percent)
-            slider("Lens streaks", $m.look.flare, 0...3, "", percent)
-            slider("Film grain", $m.look.grain35, 0...1, "", percent)
-            Toggle("Widescreen bars", isOn: $m.look.wide).toggleStyle(.switch).controlSize(.small)
+            slider("Stars", $m.look.sky, 0...1, "Brightness of the sky behind", f("%.2f"))
+            slider("Glow", $m.look.glare, 0...0.2, "Share of the light scattered into a halo, as in an eye or a lens", f("%.3f"))
         }
-        Group {
-            head("Picture") { var l = m.look; l.exposure = d.exposure; l.glare = d.glare; l.sky = d.sky; l.roll = d.roll; l.fov = d.fov; m.look = l }
-            slider("Exposure", log($m.look.exposure), 0...1.8, "") { String(format: "%.1f", pow(10, $0)) }
-            slider("Glow", $m.look.glare, 0...0.2, "", f("%.3f"))
-            slider("Stars", $m.look.sky, 0...1, "", f("%.2f"))
-            slider("Field of view", $m.look.fov, 15...120, "", f("%.0f°"))
-            slider("Camera tilt", Binding(get: { m.look.roll * 180 / .pi }, set: { m.look.roll = $0 * .pi / 180 }), -90...90, "", f("%.0f°"))
+        section("Film look", reset: { var l = m.look; l.tint = d.tint; l.flare = d.flare; l.grain35 = d.grain35; l.wide = d.wide; m.look = l }) {
+            slider("Temperature colours", $m.look.tint, 0...1, "Very hot discs look blue all over. This shows cooler gas as redder. 0 is what your eyes would see", percent)
+            slider("Lens streaks", $m.look.flare, 0...3, "Bright light smeared sideways, as widescreen lenses do", percent)
+            slider("Film grain", $m.look.grain35, 0...1, "", percent)
+            toggle("Widescreen bars", $m.look.wide)
+        }
+        section("Diagnostics", reset: { var l = m.look; l.ringEddies = d.ringEddies; l.fieldLines = d.fieldLines; m.look = l }) {
+            toggle("Ring the eddies", $m.look.ringEddies, "Counts the eddies in the flow (shown bottom left) and rings the largest in the gas (E)")
+            toggle("Show field lines", $m.look.fieldLines, "Draws the gas's magnetic field lines into it")
         }
     }
 

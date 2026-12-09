@@ -552,7 +552,7 @@ final class Renderer {
             "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
             "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": cfg.supply > 0 ? Accretion.coronaHeating(eddington: cfg.light) : 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
-            "HOT": cfg.hot ? 1 : 0, "SHEATHW": ProcessInfo.processInfo.environment["BH_SHEATHW"].flatMap(Double.init) ?? 5, "SIGCUT": ProcessInfo.processInfo.environment["BH_SIGCUT"].flatMap(Double.init) ?? 0, "SHEATHZ": ProcessInfo.processInfo.environment["BH_SHEATHZ"].flatMap(Double.init) ?? 0, "HOTSTEP": ProcessInfo.processInfo.environment["BH_HOTSTEP"].flatMap(Double.init) ?? 0.1, "HOTRMIN": ProcessInfo.processInfo.environment["BH_HOTRMIN"].flatMap(Double.init) ?? 0, "HOTRMAX": ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 30, "NOHOT": ProcessInfo.processInfo.environment["BH_NOHOT"] == nil ? 0 : 1, "HOTCOUNT": ProcessInfo.processInfo.environment["BH_HOTCOUNT"] == nil ? 0 : 1, "FARADAY": ProcessInfo.processInfo.environment["BH_NOFARADAY"] == nil ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.markEddies ? 1 : 0, "DEEP": cfg.deep ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
+            "HOT": cfg.hot ? 1 : 0, "SHEATHW": ProcessInfo.processInfo.environment["BH_SHEATHW"].flatMap(Double.init) ?? 5, "SIGCUT": ProcessInfo.processInfo.environment["BH_SIGCUT"].flatMap(Double.init) ?? 0, "SHEATHZ": ProcessInfo.processInfo.environment["BH_SHEATHZ"].flatMap(Double.init) ?? 0, "HOTSTEP": ProcessInfo.processInfo.environment["BH_HOTSTEP"].flatMap(Double.init) ?? 0.1, "HOTRMIN": ProcessInfo.processInfo.environment["BH_HOTRMIN"].flatMap(Double.init) ?? 0, "HOTRMAX": ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 30, "NOHOT": ProcessInfo.processInfo.environment["BH_NOHOT"] == nil ? 0 : 1, "HOTCOUNT": ProcessInfo.processInfo.environment["BH_HOTCOUNT"] == nil ? 0 : 1, "FARADAY": ProcessInfo.processInfo.environment["BH_NOFARADAY"] == nil ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.ringEddies ? 1 : 0, "DEEP": cfg.deep ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.supply > 0 ? 0 : cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
             "JETON": jet.x > 0 ? 1 : 0, "RJET": Pr > 0 ? 1 : 0, "LNJ0": radio.lnJ, "LNB0": radio.lnB, "LNCJ": log(Jet.cj), "LNCA": log(Jet.ca), "JETX": jet.x, "JETY": jet.y, "JETZ": jet.z, "OMF": Jet.fieldOmega(a: cfg.spin, q: cfg.charge), "GMAX": Jet.gammaMax, "JZ0": Jet.zFrom, "JZ1": Jet.zTo,
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
@@ -651,7 +651,7 @@ final class Renderer {
         let away = length(D4(u.C)) / cfg.edge   // (C's last component is 0)
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
         let size = Renderer.gasMaps[min(prefs.gas + (far ? 1 : 0), Renderer.gasMaps.count - 1)]
-        let fmt: MTLPixelFormat = cfg.markEddies || (cfg.fieldLines && cfg.magnet > 0) ? .rg16Float : .r16Float   // (the second channel only for markers: every ray reads this map)
+        let fmt: MTLPixelFormat = cfg.ringEddies || (cfg.fieldLines && cfg.magnet > 0) ? .rg16Float : .r16Float   // (the second channel only for markers: every ray reads this map)
         if gas.width != size.0 || gas.pixelFormat != fmt { gas = Renderer.gasTexture(dev, size, format: fmt) }
         var level: UInt32 = gas.width > 1024 ? 2 : gas.width > 512 ? 1 : 0   // the light needs no more detail than that
         let lw = gas.width >> level
@@ -710,7 +710,7 @@ final class Renderer {
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: gas.width, height: gas.height, mipmapped: false)
                 d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; markMap = dev.makeTexture(descriptor: d)
             }
-            var nm = Int32(cfg.markEddies ? marks.count : 0)
+            var nm = Int32(cfg.ringEddies ? marks.count : 0)
             if marks.isEmpty { var none = Marker(); e.setBytes(&none, length: MemoryLayout<Marker>.stride, index: 5) } else { e.setBytes(marks, length: marks.count * MemoryLayout<Marker>.stride, index: 5) }
             e.setBytes(&nm, length: 4, index: 6); e.setTexture(markMap, index: 4)
             e.setComputePipelineState(stage["bakeMarks"]!)

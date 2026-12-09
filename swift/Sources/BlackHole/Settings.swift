@@ -36,7 +36,7 @@ struct Settings: Codable, Equatable {
     var resist = 0.02             // resistivity, as η/(c_s²/Ω): lets field lines reconnect
     var fieldLines = false        // draw the field lines into the gas
     var deep = false              // the 3-D gas (MHDDisc) shapes the inner disc's density (experimental)
-    var markEddies = true         // ring the largest eddies in the gas (and count them all)
+    var ringEddies = false        // diagnostic: ring the largest eddies in the gas (and count them all). (Was `markEddies`, on by default: renamed so saved settings start with it off)
     var solver = 1.0              // the fluid's Riemann solver: 1 HLLC with the MC limiter; 0 Rusanov with minmod (the first version)
     var epicycles = false         // true: the fluid's gravity gives Kerr's epicyclic frequencies and shear exactly (flowGrav), at the cost of steps up to 2.5× shorter round a fast-spinning hole
     var fargo = true              // orbital advection (Masset 2000): steps set by the gas's motion relative to its orbit, not by the orbit
@@ -103,7 +103,7 @@ struct Settings: Codable, Equatable {
         l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0; l.supply = 0
         // what the source doesn't measure goes back to the defaults, not whatever was set before (after 3C 273, a 0.3-thick disc out
         // to 1000 M, the 3-D gas and full magnetic flux carried over and buried the small holes in white)
-        let d = Settings(); l.height = d.height; l.profile = false; l.edge = d.edge; l.depth = d.depth; l.torque = d.torque; l.flux = src.flux; l.deep = false; l.fieldLines = false; l.markEddies = false
+        let d = Settings(); l.height = d.height; l.profile = false; l.edge = d.edge; l.depth = d.depth; l.torque = d.torque; l.flux = src.flux; l.deep = false; l.fieldLines = false; l.ringEddies = false
         if src.disk == 3 {
             l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.beta0 = src.beta0; l.jet = src.jet; l.nu = 2.3e11
             // white at the ring's measured brightness temperature, T_b = S c² / (2 k ν² Ω), from the EHT's total 230 GHz flux and a ring
@@ -137,7 +137,7 @@ struct Settings: Codable, Equatable {
     func quasarTemplate() -> (Settings, Flight) {
         var l = self
         l.mass = 1e9; l.spin = 0.9; l.charge = 0; l.supply = 5; l.fed = []; l.flux = 0; l.edge = 1000; l.profile = false
-        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false   // (no diagnostic overlays)
+        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.ringEddies = false; l.fieldLines = false   // (no diagnostic overlays)
         return (l.sane, Flight(dist: 1400, tilt: 20 * .pi / 180))
     }
 
@@ -153,7 +153,7 @@ struct Settings: Codable, Equatable {
         l.mass = 2.6e8; l.spin = 0.9; l.charge = 0; l.fed = []; l.flux = 0; l.edge = 1000; l.profile = false; l.torque = Settings().torque
         let eta = Kerr.efficiency(a: l.spin, q: 0, j: l.torque)
         l.supply = 1e47 / (eta * 2.997_924_58e10 * 2.997_924_58e10) / 1.989e33 * 3.156e7   // g/s → Suns a year
-        l.hot = false; l.fov = 60; l.roll = 0; l.markEddies = false; l.fieldLines = false; l.deep = false; l.exposure = 0.5
+        l.hot = false; l.fov = 60; l.roll = 0; l.ringEddies = false; l.fieldLines = false; l.deep = false; l.exposure = 0.5
         l = l.sane   // (the disc's thickness, opacity and edge, from the supply)
         l.flux = Settings.flux(forJetPower: 1.6e44, l)
         return (l.sane, Flight(dist: 3000, tilt: (90 - 12) * .pi / 180))   // (along our line of sight: the inner disc and its fall-off)

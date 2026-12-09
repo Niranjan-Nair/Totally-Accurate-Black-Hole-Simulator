@@ -238,7 +238,7 @@ func renderStill(_ path: String) -> Never {
             print("  every ~10 M:", stride(from: 0, to: xs.count, by: max(1, xs.count / 60)).map { String(format: "%.2f", xs[$0]) }.joined(separator: " "))
         }
         if args.contains("--profile") { print(FlowField(renderer.flow, renderer.disc).profile()) }
-        if cfg.markEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
+        if cfg.ringEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
         if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
     }
     let cam = fl.camera()
@@ -593,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         view.onKey = { [unowned self] in
             if $0 == 4 { showHelp.toggle() }          // H
             if $0 == 49 { viewport.paused.toggle() }  // space
-            if $0 == 14 { var l = panel.control.look; l.markEddies.toggle(); panel.control.look = l }   // E
+            if $0 == 14 { var l = panel.control.look; l.ringEddies.toggle(); panel.control.look = l }   // E
         }
         window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view)
         NSApp.activate(ignoringOtherApps: true)
@@ -617,8 +617,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if f.mode == .stopped { s += " — end of the fall (R to return)" }
         }
         if showHelp, let t = tides(c, renderer.disc) { s += "\n" + t }
-        if (showHelp || cfg.markEddies) && renderer.eddyTime >= 0 && cfg.flow > 0 {   // the census (Diagnostics.swift): Okubo–Weiss anticyclonic cores
-            let n = renderer.eddies, ringed = cfg.markEddies ? min(n, Renderer.maxMarks) : 0
+        if (showHelp || cfg.ringEddies) && renderer.eddyTime >= 0 && cfg.flow > 0 {   // the census (Diagnostics.swift): Okubo–Weiss anticyclonic cores
+            let n = renderer.eddies, ringed = cfg.ringEddies ? min(n, Renderer.maxMarks) : 0
             s += (s.isEmpty ? "" : "\n") + "Eddies: \(n)" + (ringed > 0 ? (ringed < n ? "   (largest \(ringed) ringed)" : "   (ringed)") : "")
             s += cfg.stir > 0 || cfg.magnet > 0 ? "   — made by the stirring" + (cfg.magnet > 0 ? " and field loops" : "") : "   — formed by the flow itself"
         }
