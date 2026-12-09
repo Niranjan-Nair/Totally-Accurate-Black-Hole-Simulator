@@ -61,6 +61,17 @@ if args.contains("--qsed") {
     exit(0)
 }
 
+// --presets: what each preset sets, and what its physics then gives (the disc's thickness and opacity, the jets' power)
+if args.contains("--presets") {
+    var all = Sources.all.map { ($0.name, Settings().preset($0).0) }
+    all.append(("3C 273", Settings().quasar3C273().0)); all.append(("Template quasar", Settings().quasarTemplate().0))
+    for (n, s) in all {
+        print(String(format: "%@: M %.3g, a %.3f, supply %.3g M☉/yr, L/L_Edd %.3g, H/R %.3f, opacity %.1f, edge %.0f M, torque %.2f, flux %.1f (on the hole %.1f)", n, s.mass, s.spin, s.supply, s.light, s.height, s.depth, s.edge, s.torque, s.flux, s.holeFlux))
+        if s.supply > 0 { print(String(format: "   jets %.3g erg/s", Jet.power(supply: s.supply, a: s.spin, q: s.charge, flux: s.holeFlux))) }
+        if s.hot { print(String(format: "   radio: n_e0 %.3g, β %.1f, R_high %.0f, fed %@ Eddington", s.ne0, s.beta0, s.rHigh, s.fed.first.map { String(format: "%.2g", $0) } ?? "-")) }
+    }
+    exit(0)
+}
 let shader = resource("Shaders", "metal").path
 if args.contains("--mriturb") { MHDBox.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: num("--orbits", 30)); exit(0) }
 if args.contains("--mribench") { MHDBox.bench(dev: MTLCreateSystemDefaultDevice()!); exit(0) }

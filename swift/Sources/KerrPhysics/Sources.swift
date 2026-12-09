@@ -48,6 +48,8 @@ public enum Sources {
         /// Hot flow: plasma β in the midplane. Magnetically arrested discs, which the EHT's polarimetry favours for M87*
         /// (2021 paper VIII), hold β of order unity near the hole (McKinney, Tchekhovskoy & Blandford 2012); 10 otherwise.
         public var beta0: Double = 10
+        /// Magnetic flux the gas carries onto the hole, φ = Φ/√(Ṁ r_g² c) (KerrPhysics Jet): 47 for a magnetically arrested disc
+        public var flux: Double = 0
     }
 
     public static let all: [Source] = [
@@ -59,13 +61,14 @@ public enum Sources {
             spin: a(0.94, "assumed; the EHT favours a spinning hole that powers the jet (paper V), but the spin is not measured"),
             incl: m(17.0, "from the jet's angle to the line of sight (Walker et al. 2018)"),
             disk: 3,
-            mdot: a(1e-5, "about 10⁻⁵ Eddington (EHT 2019 paper V)"),
+            mdot: a(7.7e-4 / Accretion.eddingtonRate(mSun: 6.5e9), "Ṁ ≈ (3–20)×10⁻⁴ M☉/yr from the EHT's polarimetry and GRMHD models (2021 paper VIII); geometric mean, ≈ 5×10⁻⁶ Eddington"),
             fcol: 1.0,
             ne0: 5.45e5,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
             rHigh: 160.0,
             jet: 1.0,
             ring: (42.0, 3.0),
-            beta0: 1.0
+            beta0: 1.0,
+            flux: Jet.madFlux   // only magnetically arrested models pass the EHT's polarimetry and jet power (2021 paper VIII)
         ),
         Source(
             name: "Sgr A*",
@@ -75,7 +78,7 @@ public enum Sources {
             spin: a(0.5, "assumed; the EHT models do not pin it down (2022 paper V)"),
             incl: a(30.0, "assumed; the EHT models favour 30° or less (2022 paper V)"),
             disk: 3,
-            mdot: a(1e-8, "about 10⁻⁸ Eddington (EHT 2022 paper V)"),
+            mdot: a(7.0e-9 / Accretion.eddingtonRate(mSun: 4.297e6), "Ṁ ≈ (5.2–9.5)×10⁻⁹ M☉/yr in the EHT's best-scoring models (2022 paper V); ≈ 7×10⁻⁸ Eddington"),
             fcol: 1.0,
             ne0: 1.9e7,   // set so the 230 GHz picture's total flux is the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
             rHigh: 10.0,
@@ -87,10 +90,10 @@ public enum Sources {
             blurb: "The first black hole known (1971): 21 suns, orbiting a blue supergiant whose wind feeds a hot X-ray disk.",
             mass: m(21.2, "Miller-Jones et al. 2021 (±2.2)"),
             distance: m(2220.0, "Miller-Jones et al. 2021, radio parallax (+180 −170 pc)"),
-            spin: a(0.998, "inferred above 0.9985 from the X-ray continuum (Zhao et al. 2021); capped at the sim's 0.998"),
+            spin: a(0.998, "inferred above 0.9985 from the X-ray continuum (Zhao et al. 2021), contested (a ≈ 0.9: Zdziarski et al. 2024); capped at the sim's 0.998"),
             incl: m(27.5, "the orbit's inclination (Miller-Jones et al. 2021); the inner disk may be tilted"),
             disk: 1,
-            mdot: a(0.02, "assumed, about 2% of Eddington"),
+            mdot: m(0.02, "L/L_Edd ≈ 0.02 in the soft-state spectra its spin is fitted to (Gou et al. 2014)"),
             fcol: 1.7,
             ne0: 0.0,
             rHigh: 0.0,
@@ -105,7 +108,7 @@ public enum Sources {
             spin: a(0.98, "inferred above 0.98 from the X-ray continuum (McClintock et al. 2006)"),
             incl: m(60.0, "from the jets (Reid et al. 2014, ±5°)"),
             disk: 1,
-            mdot: a(0.3, "assumed, about 30% of Eddington"),
+            mdot: a(0.3, "the top of the range its spin was fitted over, L/L_Edd < 0.3 (McClintock et al. 2006); it varies widely"),
             fcol: 1.7,
             ne0: 0.0,
             rHigh: 0.0,

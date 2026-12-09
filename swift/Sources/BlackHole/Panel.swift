@@ -199,14 +199,16 @@ struct PanelView: View {
         Group {
             head("Disc") {
                 var l = m.look
-                l.edge = d.edge; l.height = d.height; l.depth = d.depth; l.contrast = d.contrast; l.grain = d.grain; l.fray = d.fray; l.swell = d.swell; l.ragged = d.ragged; l.shadows = d.shadows; l.speed = d.speed
+                l.edge = d.edge; l.height = d.height; l.profile = d.profile; l.depth = d.depth; l.contrast = d.contrast; l.grain = d.grain; l.fray = d.fray; l.swell = d.swell; l.ragged = d.ragged; l.shadows = d.shadows; l.speed = d.speed
                 m.look = l
             }
             slider("Size", log($m.look.edge), log10(12)...log10(1000), "Outer edge, in units of the black hole's mass. Real discs go on for hundreds to thousands; the gas flow is simulated out to 60") { String(format: "%.0f M", pow(10, $0)) }
             if m.look.supply > 0 { Text(String(format: "Thickness %.3f, from the light's pressure", cfg.height)).font(.caption).foregroundColor(.secondary) } else {
             slider("Thickness", log($m.look.height), log10(0.005)...log10(0.3), "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973); slim discs, fed near or past Eddington’s rate, up to ~0.3 (Abramowicz et al. 1988)") { String(format: "%.3f", pow(10, $0)) }
             }
-            slider("Opacity", $m.look.depth, 1...40, "", f("%.0f"))
+            if m.look.supply > 0 && Accretion.state(supply: cfg.supply, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, rOut: cfg.edge).thinDisc { Text(String(format: "Opacity %.0f, from electron scattering in the disc (Shakura & Sunyaev 1973)", cfg.depth)).font(.caption).foregroundColor(.secondary) } else {
+            slider("Opacity", $m.look.depth, 1...40, "Optical depth through the disc, top to bottom: how much of what lies behind its thinner clouds shows through. Real discs fed this fast are far past 40, which looks the same", f("%.0f"))
+            }
             slider("Cloudiness", $m.look.contrast, 0...1.5, "0 is a smooth disc", f("%.2f"))
             slider("Small clouds", $m.look.grain, 0...1, "Small eddies, as opposed to big clumps", percent)
             slider("Fine detail", $m.look.fray, 0...1, "Turbulent eddies finer than the clouds, through all the gas: 100% is as much as real disc turbulence has. Costs GPU time; 0% costs none", percent)
