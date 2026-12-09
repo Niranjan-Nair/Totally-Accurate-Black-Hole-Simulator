@@ -1293,11 +1293,26 @@ static inline float seen(float tr) { return max(tr - 0.015, 0.0) / 0.985; }
 // Samples further apart where little of the light gets through any more: what lies there changes the pixel by at most what still
 // gets through, so its clouds needn't be followed as finely (twice as far apart below 30%, four times below 10%)
 static inline float spacing(float tr) { return tr < 0.1 ? 4.0 : tr < 0.3 ? 2.0 : 1.0; }
+// Lights the gas between fa and fb of the bit of path from node a to node b (optical depth tau, at the last sample's density d and
+// heating dc). The light given off is taken as varying linearly in optical depth from one end to the other, which is exact for such
+// a source, thin or thick (∫ S e^−τ dτ): where the stretch is thick, it is its near end's light that is seen, as from a photosphere,
+// and not its middle's, deeper and hotter. (Lit at its middle, a thick stretch's brightness hung on where the samples happened to
+// fall: on the angle the ray came in at, so in rings round the point below the camera.)
+static inline void lightBit(thread const Node &a, thread const Node &b, float fa, float fb, float tau, float d, float dc, float mk,
+                            constant float4 *col, constant Uniforms &u, thread float3 &em, thread float &tr) {
+    float x = tau * d / mix(a.g, b.g, 0.5 * (fa + fb));   // the gas sees a path length dλ/g
+    if (!(x > 0.0)) return;
+    float e = exp(-x), w = x < 0.05 ? 0.5 - x / 12.0 : (1.0 - e * (1.0 + x)) / (x * (1.0 - e));   // w: the far end's share
+    float h = sqrt(sqrt(dc));
+    float3 s0 = mix(a.dil, b.dil, fa) * bb(mix(a.T, b.T, fa) * h * sqrt(sqrt(mix(a.heat, b.heat, fa))), col);
+    float3 s1 = mix(a.dil, b.dil, fb) * bb(mix(a.T, b.T, fb) * h * sqrt(sqrt(mix(a.heat, b.heat, fb))), col);
+    em += (seen(tr) - seen(tr * e)) * paint(mix(s0, s1, w), mk, u); tr *= e;
+}
 static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
                   texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
-    float S = 0.0, tau = 0.0, d = 1.0, T = 0.0, g = 1.0, Dl = 1.0, next = 0.0; bool have = false;   // Dl: the colour correction's dilution   // S: samples' worth of path so far
+    float S = 0.0, tau = 0.0, d = 1.0, next = 0.0;   // S: samples' worth of path so far
     float mk = 0.0;   // … and how much of it is marked
-    float dc = 0.0; bool got = false;   // the last sample's density, times what the corona adds to its heating; whether there is one yet
+    float dc = 0.0; bool got = false, empty = false;   // the last sample's density, times what the corona adds to its heating; whether there is one yet; whether it fell above all the gas
     float3 end = 1e9; bool beyond = false;
     int2 at = 0; Piece pc;
     while (tr > 0.015 && nextPiece(ps, at, pc)) {
@@ -1308,8 +1323,7 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
             beyond = past;
             // Entering gas. Samples sit at fixed places in space, not at fixed distances from here: seen at a shallow angle the
             // way in shifts a lot from pixel to pixel, and the samples shifting along with it would show up as ripples.
-            if (T > 0.0) { float ab = 1.0 - exp(-tau * d / g); em += (seen(tr) - seen(tr * (1.0 - ab))) * paint(Dl * bb(T, col), mk, u); tr *= 1.0 - ab; }
-            tau = 0.0; T = 0.0; have = false; got = false;
+            tau = 0.0; got = false;
             float b = sqrt(dot(h.xa, h.xa) - along * along + 9.0);
             // = ∫ rate along a straight line, from a fixed place near this gas, so that it hardly changes from pixel to pixel
             float from = past ? 0.0 : -14.0;
@@ -1335,12 +1349,18 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
             Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep, swell);
             float L = c.len / float(M), dS = max(0.5 * L * (a.rate + b.rate), 1e-6), f0 = 0.0;
             float turnBy = b.q.x - a.q.x; turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
-            for (int guard = 0; guard < 2000 && next <= S + dS; guard++) {
-                float f = saturate((next - S) / dS);
-                if (!have && abs(mix(a.q.z, b.q.z, f)) >= 4.0) {   // (above all the gas, layer: none to sample. The trace keeps room
-                    d = 0.0; mk = 0.0; dc = 0.0; got = true;           // for the most the disc can swell, so many fall here)
-                    have = true; next += 0.5 * spacing(tr);
-                } else if (!have) {   // take a sample
+            // A sample stands for the path from it to the next. One more is taken where the ray comes into the gas, for the path up to
+            // the first, and where it comes back down into it after a sample above it all (which would otherwise leave the gas it
+            // passes before the next unlit)
+            bool now = !got || (empty && abs(a.q.z) < 4.0);
+            for (int guard = 0; guard < 2000 && (now || next <= S + dS); guard++) {
+                float f = now ? 0.0 : saturate((next - S) / dS);
+                tau += L * (f - f0) * mix(a.thick, b.thick, 0.5 * (f + f0));
+                if (got) lightBit(a, b, f0, f, tau, d, dc, mk, col, u, em, tr);   // (the path since the last sample, or node)
+                tau = 0.0; f0 = f;
+                if (abs(mix(a.q.z, b.q.z, f)) >= 4.0) {   // (above all the gas, layer: none to sample. The trace keeps room
+                    d = 0.0; mk = 0.0; dc = 0.0; empty = true;   // for the most the disc can swell, so many fall here)
+                } else {   // take a sample
                     float3 q = float3(a.q.x + f * turnBy, mix(a.q.yz, b.q.yz, f));
                     float size = max(mix(a.foot, b.foot, f), GAP * length(c.v) / float(M) / dS);
                     // (spread over 3 × 3 pixels, the picture is averaged over them again, so the eddies needn't be sharper than that)
@@ -1354,29 +1374,17 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
                     else d = density(q.x, q.y, q.z, size, noise);
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
                     d *= exp(fray.x - 0.5 * fray.y);
-                    dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light) * corona(q, mix(a.when, b.when, f), u)); got = true;
-                    have = true; next += 0.5 * spacing(tr);
-                } else {       // the end of the stretch it stands for
-                    float fm = 0.5 * (f + f0);
-                    tau += L * (f - f0) * mix(a.thick, b.thick, fm); f0 = f;
-                    T = mix(a.T, b.T, fm) * sqrt(sqrt(dc * mix(a.heat, b.heat, fm))); g = mix(a.g, b.g, fm); Dl = mix(a.dil, b.dil, fm);
-                    float ab = 1.0 - exp(-tau * d / g);   // the gas sees a path length dλ/g
-                    em += (seen(tr) - seen(tr * (1.0 - ab))) * paint(Dl * bb(T, col), mk, u); tr *= 1.0 - ab;
-                    tau = 0.0; have = false; next += 0.5 * spacing(tr);
+                    dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light) * corona(q, mix(a.when, b.when, f), u));
+                    empty = false;
                 }
+                got = true;
+                if (now) now = false; else next += spacing(tr);
             }
             tau += L * (1.0 - f0) * mix(a.thick, b.thick, 0.5 * (1.0 + f0));
-            if (got && tr > 0.015 && dS < 2.0) {   // the rest of this bit of path, lit by the nodes either side of it (where samples are
-                                                    // further apart than nodes: closer together, they follow the heat and the shift anyway)
-                float fm = 0.5 * (1.0 + f0);
-                T = mix(a.T, b.T, fm) * sqrt(sqrt(dc * mix(a.heat, b.heat, fm))); g = mix(a.g, b.g, fm); Dl = mix(a.dil, b.dil, fm);
-                float ab = 1.0 - exp(-tau * d / g);
-                em += (seen(tr) - seen(tr * (1.0 - ab))) * paint(Dl * bb(T, col), mk, u); tr *= 1.0 - ab; tau = 0.0;
-            }
+            if (got && tr > 0.015) { lightBit(a, b, f0, 1.0, tau, d, dc, mk, col, u, em, tr); tau = 0.0; }   // (the rest of this bit of path)
             S += dS; a = b;
         }
     }
-    if (T > 0.0) { float ab = 1.0 - exp(-tau * d / g); em += (seen(tr) - seen(tr * (1.0 - ab))) * paint(Dl * bb(T, col), mk, u); tr *= 1.0 - ab; }
     tr = seen(tr);
 }
 
