@@ -452,7 +452,7 @@ func renderStill(_ path: String) -> Never {
         for i in 0..<(w * hh) { let a = Double(px[4 * i]), q = Double(px[4 * i + 1]), u = Double(px[4 * i + 2]); if a.isFinite && q.isFinite && u.isFinite { I[i] = a; Q[i] = q; U[i] = u } }
         func stats(_ I: [Double], _ Q: [Double], _ U: [Double]) -> (Double, Double) {
             let si = I.reduce(0, +), sq = Q.reduce(0, +), su = U.reduce(0, +)
-            let sp = zip(Q, U).map { ($0 * $0 + $1 * $1).squareRoot() }.reduce(0, +)
+            let sp: Double = zip(Q, U).map { (q: Double, u: Double) -> Double in (q * q + u * u).squareRoot() }.reduce(0, +)
             return ((sq * sq + su * su).squareRoot() / max(si, 1e-30), sp / max(si, 1e-30))
         }
         let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v)   // µas per M

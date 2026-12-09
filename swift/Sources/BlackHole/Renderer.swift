@@ -267,15 +267,18 @@ final class Renderer {
     // The eddy census (Diagnostics.swift), made about once a second off the main thread, and the largest eddies, to ring in the gas
     struct Marker { var rc: Float = 0, phic: Float = 0, dr: Float = 0, dphi: Float = 0, t: Float = 0, p0: Float = 0, p1: Float = 0, p2: Float = 0 }
     static let maxMarks = 24
+    /// an eddy's ring, from its extent in the flow grid (cells iMin…iMax of W round, radii rMin…rMax)
+    static func marker(rc: Double, iMin: Int, iMax: Int, rMin: Double, rMax: Double, W: Int, t: Double) -> Marker {
+        let phic: Double = (Double(iMin + iMax) / 2 + 0.5) / Double(W) * 2 * Double.pi
+        let dphi: Double = Double(iMax - iMin + 1) / Double(W) * 2 * Double.pi
+        return Marker(rc: Float(rc), phic: Float(phic), dr: Float(rMax - rMin), dphi: Float(dphi), t: Float(t))
+    }
     private(set) var eddies = 0, eddyTime = -1.0
     private var marks = [Marker](), counting = false, marksGen = 0
     /// … at once (for stills)
     func countEddiesNow() {
         let vs = FlowField(flow, disc).census(), t = flow.time, W = FlowGrid.W
-        marks = vs.prefix(Renderer.maxMarks).map { v in
-            Marker(rc: Float(v.rc), phic: Float((Double(v.iMin + v.iMax) / 2 + 0.5) / Double(W) * 2 * .pi), dr: Float(v.rMax - v.rMin),
-                   dphi: Float(Double(v.iMax - v.iMin + 1) / Double(W) * 2 * .pi), t: Float(t))
-        }
+        marks = vs.prefix(Renderer.maxMarks).map { Renderer.marker(rc: $0.rc, iMin: $0.iMin, iMax: $0.iMax, rMin: $0.rMin, rMax: $0.rMax, W: W, t: t) }
         eddies = vs.count; eddyTime = t; marksGen += 1
     }
     /// Counts the eddies in the flow as it is now, in the background; the count and the rings follow when it is done
@@ -295,10 +298,7 @@ final class Renderer {
             let px = Array(UnsafeBufferPointer(start: buf.contents().assumingMemoryBound(to: Float.self), count: W * H * 4))
             DispatchQueue.global(qos: .utility).async { [self] in
                 let vs = FlowField(px, d).census()
-                let m = vs.prefix(Renderer.maxMarks).map { v in
-                    Marker(rc: Float(v.rc), phic: Float((Double(v.iMin + v.iMax) / 2 + 0.5) / Double(W) * 2 * .pi), dr: Float(v.rMax - v.rMin),
-                           dphi: Float(Double(v.iMax - v.iMin + 1) / Double(W) * 2 * .pi), t: Float(t))
-                }
+                let m = vs.prefix(Renderer.maxMarks).map { Renderer.marker(rc: $0.rc, iMin: $0.iMin, iMax: $0.iMax, rMin: $0.rMin, rMax: $0.rMax, W: W, t: t) }
                 DispatchQueue.main.async { [self] in eddies = vs.count; eddyTime = t; marks = Array(m); marksGen += 1; counting = false }
             }
         }

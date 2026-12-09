@@ -552,7 +552,7 @@ public enum Comptonization {
         for pass in 0..<2 {
             let tP = Date(); defer { if timing { print(String(format: "sed pass %d: %.2f s", pass, Date().timeIntervalSince(tP))) } }
             let e0 = sumE / Double(o.packets)
-            DispatchQueue.concurrentPerform(iterations: chunks) { ci in
+            DispatchQueue.concurrentPerform(iterations: chunks) { (ci: Int) -> Void in
                 var out = Spectrum(), mySum = 0.0
                 var T = [Double](repeating: 0, count: K), S = T, Lk = T, next = [SIMD3<Double>](repeating: .zero, count: K)
                 // (pass 0 only sets the packets' energy E₀, which decides how finely the energy is split, not what it adds up to: every
@@ -563,8 +563,10 @@ public enum Comptonization {
                     // a point in the cell, drawn uniformly in its volume; the cell's volume (both hemispheres)
                     let ra = r0 * exp(lr * Double(ir) / Double(o.nR)), rb = r0 * exp(lr * Double(ir + 1) / Double(o.nR))
                     let ca = cos(0.5 * Double.pi * Double(it) / Double(o.nTh)), cb = cos(0.5 * Double.pi * Double(it + 1) / Double(o.nTh))
-                    let r = cbrt(ra * ra * ra + g.next() * (rb * rb * rb - ra * ra * ra)), ct = cb + g.next() * (ca - cb)
-                    let vol = 2 * 2 * Double.pi / 3 * (rb * rb * rb - ra * ra * ra) * (ca - cb) * L * L * L
+                    let ra3: Double = ra * ra * ra, rb3: Double = rb * rb * rb, L3: Double = L * L * L
+                    let u1: Double = g.next(), u2: Double = g.next()
+                    let r: Double = cbrt(ra3 + u1 * (rb3 - ra3)), ct: Double = cb + u2 * (ca - cb)
+                    let vol: Double = 4 * Double.pi / 3 * (rb3 - ra3) * (ca - cb) * L3
                     let x0 = SIMD3<Double>(r * (1 - ct * ct).squareRoot(), 0, r * ct)
                     let cl = m.cell(x0)
                     if cl.n0 <= 0 && cl.n1 <= 0 { continue }

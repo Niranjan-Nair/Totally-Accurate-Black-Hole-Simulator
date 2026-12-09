@@ -220,8 +220,10 @@ public struct Returning: Sendable {
         // The photon count per ring is finite; a light smoothing keeps sampling noise
         // from showing as bands of temperature. The innermost ring is left alone: the
         // returned flux really does rise steeply there.
-        let flux = (0..<rings).map { i in
-            (i == 0 || i == rings - 1) ? raw[i] : 0.25 * raw[i - 1] + 0.5 * raw[i] + 0.25 * raw[i + 1]
+        let flux: [Double] = (0..<rings).map { (i: Int) -> Double in
+            if i == 0 || i == rings - 1 { return raw[i] }
+            let left: Double = 0.25 * raw[i - 1], mid: Double = 0.5 * raw[i], right: Double = 0.25 * raw[i + 1]
+            return left + mid + right
         }
         func own(_ i: Int) -> Double { p0[i] / area(i) }
         let peak0 = (0..<rings).map(own).reduce(0.0, max)

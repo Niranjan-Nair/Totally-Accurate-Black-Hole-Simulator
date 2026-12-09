@@ -43,8 +43,10 @@ final class KappaTests: XCTestCase {
             var a = 0.0, b = 0.0
             let K = k * w
             for i in 0..<40_000 {
-                let t = exp(log(1e-8) + (Double(i) + 0.5) / 40_000 * (log(1e16) - log(1e-8)))
-                let f = (1 + t) * (t * (t + 2)).squareRoot() * exp(-(k + 1) * log1p(t / K)) * t
+                let span: Double = log(1e16) - log(1e-8), u: Double = (Double(i) + 0.5) / 40_000
+                let t: Double = exp(log(1e-8) + u * span)
+                let root: Double = (t * (t + 2)).squareRoot(), tail: Double = exp(-(k + 1) * log1p(t / K))
+                let f: Double = (1 + t) * root * tail * t
                 b += f; if t > 100 * K { a += f }
             }
             return a / b
