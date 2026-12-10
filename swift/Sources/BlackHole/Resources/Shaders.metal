@@ -1382,6 +1382,13 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
         {
             float lt = log(max(mid.T, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(last.T, 1.0))), lg = log(mid.g) - 0.5 * (log(a.g) + log(last.g));
             M = 2 * clamp(int(ceil(40.0 * sqrt(abs(lt) + abs(lg)))), 5, 48);
+            // … and as many as the swellings need (SWELL): the disc's thickness changes from patch to patch, a few H across, and the
+            // gas's height in it (ζ) and its depth per M are followed in straight lines between nodes too. Too few, and the gas is drawn
+            // in flat facets across the swellings, and its depth undercounted, so the trace (which reckons it right) stops rays with
+            // light still coming through: dark slivers along the orbit. 4 × SWELL nodes per H (the smooth disc's) of path: as 192
+            // nodes everywhere to within 1/255 on average
+            float hs = hr(mid.q.y) * mid.q.y;
+            M = max(M, 2 * min(int(ceil(2.0 * SWELL * distance(h.xa, h.xb) / hs)), 64));
         }
         bool sharp = fine && WISP > 0.0;
         for (int i = 1; i <= M && tr > 0.015; i++) {
@@ -1517,13 +1524,37 @@ static void keep(Path h, thread Rec &rec, thread Point *buf, thread int &nb, thr
     buf[nb++] = b; fresh = true;
 }
 
-// The share of a disc's column (of thickness H: its depth per M at height z is layer(z/H)/H) that a straight path passes, going from
-// height z0 to z1 and on to z2 in two equal stretches of its length, over that length: so that times the length and the depth top to
-// bottom is the optical depth it meets. Each stretch's share is the column between its ends' heights over the height it climbs; one
-// that hardly climbs meets the profile where it is.
-static inline float crossing(float z0, float z1, float z2, float H) {
+// The least gas there can be at each height, the disc as thin (lo) or as swollen (hi) as it can get there, whichever leaves less at
+// that height: the swollen profile near the midplane, the thin one above the height zs where they cross. Taken whole, as one or the
+// other, a ray could pass both a swollen patch low down and a thin one higher up, and meet less than either: in a strongly swollen
+// disc (SWELL 0.5), rays stopped there with light still coming through, as dark bands and slivers along the orbit. Counted only
+// below 2.8 thicknesses, where the gas the shading draws (layer) is the profile itself; above that it fades out by 4.
+static inline float crossover(float lo, float hi) {   // zs, in H, where the two profiles cross (fall: Gaussian, then exponential past 2)
+    float L = log(hi / lo);
+    if (L < 1e-4) return 1e9;   // (the same)
+    float zs = sqrt(2.0 * L / (1.0 / (lo * lo) - 1.0 / (hi * hi)));
+    if (zs > 2.0 * lo) {   // past 2 thin thicknesses: exp(2 − 2z/lo)/lo = exp(−z²/2hi²)/hi
+        float k = 0.5 / (hi * hi), q = 4.0 / (lo * lo) - 4.0 * k * (2.0 + L);
+        zs = q > 0.0 ? (2.0 / lo - sqrt(q)) / (2.0 * k) : 2.8 * lo;
+    }
+    return min(zs, 2.8 * lo);
+}
+static inline float leastBelow(float z, float lo, float hi, float zs) {   // the column of the least profile between 0 and z, signed
+    float a = abs(z), c = below(min(min(a, zs) / hi, 2.8)) - 0.5;
+    if (a > zs) c += below(min(a / lo, 2.8)) - below(min(zs / lo, 2.8));
+    return z < 0.0 ? -c : c;
+}
+// The share of the column a step meets per unit of its length, its height going from z0 to z1 and on to z2 in two equal stretches:
+// that times the length and the depth top to bottom is the optical depth it meets, at the least. Each stretch's share is the column
+// between its ends' heights over the height it climbs; one that hardly climbs meets the profile where it is. H: the smooth disc's.
+static inline float crossing(float z0, float z1, float z2, float H, float2 wr) {
+    float zs = crossover(wr.x, wr.y);
     float2 a = float2(z0, z1) / H, b = float2(z1, z2) / H, d = b - a, s;
-    for (int i = 0; i < 2; i++) s[i] = abs(d[i]) > 1e-3 ? abs(below(b[i]) - below(a[i])) / abs(d[i]) : layer(0.5 * (a[i] + b[i]));
+    for (int i = 0; i < 2; i++) {
+        float m = 0.5 * (a[i] + b[i]);
+        s[i] = abs(d[i]) > 1e-3 ? abs(leastBelow(b[i], wr.x, wr.y, zs) - leastBelow(a[i], wr.x, wr.y, zs)) / abs(d[i])
+                                : min(layer(m / wr.x) / wr.x, layer(m / wr.y) / wr.y);
+    }
     return 0.5 * (s.x + s.y) / H;
 }
 kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
@@ -1631,7 +1662,7 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
             // swollen disc rays stopped with light still coming through: dark specks where the gas behind went undrawn.
             float hm = hr(rm) * rm; float2 wr = swellRange(rm);
             float za = x.z + ta * (dt * g.v.z + ta * (c2.z + ta * c3.z)), zb = x.z + tb * (dt * g.v.z + tb * (c2.z + tb * c3.z));
-            float len = (tb - ta) * dt, share = min(crossing(za, m.z, zb, hm * wr.x), crossing(za, m.z, zb, hm * wr.y));
+            float len = (tb - ta) * dt, share = crossing(za, m.z, zb, hm, wr);
             tau += depth(rm) * share * funnel(m, rm) * min(len, 4.0 * wr.y * hm);
             // Too long now: end the piece exactly where it got too long (found by halving), and go on with a new one from there. Ended at
             // the end of the step instead, the next pixel's ray, a step's length different, would be cut into pieces somewhere else,
