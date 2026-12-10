@@ -60,3 +60,10 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
 - Tried for the trace, not kept: the beam's derivative reused from the step before (half its geodesic evaluations, trace −20%):
   a little further from an RK4 reference than now (mean 0.096 against 0.068/255). Steps twice as long: trace −30%, but Gargantua
   40% of pixels > 6/255 off (current steps: 0.13 mean from half-length ones). The beam is 40–45% of the trace.
+
+### Iteration 3: where the shading goes (2560×1600, 4 samples; your disc / wallpaper / swollen close-up)
+- Fine eddies 26–28%; the corona's light 1–8%; the gas map's density 1–7%; the flow's own motions in the shift 7–14%; the light
+  worked out at each node's end ~0%.
+- The swellings' extra nodes: 40–55% (shade 50 → 29, 54 → 34, 153 → 70 ms without them). But not for their own work: nodes that work
+  out only the shape, the shift in a straight line between whole ones, were as accurate against 192 nodes and 10–20% *slower*
+  (the registers both kinds hold). The cost is the samples and the light they bring in, which the swellings need; not kept.
