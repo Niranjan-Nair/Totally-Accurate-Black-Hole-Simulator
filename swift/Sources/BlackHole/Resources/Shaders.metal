@@ -1509,6 +1509,15 @@ static void keep(Path h, thread Rec &rec, thread Point *buf, thread int &nb, thr
     buf[nb++] = b; fresh = true;
 }
 
+// The share of a disc's column (of thickness H: its depth per M at height z is layer(z/H)/H) that a straight path passes, going from
+// height z0 to z1 and on to z2 in two equal stretches of its length, over that length: so that times the length and the depth top to
+// bottom is the optical depth it meets. Each stretch's share is the column between its ends' heights over the height it climbs; one
+// that hardly climbs meets the profile where it is.
+static inline float crossing(float z0, float z1, float z2, float H) {
+    float2 a = float2(z0, z1) / H, b = float2(z1, z2) / H, d = b - a, s;
+    for (int i = 0; i < 2; i++) s[i] = abs(d[i]) > 1e-3 ? abs(below(b[i]) - below(a[i])) / abs(d[i]) : layer(0.5 * (a[i] + b[i]));
+    return 0.5 * (s.x + s.y) / H;
+}
 kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
                       constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], texture3d<float> noise [[texture(0)]], texture3d<float> eddies [[texture(1)]], texture3d<float> light [[texture(2)]], texture2d<float> deep [[texture(6)]], texture2d<float> swell [[texture(8)]],
                       device Point *pool [[buffer(5)]], device atomic_uint &used [[buffer(6)]], constant uint &room [[buffer(7)]],
@@ -1604,13 +1613,18 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
             h.fb = beamOf(mix(ex1, dx1, tb), mix(ex2, dx2, tb), mix(g.v, g1.v, tb), h.xb, u.C.xyz, pixa); h.tb = mix(T, T1, tb);
             // (taken at this step's own middle, in the gas: the piece's middle, h.xa to h.xb, can lie far inwards of it on a long piece,
             // where the disc is thinner, and its depth per M much greater)
-            float3 m = mix(x, x1, 0.5 * (ta + tb)); float rm = max(length(m), 0.5);
+            float tm = 0.5 * (ta + tb); float3 m = x + tm * (dt * g.v + tm * (c2 + tm * c3)); float rm = max(length(m), 0.5);
             // (as little as there can be: the disc as thin or as swollen as it can get there, whichever leaves less here. Where it
             // swells its gas is spread higher and thinner, and taken as the smooth disc, the light would seem used up early, leaving
             // the gas behind undrawn: dark wedges cut along the steps)
-            float hm = hr(rm) * rm, zm = 0.5 * (x.z + x1.z) / hm; float2 wr = swellRange(rm);
-            float least = min(layer(zm / wr.x) / wr.x, layer(zm / wr.y) / wr.y);
-            tau += depth(rm) * least * funnel(0.5 * (x + x1), rm) / hm * min((tb - ta) * dt, 4.0 * wr.y * hm);
+            // The gas's profile is followed across the step, not taken at its middle: through the step's two halves, its height going
+            // straight from end to end of each, the depth they pass is the share of the column between those heights. Taken at the
+            // middle, a step across the midplane counted the densest gas all the way through, ~1.6× what is there, and in a thick,
+            // swollen disc rays stopped with light still coming through: dark specks where the gas behind went undrawn.
+            float hm = hr(rm) * rm; float2 wr = swellRange(rm);
+            float za = x.z + ta * (dt * g.v.z + ta * (c2.z + ta * c3.z)), zb = x.z + tb * (dt * g.v.z + tb * (c2.z + tb * c3.z));
+            float len = (tb - ta) * dt, share = min(crossing(za, m.z, zb, hm * wr.x), crossing(za, m.z, zb, hm * wr.y));
+            tau += depth(rm) * share * funnel(m, rm) * min(len, 4.0 * wr.y * hm);
             // Too long now: end the piece exactly where it got too long (found by halving), and go on with a new one from there. Ended at
             // the end of the step instead, the next pixel's ray, a step's length different, would be cut into pieces somewhere else,
             // and the small errors of the cubics change where that changes: sharp-edged arcs across the gas, fixed on the screen.
