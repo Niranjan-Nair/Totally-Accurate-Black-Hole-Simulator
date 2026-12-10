@@ -420,7 +420,13 @@ static inline float below(float z) { return z > 0.0 ? 1.0 - above(z) : above(z);
 // shape on average over their lives. Each zone of radius lives at its own orbital pace.
 // All of that but the sampling is the same the whole way round, so it is worked out once for each ring of the map.
 struct Ring { float4 at[8]; float amount[8]; float mean; };   // at: where in the noise (φ, r, ζ), and how blurred; big clumps and small eddies by turns
-static inline float3 wave(int i) { return i & 1 ? float3(NSMALL / (2.0 * M_PI_F), 0.125, 1.0 / 3.2) : float3(NPHI / (2.0 * M_PI_F), 0.0, 1.0 / 16.0); }   // repeats per unit of (φ, –, –), and per unit of ζ
+// Read along their own directions in the noise (Renderer.winding): round the orbit, a whole step a turn, the turn's (in periods);
+// outwards and up, unit length. Big clumps in the even slots, small eddies in the odd.
+static inline float3 turnOf(int i) { return i & 1 ? float3(STX, STY, STZ) : float3(BTX, BTY, BTZ); }
+static inline float3 outOf(int i) { return i & 1 ? float3(SRX, SRY, SRZ) : float3(BRX, BRY, BRZ); }
+// the noise per radian round, and per unit of ζ (the small eddies lean outwards: 0.125 out per 1/3.2 up)
+static inline float3 wave(int i) { return turnOf(i) / (2.0 * M_PI_F); }
+static inline float3 rise(int i) { return i & 1 ? 0.125 * float3(SRX, SRY, SRZ) + float3(SVX, SVY, SVZ) / 3.2 : float3(BVX, BVY, BVZ) / 16.0; }
 kernel void bakeRings(constant Uniforms &u [[buffer(0)]], device Ring *rings [[buffer(1)]], constant uint3 &size [[buffer(2)]], uint id [[thread_position_in_grid]]) {
     Ring c; float lr = 0.1 + (float(id) + 0.5) / float(size.x) * (log(ROUT) - 0.1), r = exp(lr), q = lr / ZONE, om = kep(max(r, RIN)).x, v = 0.0;
     float3 vox = float3((log(ROUT) - 0.1) / float(size.x) / HR, 2.0 * M_PI_F / float(size.y) / HR, 8.0 / float(size.z));   // the size of a cell, in H: (radially, along the orbit, vertically)
@@ -431,14 +437,16 @@ kernel void bakeRings(constant Uniforms &u [[buffer(0)]], device Ring *rings [[b
     for (int k = 0; k < 4; k++) {
         int at = (j + (k >> 1)) * 2 + (k & 1); float zone = k < 2 ? cos(f) : sin(f);
         float4 g = u.gen[at]; float w = g.z * zone;
-        float thin = 1.5 * om * g.w * NPHI / (2.0 * M_PI_F) * 9.6 * HR, lod = base + 0.5 * log2(1.0 + thin * thin);   // sheared clumps get thinner with age
-        c.at[2 * k] = float4(fract(g.x - om * g.w * (NPHI / (2.0 * M_PI_F))), lr / (9.6 * HR) + g.y, g.x * 7.0 + g.y * 3.0, lod);
+        float thin = 1.5 * om * g.w * length(turnOf(0)) / (2.0 * M_PI_F) * 9.6 * HR, lod = base + 0.5 * log2(1.0 + thin * thin);   // sheared clumps get thinner with age
+        float turned = fmod(om * g.w, 2.0 * M_PI_F);   // (a whole turn round is a whole step through the noise)
+        c.at[2 * k] = float4(float3(g.x, g.y, g.x * 7.0 + g.y * 3.0) - turned * wave(0) + lr / (9.6 * HR) * outOf(0), lod);
         c.amount[2 * k] = w > 0.04 ? w * 4.0 * sqrt(BIG) : 0.0;
         int l = clamp(int(lod), 0, 6);   // what can't be resolved must not change the mean
         if (w > 0.04) v += w * w * BIG * mix(VARS[l], VARS[l + 1], saturate(lod - float(l)));
         g = u.fine[at]; w = g.z * zone; l = clamp(int(tiny), 0, 6);
         bool on = w > 0.04 && tiny < 4.5;
-        c.at[2 * k + 1] = float4(fract(g.x - om * g.w * (NSMALL / (2.0 * M_PI_F))), lr / HR / 4.0 + g.y, g.x * 7.0 + g.y * 3.0, tiny);
+        turned = fmod(om * g.w, 2.0 * M_PI_F);
+        c.at[2 * k + 1] = float4(float3(g.x, g.y, g.x * 7.0 + g.y * 3.0) - turned * wave(1) + lr / HR / 4.0 * outOf(1), tiny);
         c.amount[2 * k + 1] = on ? w * 4.0 * sqrt(SMALL) : 0.0;
         if (on) v += w * w * SMALL * mix(VARS[l], VARS[l + 1], saturate(tiny - float(l)));
     }
@@ -450,8 +458,8 @@ template <typename R> static float clumps(float phi, float zeta, R c, texture3d<
     float s = 0.0;
     for (int i = 0; i < 8; i++) {
         if (c.amount[i] == 0.0) continue;
-        float4 a = c.at[i]; float3 w = wave(i);
-        s += c.amount[i] * noise.sample(smp, a.xyz + float3(phi * w.x, zeta * w.yz), level(a.w)).x;
+        float4 a = c.at[i];
+        s += c.amount[i] * noise.sample(smp, a.xyz + phi * wave(i) + zeta * rise(i), level(a.w)).x;
     }
     return exp(SIGMA * s - c.mean);
 }
@@ -462,8 +470,8 @@ template <typename R> static float clumpSum(float phi, float zeta, R c, texture3
     float s = 0.0;
     for (int i = first; i < 8; i += 2) {
         if (c.amount[i] == 0.0) continue;
-        float4 a = c.at[i]; float3 w = wave(i);
-        s += c.amount[i] * noise.sample(smp, a.xyz + float3(phi * w.x, zeta * w.yz), level(a.w)).x;
+        float4 a = c.at[i];
+        s += c.amount[i] * noise.sample(smp, a.xyz + phi * wave(i) + zeta * rise(i), level(a.w)).x;
     }
     return s;
 }

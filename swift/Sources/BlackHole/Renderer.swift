@@ -552,6 +552,28 @@ final class Renderer {
         return dev.makeTexture(descriptor: d)!
     }
     /// What the shader compiler gets to know, so it can fold it all.
+    /// The directions the clumps are read along in their noise, which repeats once every unit each way: round the orbit (T: the whole
+    /// turn, an integer step (N, m, n), so that the pattern meets up with itself), outwards (R) and up (V), all three at right angles.
+    /// Read along x alone, the turn passed N copies of the same strip, and going outwards met the same noise again each unit: in a
+    /// thin disc, where N is 41 and a unit ~10 H, a regular lattice of identical clumps. The turn goes up and out as well, by (m, n) / N
+    /// a copy, steps well spread (the plastic number's R2 sequence), so the copies it meets differ; outwards goes along no lattice
+    /// direction, and never meets its noise again. The field is the same every way, so turning how it is read leaves the clumps be.
+    /// Returns T, R and V; the turn is as long as `length` (to within rounding), as the clumps' length along the orbit is set by it.
+    static func winding(_ length: Double) -> [Double] {
+        let target = (0.7548777, 0.5698403)
+        var best = (N: 1, m: 0, n: 0), score = Double.infinity
+        for N in 1...max(1, Int(length) + 1) {
+            func near(_ f: Double) -> ClosedRange<Int> { N <= 12 ? 0...N : max(0, Int((f * Double(N)).rounded()) - 3)...min(N, Int((f * Double(N)).rounded()) + 3) }
+            for m in near(target.0) { for n in near(target.1) {
+                let L = (Double(N * N + m * m + n * n)).squareRoot()
+                let s = abs(L / length - 1) + 0.05 * hypot(Double(m) / Double(N) - target.0, Double(n) / Double(N) - target.1)
+                if s < score { score = s; best = (N, m, n) }
+            } }
+        }
+        let t = D3(Double(best.N), Double(best.m), Double(best.n)), e = simd_normalize(t)
+        let v = D3(0.3090170, 0.9510565, 0.4142136), r = simd_normalize(v - simd_dot(v, e) * e), up = simd_cross(e, r)
+        return [t.x, t.y, t.z, r.x, r.y, r.z, up.x, up.y, up.z]
+    }
     private static func constants(_ d: Disc) -> [String: Double] {
         // the jets' light (KerrPhysics Jet): only with a gas supply, whose Ṁ sets their power with the flux and the spin
         let P = cfg.supply > 0 && !cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.holeFlux) : 0
@@ -559,15 +581,19 @@ final class Renderer {
         let Pr = cfg.supply > 0 && cfg.hot ? Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: cfg.holeFlux) : 0
         let radio = Jet.radioScales(power: Pr, rH: d.RH, omegaF: Jet.fieldOmega(a: cfg.spin, q: cfg.charge), mSun: cfg.mass)
         let jet = P > 0 ? Jet.intensityScale(power: P, rH: d.RH, omegaF: Jet.fieldOmega(a: cfg.spin, q: cfg.charge), mSun: cfg.mass) * d.perInverseLambda : D3()
-        func around(_ n: Double) -> Double { max(1, (n * 0.05 / cfg.height).rounded()) }   // (a whole number, as patterns have to meet up with themselves)
-        let k: [String: Double] = ["A": cfg.spin, "Q2": cfg.charge * cfg.charge, "ROUT": cfg.edge, "TAU": cfg.depth, "HR": cfg.height, "STALESIGN": Renderer.staleSign, "HPROF": d.state?.thinDisc == true || (cfg.supply == 0 && cfg.profile) ? 1 : 0, "HJ": cfg.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: cfg.spin, q: cfg.charge, cap: 10) } ?? cfg.height, "SIGMA": cfg.contrast, "ZONE": zone,
-            "NPHI": around(4.1341), "NSMALL": around(9), "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
+        var k: [String: Double] = ["A": cfg.spin, "Q2": cfg.charge * cfg.charge, "ROUT": cfg.edge, "TAU": cfg.depth, "HR": cfg.height, "STALESIGN": Renderer.staleSign, "HPROF": d.state?.thinDisc == true || (cfg.supply == 0 && cfg.profile) ? 1 : 0, "HJ": cfg.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: cfg.spin, q: cfg.charge, cap: 10) } ?? cfg.height, "SIGMA": cfg.contrast, "ZONE": zone,
+            "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
             "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": cfg.supply > 0 ? Accretion.coronaHeating(eddington: cfg.light) : 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
             "HOT": cfg.hot ? 1 : 0, "SHEATHW": ProcessInfo.processInfo.environment["BH_SHEATHW"].flatMap(Double.init) ?? 5, "SIGCUT": ProcessInfo.processInfo.environment["BH_SIGCUT"].flatMap(Double.init) ?? 0, "SHEATHZ": ProcessInfo.processInfo.environment["BH_SHEATHZ"].flatMap(Double.init) ?? 0, "HOTSTEP": ProcessInfo.processInfo.environment["BH_HOTSTEP"].flatMap(Double.init) ?? 0.1, "HOTRMIN": ProcessInfo.processInfo.environment["BH_HOTRMIN"].flatMap(Double.init) ?? 0, "HOTRMAX": ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 30, "NOHOT": ProcessInfo.processInfo.environment["BH_NOHOT"] == nil ? 0 : 1, "HOTCOUNT": ProcessInfo.processInfo.environment["BH_HOTCOUNT"] == nil ? 0 : 1, "FARADAY": ProcessInfo.processInfo.environment["BH_NOFARADAY"] == nil ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.ringEddies ? 1 : 0, "DEEP": cfg.deep ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.supply > 0 ? 0 : cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
             "JETON": jet.x > 0 ? 1 : 0, "RJET": Pr > 0 ? 1 : 0, "LNJ0": radio.lnJ, "LNB0": radio.lnB, "LNCJ": log(Jet.cj), "LNCA": log(Jet.ca), "JETX": jet.x, "JETY": jet.y, "JETZ": jet.z, "OMF": Jet.fieldOmega(a: cfg.spin, q: cfg.charge), "GMAX": Jet.gammaMax, "JZ0": Jet.zFrom, "JZ1": Jet.zTo,
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
+        // where the clumps' noise is read: once round the orbit, the big clumps cover 4.1341 / (h/r / 0.05) of the noise's periods, the
+        // small eddies 9 (Renderer.winding)
+        for (name, w) in [("B", Renderer.winding(4.1341 * 0.05 / cfg.height)), ("S", Renderer.winding(9 * 0.05 / cfg.height))] {
+            for (i, x) in w.enumerated() { k[name + ["TX", "TY", "TZ", "RX", "RY", "RZ", "VX", "VY", "VZ"][i]] = x }
+        }
         if ProcessInfo.processInfo.environment["BH_CONST"] != nil { print(k.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) }   // (to see what the shader was told)
         return k
     }
