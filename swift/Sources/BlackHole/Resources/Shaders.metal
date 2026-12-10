@@ -1198,6 +1198,11 @@ static bool nextPiece(thread const Pieces &ps, thread int2 &k, thread Piece &out
     }
     return false;
 }
+// the light's shift g and the gas's temperature at t along a piece, as node has them: all that choosing how many nodes needs
+static inline float2 shiftAt(thread const Curve &c, float t, float pt, constant float *rad) {
+    float3 x = c.at(t); float3 g = gas(x, rKS(x), c.dir(t), pt, rad);
+    return float2(max(g.x, 1e-3), g.x * g.y);
+}
 struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil, when; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
 static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad, texture2d<float> deep, texture2d<float> swell) {
     float3 x = c.at(t), p = c.dir(t); Node n;
@@ -1347,7 +1352,7 @@ static inline void lightBit(thread const Node &a, thread const Node &b, float fa
     float3 s1 = mix(a.dil, b.dil, fb) * bb(mix(a.T, b.T, fb) * h * sqrt(sqrt(mix(a.heat, b.heat, fb))), col);
     em += (seen(tr) - seen(tr * e)) * paint(mix(s0, s1, w), mk, u); tr *= e;
 }
-static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
+template <bool KEEP> static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
                   texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
     float S = 0.0, tau = 0.0, d = 1.0, next = 0.0;   // S: samples' worth of path so far
     float mk = 0.0;   // … and how much of it is marked
@@ -1376,23 +1381,28 @@ static void march(thread const Pieces &ps, float pt, float jit, float count, flo
         // within 1% in brightness. Ten nearly everywhere; near the horizons they can change many times faster, and too few would show
         // as steps wherever a ray's pieces are cut differently from its neighbour's. (Samples are for the clouds: the shift and the
         // heat are taken from the nodes for each bit of path, whatever stretch of it a sample stands for.)
-        // (always even, so that the middle and the end, needed to choose, are nodes too, and aren't worked out twice)
-        Node last = node(c, 1.0, pt, count, pixa, u, rad, deep, swell), mid = node(c, 0.5, pt, count, pixa, u, rad, deep, swell);
+        // (always even: the middle and the end are where the choice is made)
+        // (KEEP: the middle and end nodes worked out whole and kept for when they're reached, as lighting while tracing wants; shading
+        // works out just the shift and temperature there to choose, and the nodes again when reached: kept, they held so many registers
+        // that fewer rays could run at once, and waiting on the field's texture reads, shading took 17% longer)
+        Node last, mid;
+        if (KEEP) { last = node(c, 1.0, pt, count, pixa, u, rad, deep, swell); mid = node(c, 0.5, pt, count, pixa, u, rad, deep, swell); }
         int M;
         {
-            float lt = log(max(mid.T, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(last.T, 1.0))), lg = log(mid.g) - 0.5 * (log(a.g) + log(last.g));
+            float2 lastS = KEEP ? float2(last.g, last.T) : shiftAt(c, 1.0, pt, rad), midS = KEEP ? float2(mid.g, mid.T) : shiftAt(c, 0.5, pt, rad);
+            float lt = log(max(midS.y, 1.0)) - 0.5 * (log(max(a.T, 1.0)) + log(max(lastS.y, 1.0))), lg = log(midS.x) - 0.5 * (log(a.g) + log(lastS.x));
             M = 2 * clamp(int(ceil(40.0 * sqrt(abs(lt) + abs(lg)))), 5, 48);
             // … and as many as the swellings need (SWELL): the disc's thickness changes from patch to patch, a few H across, and the
             // gas's height in it (ζ) and its depth per M are followed in straight lines between nodes too. Too few, and the gas is drawn
             // in flat facets across the swellings, and its depth undercounted, so the trace (which reckons it right) stops rays with
             // light still coming through: dark slivers along the orbit. 4 × SWELL nodes per H (the smooth disc's) of path: as 192
             // nodes everywhere to within 1/255 on average
-            float hs = hr(mid.q.y) * mid.q.y;
+            float rm = rKS(c.at(0.5)), hs = hr(rm) * rm;
             M = max(M, 2 * min(int(ceil(2.0 * SWELL * distance(h.xa, h.xb) / hs)), 64));
         }
         bool sharp = fine && WISP > 0.0;
         for (int i = 1; i <= M && tr > 0.015; i++) {
-            Node b = i == M ? last : 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep, swell);
+            Node b = KEEP && i == M ? last : KEEP && 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep, swell);
             float L = c.len / float(M), dS = max(0.5 * L * (a.rate + b.rate), 1e-6), f0 = 0.0;
             float turnBy = b.q.x - a.q.x; turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
             // A sample stands for the path from it to the next. One more is taken where the ray comes into the gas, for the path up to
@@ -1497,7 +1507,7 @@ static inline float spread(device const Rec &rec, constant Uniforms &u) {
 // be most of the trace's code, which slowed every ray by half)
 __attribute__((noinline)) static void lightNow(thread const Point *p, int n, float pt, float jit, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
                                                texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, thread float3 &em, thread float &tr) {
-    march(just(p, n), pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, swell, false, 1.0, em, tr);
+    march<true>(just(p, n), pt, jit, 12, pixa, u, rad, col, noise, light, eddies, deep, swell, false, 1.0, em, tr);
 }
 // Puts a run of points in the overflow buffer, keeping its last in hand for the next run to start from (the next piece may begin there).
 // With no room left, lights its pieces now, in front of what lies beyond (a frozen, coarser picture, that the renderer makes room to avoid)
@@ -1900,7 +1910,9 @@ kernel void haloMap(texture2d<float> src [[texture(0)]], texture2d<float, access
 
 // the sky direction's change to the neighbouring pixel on whichever side it is smoother
 
-kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]],
+// (576 threads: the compiler then keeps fewer registers a thread, and more rays run at once to hide the field's texture reads. 384 by
+// default; 576 shades 5% faster, 640 and above spill and are slower)
+[[max_total_threads_per_threadgroup(576)]] kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]],
                   texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]], texture2d<float> deep [[texture(6)]], texture2d<float> swell [[texture(8)]],
                   device const Point *pool [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
     uint W = u.size.x, H = u.size.y;
@@ -1908,7 +1920,7 @@ kernel void shade(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[b
     Pieces ps = of(rec, pool);
     float sp = saturate(2.0 * spread(rec, u) - 1.0), pixa = 2.0 * u.view.x / float(W), jit = mix(0.5, depthOf(id), sp), pt = startRay(float2(id) + 0.5, float2(W, H), u).w;
     float3 xyz = 0.0; float Tr = 1.0;
-    if ((rec.more[0] & 15u) != 0) march(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, deep, swell, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
+    if ((rec.more[0] & 15u) != 0) march<false>(ps, pt, jit, float(u.pace.x) / 16.0, pixa, u, rad, col, noise, light, eddies, deep, swell, true, 1.0 + float(TILE * TILE - 1) * sp, xyz, Tr);
     xyz += Tr * float3(rec.em[0], rec.em[1], rec.em[2]) + jetFlicker(float(rec.pad), u) * float3(rec.jet[0], rec.jet[1], rec.jet[2]); Tr *= float(rec.tr);
     float3 rgb = min(max(XYZ2RGB * (xyz * u.film.x), 0.0), 6e4);
     if (HOT > 0.0) { out.write(float4(float3(rec.em[0], rec.em[1], rec.em[2]), 0.0), id); return; }   // (Stokes I, Q, U, 10⁹ K)

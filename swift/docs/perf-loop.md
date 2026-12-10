@@ -40,3 +40,15 @@ pipeline's thread limits (register pressure). The process footprint is from `foo
   kept, it made the trace 60% slower. Trace 177 → 167 ms; shade ~155 ms (unchanged within noise).
 - Bench: 20.8 M points (374 MB) where there were 17.9 M pieces (571 MB). App, camera still: footprint 830 MB (GPU 715: full rays
   46 + 392 MB); turning: 474 MB.
+
+## Loop 2 (speed, experimental; user 2026-12-10: as fast as possible, ≤ 5% more memory, no less accurate)
+Measured with interleaved A/B runs (old and new shader in turn, best of 3, 2560 × 1600, 4 samples), four looks: the user's custom
+disc (app), the wallpaper's look (wall), the default look (def) and a strongly swollen disc from close in (swl).
+
+### Iteration 1: main's register savings, kept out of the trace's own lighting
+- From main (f22b4f8, 49499fa): shading works out each piece's middle and end nodes again when reached rather than keeping them
+  alive, chooses how many nodes from the shift and temperature alone (`shiftAt`), and asks for 576 threads a group.
+- Lighting done while tracing (`lightNow`, when a ray's record is full) runs the same `march`; there, recomputing made the trace 10%
+  slower. `march<KEEP>`: the trace's lighting keeps them, shading recomputes.
+- Shade app 65 → 50, wall 68 → 54, def 37 → 31, swl 198 → 152 ms; trace unchanged. Pictures ≤ 6/255 (rounding; mean ≤ 0.04).
+- 576 threads alone (nodes kept) is slower (app 65 → 74): it only pays once the nodes no longer hold the registers.
