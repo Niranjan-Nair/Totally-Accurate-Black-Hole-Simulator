@@ -201,8 +201,12 @@ func renderStill(_ path: String) -> Never {
     if args.contains("--untiled") { Renderer.tiled = false }
     if cfg.deep {   // --deep N: the 3-D gas, N orbits at r = 10 M before the picture (4 by default: turbulent by 2–3)
         if let disc = MHDDisc.forApp(dev: renderer.dev, thick: cfg.hot) {
-            let orbits = num("--deep", 4), t0 = Date()
-            disc.advance(by: orbits * 2 * Double.pi / MHDDisc.omega(10))
+            // (from the warmed-up ring the app keeps, if there is one: the same ring, from the same seed, so only the moment of its
+            // turbulence differs; 14 s of a still's start-up was the ring's first 4 orbits. Saved once past its warm-up if not)
+            let orbits = num("--deep", 4), t0 = Date(), target = orbits * 2 * Double.pi / MHDDisc.omega(10)
+            disc.loadState()
+            if disc.t < target { disc.advance(by: target - disc.t) }
+            if disc.warm { disc.saveState() }
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
             d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
             renderer.deepMap = renderer.dev.makeTexture(descriptor: d)

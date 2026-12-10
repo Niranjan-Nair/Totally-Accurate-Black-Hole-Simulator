@@ -52,3 +52,11 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
   slower. `march<KEEP>`: the trace's lighting keeps them, shading recomputes.
 - Shade app 65 → 50, wall 68 → 54, def 37 → 31, swl 198 → 152 ms; trace unchanged. Pictures ≤ 6/255 (rounding; mean ≤ 0.04).
 - 576 threads alone (nodes kept) is slower (app 65 → 74): it only pays once the nodes no longer hold the registers.
+
+### Iteration 2: stills start the 3-D gas from the warmed-up ring
+- A still with the 3-D gas (`deep`) worked out its ring's first 4 orbits every time: 14.5 s before the picture (and each wallpaper
+  still the app now makes). It now starts from the warmed-up ring the app keeps (the same ring from the same seed: only the moment
+  of its turbulence differs) and goes on to the orbits asked for; saved once past its warm-up if there is none. 14.5 → 2.2 s.
+- Tried for the trace, not kept: the beam's derivative reused from the step before (half its geodesic evaluations, trace −20%):
+  a little further from an RK4 reference than now (mean 0.096 against 0.068/255). Steps twice as long: trace −30%, but Gargantua
+  40% of pixels > 6/255 off (current steps: 0.13 mean from half-length ones). The beam is 40–45% of the trace.
