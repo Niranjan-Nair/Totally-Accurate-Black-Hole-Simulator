@@ -380,12 +380,13 @@ final class Renderer {
         }
         noise.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: clouds.bytes, bytesPerRow: n, bytesPerImage: n * n)
 
-        flow = FlowGrid(dev); flowRows = dev.makeBuffer(length: FlowGrid.H * 12, options: .storageModeShared)!   // (each ring's mean Σ, |B| and inflow; read back for the corona)
+        flow = FlowGrid(dev); flowRows = dev.makeBuffer(length: FlowGrid.H * 20, options: .storageModeShared)!   // (each ring's mean Σ, |B| and inflow, read back for the corona; and its mean v_r, v_φ)
         let nd2 = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm, width: 512, height: 512, mipmapped: true)
         nd2.usage = .shaderRead; nd2.storageMode = .shared
         flowNoise = dev.makeTexture(descriptor: nd2)!
         flowNoise.replace(region: MTLRegionMake2D(0, 0, 512, 512), mipmapLevel: 0, withBytes: Noise.fbmTexture(size: 512), bytesPerRow: 1024)
-        let wd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 256, height: 512, mipmapped: false)
+        // (the swelling and the ragged rim; and the 2-D flow's motions, as fine as its grid: see bakeSwell)
+        let wd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 384, height: 768, mipmapped: false)
         wd.storageMode = .private; wd.usage = [.shaderRead, .shaderWrite]
         swell = dev.makeTexture(descriptor: wd)!
         gas = Renderer.gasTexture(dev, Renderer.gasMaps[1]); light = gas
@@ -702,8 +703,6 @@ final class Renderer {
         baked = (same, stage["bakeGas"])
         let e = cb.makeComputeCommandEncoder()!
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0); e.setTexture(noise, index: 0)
-        e.setComputePipelineState(stage["bakeSwell"]!); e.setTexture(swell, index: 1)
-        e.dispatchThreads(MTLSize(width: swell.width, height: swell.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
         var cells = SIMD3(UInt32(gas.width), UInt32(gas.height), UInt32(gas.depth))
         e.setComputePipelineState(stage["bakeRings"]!); e.setBuffer(rings, offset: 0, index: 1); e.setBytes(&cells, length: 16, index: 2)
         e.dispatchThreads(MTLSize(width: gas.width, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
@@ -713,6 +712,9 @@ final class Renderer {
         e.dispatchThreads(MTLSize(width: FlowGrid.H, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
         e.setBuffer(rings, offset: 0, index: 1)
         e.setTexture(noise, index: 0); e.setBuffer(flowRows, offset: 0, index: 4)
+        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)   // (flowMeans had its rings there)
+        e.setComputePipelineState(stage["bakeSwell"]!); e.setTexture(swell, index: 1); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
+        e.dispatchThreads(MTLSize(width: swell.width, height: swell.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))   // (after the rings' means: it reads them)
         e.setComputePipelineState(stage["bakeGas"]!); e.setTexture(swell, index: 2); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
         e.setTexture(cfg.deep ? deepMap ?? swell : swell, index: 5)   // (unread without DEEP)
         e.setTexture(gas, index: 1)

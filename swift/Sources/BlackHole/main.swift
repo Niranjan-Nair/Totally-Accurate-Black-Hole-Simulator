@@ -366,6 +366,21 @@ func renderStill(_ path: String) -> Never {
                 print(String(format: "%6.2f   %10.3f   %10.3f   (%+.1f%%)", r, sqrt(bp2 / br2), want, 100 * (sqrt(bp2 / br2) / want - 1)))
             }
         }
+        // the gas's motions about its ring's mean orbit (by mass), over that orbit's speed and over the grid's sound speed: what the light's
+        // shift follows (bakeSwell)
+        print("  r      δv_φ rms / v_φ   δv_r rms / v_φ   (in sound speeds: φ, r)")
+        for j in stride(from: 16, to: H, by: 32) {
+            let r = g.rmin * exp((Double(j) + 0.5) * g.dl), cs = cs0 * sqrt(r * grav(r))
+            var s = 0.0, mr = 0.0, mp = 0.0
+            for i in 0..<W { let o = (j * W + i) * 4, sig = Double(px[o]); s += sig; mr += Double(px[o + 1]); mp += Double(px[o + 2]) / r }
+            mr /= s; mp /= s
+            var dr = 0.0, dp = 0.0
+            for i in 0..<W { let o = (j * W + i) * 4, sig = Double(px[o]), vr = Double(px[o + 1]) / sig, vp = Double(px[o + 2]) / (sig * r); dr += sig * (vr - mr) * (vr - mr); dp += sig * (vp - mp) * (vp - mp) }
+            dr = (dr / s).squareRoot(); dp = (dp / s).squareRoot()
+            var xp = 0.0, xr = 0.0
+            for i in 0..<W { let o = (j * W + i) * 4, sig = Double(px[o]); xp = max(xp, abs(Double(px[o + 2]) / (sig * r) - mp)); xr = max(xr, abs(Double(px[o + 1]) / sig - mr)) }
+            print(String(format: "%6.2f   %10.4f   %10.4f      (%.2f, %.2f)   most %.4f %.4f", r, dp / mp, dr / mp, dp / cs, dr / cs, xp / mp, xr / mp))
+        }
         print("flow time", renderer.flow.time)
     }
     if args.contains("--rates") {   // which rings set the gas's step length (flowRate, 1/M)

@@ -353,12 +353,13 @@ kernel void flowRate(constant Flow &h [[buffer(0)]], texture2d<float, access::re
 kernel void flowMeans(texture2d<float, access::read> U [[texture(0)]], device float *out [[buffer(0)]], constant Flow &h [[buffer(1)]], uint j [[thread_position_in_grid]]) {
     uint W = U.get_width(), H = U.get_height();
     if (j >= H) return;
-    float m = 0.0, b = 0.0, f = 0.0;
+    float m = 0.0, b = 0.0, f = 0.0, s = 0.0, o = 0.0;
     for (uint i = 0; i < W; i++) {
         m += U.read(uint2(i, j)).x; b += length(flowB(int2(i, j), int2(W, H), U, h).xy);
-        float3 w = flowPrim(int2(i, j), int2(W, H), U, h); f += w.x * w.y;   // Σ v_r
+        float3 w = flowPrim(int2(i, j), int2(W, H), U, h); f += w.x * w.y; s += w.x; o += w.x * w.z;   // Σ v_r; Σ, Σ v_φ (as the cells hold them)
     }
     out[j] = m / float(W); out[H + j] = b / float(W); out[2 * H + j] = -2.0 * M_PI_F * flowRadius(float(j) + 0.5, h) * f / float(W);   // Ṁ inwards
+    out[3 * H + j] = f / max(s, 1e-20); out[4 * H + j] = o / max(s, 1e-20);   // the ring's mean motion (by mass): v_r, v_φ
 }
 // The field at a point of the disc (φ in the grid's frame), from the vector potential: (B_r, B_φ) and that ring's mean |B|; zero off the grid
 static float3 fieldAt(float phi, float r, texture2d<float> flow, constant Flow &fl, device const float *rowMean) {
@@ -469,7 +470,13 @@ template <typename R> static float clumpSum(float phi, float zeta, R c, texture3
 // The gas's density everywhere, for this moment: (ln r, φ, ζ). Worked out once a frame, so that rays can sample it cheaply.
 static inline float rim(float r) { float o = saturate((ROUT - r) / 5.0); return o * o * (3.0 - 2.0 * o); }   // thins out towards the outer edge
 // Structure far bigger than the clumps, which lasts for about an orbit: the disc swells and thins, and its rim is ragged.
+// … and, in its other two channels, how the 2-D flow's gas moves next to its ring's mean orbit, over that orbit's speed: (δv_φ, δv_r) / ⟨v_φ⟩.
+// Its spiral shocks, streams and vortices are moving gas, not just denser gas, and the light's shift g = 1/(−p·u) follows the motion (node).
+// The grid's sound speed is at least 5% of the orbit's, so as to stay stable; in a thinner disc its motions are faster than the gas's
+// own, which scale with the sound speed: they are scaled down to it. Faded out, as bakeGas fades its density, before the grid's edge;
+// FLOW sets how much shows, of both.
 kernel void bakeSwell(constant Uniforms &u [[buffer(0)]], texture3d<float> noise [[texture(0)]], texture2d<float, access::write> out [[texture(1)]],
+                      texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
                       uint2 id [[thread_position_in_grid]]) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::repeat);
     float2 t = (float2(id) + 0.5) / float2(out.get_width(), out.get_height());
@@ -481,7 +488,17 @@ kernel void bakeSwell(constant Uniforms &u [[buffer(0)]], texture3d<float> noise
         float3 c = float3((phi - mid * g.w + 1.5 * lr) / (2.0 * M_PI_F) + g.x, lr / 2.6 + g.y, g.x * 5.0 + g.y * 3.0);   // 16 around, each about 8 H long and 3 H wide, trailing
         s += 4.0 * w * float2(noise.sample(smp, c, level(0)).x, noise.sample(smp, c + float3(0.31, 0.17, 0.53), level(0)).x);
     }
-    out.write(float4(exp(SWELL * clamp(s.x, -2.5, 2.5)), RIM * clamp(s.y, -2.5, 2.5), 0, 0), id);
+    float2 dv = 0.0;
+    float r = exp(lr), H = float(flow.get_height()), vr = log(r / fl.rmin) / (fl.dl * H);
+    if (FLOW > 0.0 && r > RIN && vr < 0.95) {
+        constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
+        float v = clamp(vr, 0.002, 0.998), y = v * H - 0.5; int j = clamp(int(floor(y)), 0, int(H) - 2), N = int(H); float k = saturate(y - float(j));
+        float mr = mix(rowMean[3 * N + j], rowMean[3 * N + j + 1], k), mp = mix(rowMean[4 * N + j], rowMean[4 * N + j + 1], k);
+        float4 c = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v));   // (Σ, Σ v_r, Σ r v_φ)
+        float sig = max(c.x, 1e-4), rf = fl.rmin * exp(v * H * fl.dl);
+        if (mp > 1e-4) dv = float2(c.z / (sig * rf) - mp, c.y / sig - mr) / mp * (FLOW * (1.0 - smoothstep(0.85, 0.95, vr)) * HR / max(HR, 0.05));
+    }
+    out.write(float4(exp(SWELL * clamp(s.x, -2.5, 2.5)), RIM * clamp(s.y, -2.5, 2.5), clamp(dv, -0.5, 0.5)), id);
 }
 #define BRIGHT 3.0
 #define BASE 0.3
@@ -1195,6 +1212,20 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
             float ep = w * deep.sample(ds, float2((R - 6.0) / 12.0, n.q.x / (2.0 * M_PI_F))).y, om1 = om * (1.0 + ep), ct = x.z / r, L = p.y * x.x - p.x * x.y;
             float e0 = abs(hotUt(r, ct, 0.0, om) * (pt + om * L)), e1 = abs(hotUt(r, ct, 0.0, om1) * (pt + om1 * L));
             if (e1 > 1e-6 && e0 > 1e-6) g.x *= e0 / e1;
+        }
+    }
+    if (FLOW > 0.0 && r > RIN && g.x > 0.0) {
+        // The 2-D flow's own motions (bakeSwell): round the orbit at Ω(1 + ε_φ), and in or out at ε_r of the orbit's speed. The shift,
+        // g = 1/(−p·u), for this motion over the mean orbit's, the same way worked out for both so that its approximations cancel.
+        // Where the 3-D gas lies over the flow (DEEP, above), as much of it as of the flow's density is left (deepFactor).
+        constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
+        float2 e = swell.sample(smp, float2((log(r) - RLO) / RSPAN, (phi + STALESIGN * om * u.stale.x) / (2.0 * M_PI_F))).zw;
+        if (DEEP > 0.0) { float R = 6.0 * r / RIN; e *= 1.0 - smoothstep(6.6, 7.6, R) * (1.0 - smoothstep(16.0, 17.0, R)); }
+        if (any(e != 0.0)) {
+            float ct = x.z / r, om1 = om * (1.0 + e.x), vr = e.y * om * r;   // (dr/dt)
+            float t0 = hotUt(r, ct, 0.0, om), t1 = hotUt(r, ct, vr, om1);
+            float e0 = flowEnergy(x, p, pt, r, t0, 0.0, t0 * om), e1 = flowEnergy(x, p, pt, r, t1, t1 * vr, t1 * om1);
+            if (t0 > 0.0 && t1 > 0.0 && e0 > 1e-6 && e1 > 1e-6) g.x *= e0 / e1;
         }
     }
     n.g = max(g.x, 1e-3); n.T = g.x * g.y;
