@@ -88,7 +88,7 @@ struct Shortcuts: View {
     private static let groups: [(String, [(String, String)])] = [
         ("Move", [("W A S D", "Fly"), ("Arrows", "Look around"), ("Drag", "Look around"), ("Shift", "Fly faster")]),
         ("Simulation", Action.allCases.map { ($0.key, $0.label) }),
-        ("Window", [("I", "Show or hide the inspector"), ("H", "Show or hide the readout"), ("?", "Show or hide this list"), ("⌃⌘F", "Full screen")])]
+        ("Window", [("I", "Show or hide the inspector"), ("H", "Show or hide the readout"), ("?", "Show or hide this list"), ("⌘O  ⌘E", "Open or export a black hole"), ("⌃⌘F", "Full screen")])]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -153,6 +153,8 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         root.view.addSubview(h); list = h
         NSLayoutConstraint.activate([h.centerXAnchor.constraint(equalTo: root.view.centerXAnchor), h.centerYAnchor.constraint(equalTo: root.view.centerYAnchor)])
     }
+    @objc func open() { control.askOpen() }
+    @objc func export() { control.askExport() }
     @objc func save() { control.add(); control.tab = .wallpaper; settings() }
     @objc func act(_ s: Any) {
         let id = (s as? NSToolbarItem)?.itemIdentifier.rawValue ?? (s as? NSMenuItem)?.representedObject as? String
@@ -231,6 +233,7 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         add(a, "Show All", #selector(NSApplication.unhideAllApplications(_:))); a.addItem(.separator())
         add(a, "Quit Black Hole", #selector(NSApplication.terminate(_:)), "q")
         let f = menu("File")
+        add(f, "Open Black Hole…", #selector(open), "o", mine: true); add(f, "Export Black Hole…", #selector(export), "e", mine: true); f.addItem(.separator())
         add(f, "Save View as Wallpaper", #selector(save), "s", mine: true); f.addItem(.separator()); add(f, "Close Window", #selector(NSWindow.performClose(_:)), "w")
         let e = menu("Edit")
         add(e, "Cut", #selector(NSText.cut(_:)), "x"); add(e, "Copy", #selector(NSText.copy(_:)), "c"); add(e, "Paste", #selector(NSText.paste(_:)), "v"); add(e, "Select All", #selector(NSText.selectAll(_:)), "a")

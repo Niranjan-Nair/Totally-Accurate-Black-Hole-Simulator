@@ -73,6 +73,34 @@ final class Control: ObservableObject {
         viewport.flight = f
     }
 
+    // ── files ──
+    private var title = "Black Hole"   // what the last file was called
+    func open(_ url: URL) {
+        do {
+            let f = try HoleFile(url)
+            look = f.look; title = url.deletingPathExtension().lastPathComponent
+            if let v = f.view { viewport.flight = v }
+            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+        } catch { failed("“\(url.lastPathComponent)” couldn't be opened.", error) }
+    }
+    func askOpen() {
+        let p = NSOpenPanel(); p.allowedContentTypes = [HoleFile.type]; p.message = "Choose a black hole file."
+        if p.runModal() == .OK, let u = p.url { open(u) }
+        focus()
+    }
+    func askExport() {
+        let l = look, v = viewport.flight   // (as they are when asked for, not when the name has been typed)
+        let p = NSSavePanel(); p.allowedContentTypes = [HoleFile.type]; p.canCreateDirectories = true; p.title = "Export Black Hole"; p.prompt = "Export"
+        p.nameFieldStringValue = saved.wallpapers.first { $0.id == editing }?.name ?? title
+        if p.runModal() == .OK, let u = p.url {
+            let n = u.deletingPathExtension().lastPathComponent
+            do { try HoleFile(name: n, look: l, view: v).data().write(to: u, options: .atomic); title = n; NSDocumentController.shared.noteNewRecentDocumentURL(u) }
+            catch { failed("“\(n)” couldn't be exported.", error) }
+        }
+        focus()
+    }
+    private func failed(_ what: String, _ e: Error) { let a = NSAlert(); a.messageText = what; a.informativeText = e.localizedDescription; a.runModal() }
+
     // ── wallpapers ──
     func add() {
         var n = 1; while saved.wallpapers.contains(where: { $0.name == "My View \(n)" }) { n += 1 }
@@ -263,6 +291,10 @@ struct PanelView: View {
                 Section(Control.presets[g].title) { ForEach(Control.presets[g].items, id: \.name) { p in Button(p.name) { p.run(m) }.help(p.help) } }
             }
         }.help("Real ones, with their measured mass, spin, tilt and feeding (M87* and Sgr A*: as the EHT saw them), template quasars, and Interstellar's Gargantua")
+        HStack(spacing: 8) {
+            Button { m.askOpen() } label: { Label("Open…", systemImage: "folder").frame(maxWidth: .infinity) }.help("Loads a black hole from a file (⌘O)")
+            Button { m.askExport() } label: { Label("Export…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.help("Saves this one, its disc and the view of it to a small file (⌘E)")
+        }.padding(.top, -10)
         group("Properties", { $0.spin = $1.spin; $0.charge = $1.charge; $0.mass = $1.mass }) {
             row("Mass", \.mass, 1e6...1e10, log: true, "In Suns. Heavier black holes have cooler, redder discs") { sci($0, 2) + " M☉" }
             row("Spin", \.spin, -Settings.maxSpin...Settings.maxSpin, "0 doesn't rotate; ±1 would be the fastest possible. Negative: the hole turns against the disc", f("%.3f"))

@@ -41,6 +41,16 @@ where the stirring is, standing in for the 3-D dynamo. Checks:
   double-clicking a name brings back its default.
 - With the readout hidden nothing is drawn over the picture, but for how to return at the end of a fall.
 
+## .blackhole files
+File → Open and Export (`HoleFile.swift`). One black hole, its disc, and how and from where it is seen, in about 700 bytes of CBOR (RFC 8949, the
+binary counterpart of JSON; `CBOR.swift`), so any CBOR library reads them. Numbers are kept exactly, each in the fewest bytes that hold it.
+- The file: the CBOR tag 55799 (bytes D9 D9 F7), then a map: `format` "blackhole", `version` 1, `name`, `parameters` and, if there is one, `view`.
+- `parameters`: by their names in `Settings.swift`, where their units are (`mass` in Suns, `spin` a/M, `charge` Q/M, `light` in Eddington
+  luminosities, `supply` in Suns a year, `edge` in M, …). Those left out are at their defaults; unknown ones are ignored.
+- `view`: `position` [x, y, z] in M, z along the spin; `yaw` and `pitch` in radians.
+- Files are checked as they are read, and values beyond what the app can take are brought within it.
+- From the command line: `--open FILE` (with `--render`), `--export FILE` (what `--look`, `--gargantua`, `--wall NAME`, … set up).
+
 ## The apple
 Q (or the panel's button) lets go of an apple from where the viewer is (`Apple.swift`; "the apple" in `Shaders.metal`).
 - Exact: its fall (a timelike geodesic, double precision), the axes it carries (parallel transport), and how it is seen: each ray meets it

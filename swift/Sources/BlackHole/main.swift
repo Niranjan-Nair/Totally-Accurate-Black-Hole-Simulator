@@ -25,11 +25,19 @@ if let n = opt("--preset") {
 if args.contains("--3c273") { let (l, f) = cfg.quasar3C273(); cfg = l; presetFlight = f }
 if args.contains("--quasar") { let (l, f) = cfg.quasarTemplate(); cfg = l; presetFlight = f }   // (the panel's template quasar)
 if args.contains("--gargantua") { let (l, f) = cfg.gargantua(); cfg = l; presetFlight = f }   // (the panel's Gargantua)
+// --open FILE: a .blackhole file (HoleFile.swift); --export FILE: writes one of what the other options set up, and stops
+if let p = opt("--open") {
+    do { let h = try HoleFile(URL(fileURLWithPath: p)); cfg = h.look; presetFlight = h.view ?? presetFlight } catch { fputs("\(p): \(error.localizedDescription)\n", stderr); exit(1) }
+}
 if let v = opt("--phi").flatMap(Double.init) { cfg.flux = v; cfg = cfg.sane }   // (the magnetic flux the gas carries, over a preset's)
 // (--wall NAME: one of the saved wallpapers, as it is set up: its view and its look, and the wallpaper's gas detail; --wallid ID:
 // the same, by its id, as names can repeat)
 let wallStill = opt("--wallid").flatMap { i in Saved.load().wallpapers.first { $0.id.uuidString == i } } ?? opt("--wall").flatMap { n in Saved.load().wallpapers.first { $0.name == n } }
 if let w = wallStill { cfg = w.look.sane; prefs.gas = Saved.load().wall.gas }
+if let p = opt("--export") {
+    let u = URL(fileURLWithPath: p)
+    do { try HoleFile(name: u.deletingPathExtension().lastPathComponent, look: cfg, view: wallStill?.flight ?? presetFlight ?? Flight()).data().write(to: u); exit(0) } catch { fputs("\(p): \(error.localizedDescription)\n", stderr); exit(1) }
+}
 let isWallpaper = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" && opt("--render") == nil
 if isWallpaper { let s = Saved.load(); cfg = s.wallpaper.look.sane; prefs = s.wall }
 
@@ -686,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if viewport.paused { s.append(Fact("Disc", "Paused")) }
         return s
     }
+    func application(_ a: NSApplication, open urls: [URL]) { if let u = urls.last { control.open(u) } }   // (from the Finder, the Dock or Open Recent)
     func applicationWillTerminate(_ n: Notification) { control.flush() }
     /// With the wallpaper off, its still on the desktop follows the wallpaper picked here (the wallpaper keeps its own while it runs).
     /// Only over a still of ours: a picture someone chose themselves is left alone

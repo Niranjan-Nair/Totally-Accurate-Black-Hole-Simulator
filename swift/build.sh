@@ -21,6 +21,15 @@ cat > "$APP/Info.plist" <<'P'
 <key>CFBundleShortVersionString</key><string>2.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Black Hole</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>local.blackhole.file</string></array>
+</dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>local.blackhole.file</string><key>UTTypeDescription</key><string>Black Hole</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>blackhole</string></array></dict>
+</dict></array>
 </dict></plist>
 P
 codesign --force -s - "${APP%/Contents}" 2>/dev/null
@@ -29,6 +38,7 @@ WALL="Black Hole Wallpaper.app"
 rm -rf "$WALL"; cp -R "${APP%/Contents}" "$WALL"
 plutil -replace CFBundleIdentifier -string local.blackhole.wallpaper "$WALL/Contents/Info.plist"
 plutil -replace CFBundleName -string "Black Hole Wallpaper" "$WALL/Contents/Info.plist"
+plutil -remove CFBundleDocumentTypes "$WALL/Contents/Info.plist"; plutil -remove UTExportedTypeDeclarations "$WALL/Contents/Info.plist"   # (files open in the app)
 plutil -insert LSUIElement -bool true "$WALL/Contents/Info.plist"
 codesign --force -s - "$WALL" 2>/dev/null
 echo "Built: $(pwd)/Black Hole.app and Black Hole Wallpaper.app"

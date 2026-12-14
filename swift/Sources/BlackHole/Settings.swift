@@ -161,7 +161,7 @@ struct Settings: Codable, Equatable {
         l.light = 2 * .pi * (rOut * rOut - rIn * rIn) * rg * rg * 5.6704e-5 * pow(4500, 4) / Accretion.eddingtonLuminosity(mSun: l.mass)
         l.fcol = d.fcol; l.returning = d.returning
         let shape = Settings.thinShape(mdot: l.light / Kerr.efficiency(a: l.spin, q: 0, j: l.torque), a: l.spin, q: 0, j: l.torque, alpha: l.alpha)
-        l.height = shape.height; l.depth = shape.depth; l.profile = true; l.edge = 60
+        l.height = shape.height; l.depth = shape.depth; l.profile = true; l.edge = 18   // (about as far as the film's reaches)
         l.contrast = d.contrast; l.grain = d.grain; l.swell = d.swell; l.fray = d.fray
         l.deep = false; l.fieldLines = false; l.roll = 0.1; l.fov = 80; l.exposure = d.exposure
         return (l.sane, Flight(dist: 22, tilt: 0.15))
