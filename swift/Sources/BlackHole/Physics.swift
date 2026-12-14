@@ -46,7 +46,7 @@ func kep(_ r: Double) -> D4 {
 }
 
 /// Kerr–Schild metric g = η + f l⊗l, ingoing form, l = (1, K)
-private struct Metric {
+struct Metric {
     var K: D3, f: Double
     init(at C: D3) {
         let r = rKS(C), d = r * r + A2
@@ -58,7 +58,7 @@ private struct Metric {
     func lower(_ X: D4) -> D4 { let s = f * l(X); return D4(-X.x + s, X.y + s * K.x, X.z + s * K.y, X.w + s * K.z) }
 }
 
-private func geoDeriv(_ x: D3, _ p: D3, _ pt: Double) -> (v: D3, a: D3) {
+func geoDeriv(_ x: D3, _ p: D3, _ pt: Double) -> (v: D3, a: D3) {
     let r = rKS(x), r2 = r * r, d = r2 + A2, zz = A2 * x.z * x.z / r2, S = r2 + zz
     let k = D3((r * x.x + A * x.y) / d, (r * x.y - A * x.x) / d, x.z / r)
     let f = (2 * r - Q2) / S, s = dot(k, p) - pt
@@ -195,6 +195,7 @@ struct Flight: Equatable {
     var p = D3(), pt = 0.0        // falling: the camera's momentum per unit mass
     var sling = false             // falling past the hole rather than into it
     var ship = 0.0, home = 0.0    // falling: time since letting go, on board and far away, M
+    var chart = 0.0               // … and in the chart's own time (Kerr–Schild), which runs on smoothly across the horizon
 
     init(dist: Double = Cfg.START, tilt: Double = Cfg.START_TILT) {
         P = dist * D3(cos(tilt), 0, sin(tilt)); yaw = .pi; pitch = -tilt
@@ -326,7 +327,7 @@ struct Flight: Equatable {
             // let go: free fall from here, starting with the velocity the camera had, still looking the same way
             let cm = camera(moved: 1), pl = Metric(at: cm.C).lower(cm.uo), rz = Flight.rotZ(cm.az)
             let n = cm.dir(cm.vF), nr = Flight.v4(n.x, rz * D3(n.y, n.z, n.w))
-            beta = D3(); ship = 0; home = 0; sling = false; P = rz * cm.C; p = rz * D3(pl.y, pl.z, pl.w); pt = pl.x; mode = .falling
+            beta = D3(); ship = 0; home = 0; chart = 0; sling = false; P = rz * cm.C; p = rz * D3(pl.y, pl.z, pl.w); pt = pl.x; mode = .falling
             let c = camera(), g = Metric(at: c.C)
             let h = normalize(D3(g.dot(nr, c.eF), -g.dot(nr, c.eB), g.dot(nr, c.eU)))
             yaw = atan2(h.y, h.x); pitch = asin(clamp(h.z, -1, 1))
@@ -359,6 +360,7 @@ struct Flight: Equatable {
                 let a = geoDeriv(P, p, pt), b = geoDeriv(P + 0.5 * h * a.v, p + 0.5 * h * a.a, pt)
                 let c = geoDeriv(P + 0.5 * h * b.v, p + 0.5 * h * b.a, pt), d = geoDeriv(P + h * c.v, p + h * c.a, pt)
                 let dv: D3 = a.v + 2 * b.v + 2 * c.v + d.v, da: D3 = a.a + 2 * b.a + 2 * c.a + d.a
+                chart += h * Apple.velocity(P, p, pt).x
                 P += (h / 6) * dv; p += (h / 6) * da
             }
             ship += 24 * h; home += 24 * h * camera(moved: 1).slow

@@ -423,8 +423,9 @@ final class Renderer {
         return m
     }
     private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
+    private static let appleKernels = ["appleLight", "appleTiles", "apples"]   // (compiled when the first apple is let go)
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
-    private static func specialise(_ lib: MTLLibrary, _ c: [String: Double]) throws -> [String: MTLComputePipelineState] {
+    private static func specialise(_ lib: MTLLibrary, _ c: [String: Double], _ kernels: [String] = Renderer.kernels) throws -> [String: MTLComputePipelineState] {
         let v = MTLFunctionConstantValues()
         for (n, x) in c { var f = Float(x); v.setConstantValue(&f, type: .float, withName: n) }
         var out: [String: MTLComputePipelineState] = [:], failed: Error?; let lock = NSLock()
@@ -527,11 +528,13 @@ final class Renderer {
         let d = Disc(), c = Renderer.constants(d), rt = d.radialTable, ct = d.colourTable(tint: cfg.tint), sl = d.colourTable(tint: 0)
         func tables() {
             radial = dev.makeBuffer(bytes: rt, length: rt.count * 4)!; colour = dev.makeBuffer(bytes: ct, length: ct.count * 16)!; starlight = dev.makeBuffer(bytes: sl, length: sl.count * 16)!
+            applesLit = false
         }
         if c == constants { tables(); done(); return }
+        let fruit = stage["apples"] != nil
         cfg = old; building = true   // (the camera and the stages must agree about spacetime: the old one, until the new ones are ready)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let st = try? Renderer.specialise(lib, c)
+            let st = try? Renderer.specialise(lib, c, Renderer.kernels + (fruit ? Renderer.appleKernels : []))
             DispatchQueue.main.async { [self] in
                 building = false
                 if let st {
@@ -818,6 +821,7 @@ final class Renderer {
             run(stage["backdrop"]!, c.w, c.h, [galaxy, back, stars])
         }
         run(stage["resolve"]!, c.w, c.h, [fresh, back, hdr])
+        if !apples.isEmpty && !cfg.hot { drawApples(e, u, c, run) }
         e.setBuffer(sums, offset: 0, index: 0); e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
         run(stage["reduce"]!, Renderer.mapW, Renderer.mapH, [hdr, small])
         run(stage["haloMap"]!, Renderer.mapW, Renderer.mapH, [small, halo])
@@ -837,6 +841,67 @@ final class Renderer {
         r.endEncoding()
         return sums
     }
+    // ── the apples (Apple.swift) ──
+    private(set) var apples: [Apple] = []
+    var appleTime = 0.0                        // their clock, M
+    private var applesLit = false              // whether the disc's light on them is up to date
+    private var appleLit: MTLBuffer?, appleTiles: MTLBuffer?
+    static let allTiles = CommandLine.arguments.contains("--alltiles")   // (look for them in every pixel: to check that the tiles miss none)
+    /// Lets go of one from where the viewer is, once its stages are there (a moment, the first time). Not in the radio view, where it would show as nothing
+    func drop(_ f: @escaping () -> Flight, wait: Bool = false) {
+        guard !cfg.hot else { return }
+        func go() {
+            guard let a = Apple(f(), at: appleTime) else { return }
+            if apples.count >= Apple.most { apples.removeFirst() }
+            apples.append(a); applesLit = false
+        }
+        if stage["apples"] != nil { go(); return }
+        guard !ripening else { return }
+        ripening = true
+        let l = lib, c = constants
+        func make() -> [String: MTLComputePipelineState]? {
+            do { return try Renderer.specialise(l, c, Renderer.appleKernels) } catch { fputs("No apple: \(error)\n", stderr); return nil }
+        }
+        func ready(_ st: [String: MTLComputePipelineState]?) {
+            ripening = false
+            guard let st else { return }
+            if c == constants { stage.merge(st) { $1 }; go() } else { drop(f) }   // (the settings changed meanwhile: again, for the new ones)
+        }
+        if wait { ready(make()) } else { DispatchQueue.global(qos: .userInitiated).async { let st = make(); DispatchQueue.main.async { ready(st) } } }
+    }
+    private var ripening = false
+    func clearApples() { apples = []; appleLit = nil; appleTiles = nil }
+    private func drawApples(_ e: MTLComputeCommandEncoder, _ u: Uniforms, _ c: RayCache, _ run: (MTLComputePipelineState, Int, Int, [MTLTexture?]) -> Void) {
+        let from = Double(length(SIMD3(u.C.x, u.C.y, u.C.z)))
+        apples.removeAll { $0.gone(at: appleTime, from: from) }
+        guard !apples.isEmpty else { clearApples(); return }
+        guard stage["apples"] != nil else { return }
+        let one = MemoryLayout<Apple.Entry>.stride
+        if !applesLit || appleLit == nil {
+            let m = apples.flatMap { $0.moments() }
+            if appleLit == nil { appleLit = dev.makeBuffer(length: Apple.most * Apple.knots * 6 * 16, options: .storageModePrivate) }
+            e.setBuffer(dev.makeBuffer(bytes: m, length: m.count * one, options: .storageModeShared), offset: 0, index: 0); e.setBuffer(appleLit, offset: 0, index: 1)
+            e.setBuffer(colour, offset: 0, index: 4); e.setComputePipelineState(stage["appleLight"]!)
+            e.dispatchThreads(MTLSize(width: m.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+            applesLit = true
+        }
+        // the part of each fall whose light could be arriving now
+        var table: [Apple.Entry] = [], info: [Apple.Info] = [], n = Int32(apples.count), u = u
+        for a in apples {
+            let back = min(max(appleTime - a.born, 1e-3), 2.5 * (from + a.top) + 150)
+            table += a.table(now: appleTime, back: back, az: Double(u.view.w)); info.append(a.info(now: appleTime, back: back))
+        }
+        let tw = (c.w + 7) / 8, th = (c.h + 7) / 8
+        if (appleTiles?.length ?? 0) < tw * th { appleTiles = dev.makeBuffer(length: tw * th, options: Renderer.allTiles ? .storageModeShared : .storageModePrivate) }
+        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0); e.setBuffer(c.recs, offset: 0, index: 1)
+        e.setBuffer(colour, offset: 0, index: 4); e.setBuffer(appleTiles, offset: 0, index: 7)
+        e.setBytes(info, length: info.count * MemoryLayout<Apple.Info>.stride, index: 8)
+        e.setBuffer(dev.makeBuffer(bytes: table, length: table.count * one, options: .storageModeShared), offset: 0, index: 9)
+        e.setBuffer(appleLit, offset: 0, index: 10); e.setBytes(&n, length: 4, index: 11)
+        if Renderer.allTiles { memset(appleTiles!.contents(), 1, tw * th) } else { run(stage["appleTiles"]!, tw, th, []) }
+        run(stage["apples"]!, c.w, c.h, [gas, hdr, fine, light, back])
+    }
+
     /// Lets go of the picture's textures and the gas map (made again, at the size wanted, by the next frame)
     func releaseCanvas() {
         image = nil; hdr = nil; fresh = nil; back = nil
@@ -895,7 +960,7 @@ final class Viewport: NSObject, MTKViewDelegate {
             guard let v = self else { return }
             if let f = v.next { v.flight = f; v.next = nil }
             if v.hole != D2(cfg.spin, cfg.charge) {   // a different spacetime: a fall can't carry on in it, and the horizon may have come closer
-                v.hole = D2(cfg.spin, cfg.charge)
+                v.hole = D2(cfg.spin, cfg.charge); v.r.clearApples()
                 if v.flight.mode != .free { v.flight = Flight() }
             }
             let l = length(v.flight.P), least = v.r.disc.RH + 0.6
@@ -904,13 +969,27 @@ final class Viewport: NSObject, MTKViewDelegate {
         }
     }
     func restart() { live = nil; full = nil; last = nil; finished = 0 }
+    /// Lets go of an apple from where the camera is
+    func dropApple() { r.drop { [unowned self] in flight } }
+    /// The apples' clock: the disc's, as both are seen from afar (they freeze together, too); while the camera itself falls, the time its
+    /// own fall takes, so that the two fall side by side as they should. Far out, where a fall takes hours of it, it runs as the slingshot's does
+    private func ageApples(_ dt: Double, from chart: Double) {
+        guard let a = r.apples.last else { return }
+        if flight.mode == .falling { r.appleTime += max(flight.chart - chart, 0); return }
+        guard !paused else { return }
+        var rate = cfg.speed * pace
+        if let x = a.radius(at: r.appleTime), rate > 0 { let k = min(max((x - 50) / 50, 0), 1); rate = max(rate, pow(x, 1.5) / (3 * 2.0.squareRoot()) * k * k * (3 - 2 * k)) }
+        r.appleTime += min(dt, 0.1) * rate
+    }
     /// Lets go of everything that only this view needs, so it holds no memory while it isn't drawing; the next frame makes it all again
     func release() { restart(); shown = nil; r.releaseCanvas() }
     func mtkView(_ v: MTKView, drawableSizeWillChange s: CGSize) { restart() }
 
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime(), dt = now - clock; clock = now
+        let chart = flight.chart
         flight.step(dt, input(), r.disc)
+        ageApples(dt, from: chart)
         let wide = cfg.wide || flight.sling ? 1.0 : 0.0
         r.bars += (wide - r.bars) * (1 - exp(-min(dt, 0.1) / 0.5)); if abs(wide - r.bars) < 0.002 { r.bars = wide }
         if !paused { time += min(dt, 0.1) * cfg.speed * pace }

@@ -34,6 +34,16 @@ where the stirring is, standing in for the 3-D dynamo. Checks:
   of the disc, up to 8% low at the inner edge by 150 M (wound finer than the grid resolves).
 - `--flowstats --evolve 300`: β 10–60, B_φ/B_r 2.5–4.6 (3-D MRI simulations: about 3–4), Maxwell stress positive (carries spin out).
 
+## The apple
+Q (or the panel's button) lets go of an apple from where the viewer is (`Apple.swift`; "the apple" in `Shaders.metal`).
+- Exact: its fall (a timelike geodesic, double precision), the axes it carries (parallel transport), and how it is seen: each ray meets it
+  where it was when the light left, in its own rest frame. Its lensed images, slowing, reddening and fading at the horizon follow.
+- Not real: its size (0.4 M at most; taken as small next to the curvature, which is roughest right at the hole), a lamp that goes with it so that
+  its dark side shows, and that nothing heats, tears or slows it. It casts no shadow on the disc and doesn't disturb it.
+- Only the pixels it may be seen in are traced again, found by following each 8 × 8 tile's beam of light. No cost with no apple.
+- Checks: `--apple M[,M…]` (a still, M after letting go), `--applefrom dist,tilt,φ`, `--alltiles` (every pixel searched: the same picture, 8 views).
+  With no spin, it takes 98.66 M of its own time from 20.1 M to the horizon (98.67 exactly, for a fall from rest).
+
 ## Not done yet
 - The flow's velocities don't yet move the clouds' Doppler shift; only its density is used.
 - Telescope beam blur for the EHT view, and the ring-fit readout (`Sources.fitRing` is ported but not shown).

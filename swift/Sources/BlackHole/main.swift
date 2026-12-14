@@ -248,6 +248,20 @@ func renderStill(_ path: String) -> Never {
         if cfg.ringEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
         if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
     }
+    // --apple M: an apple let go from here M ago (in the chart's time), or several, M,M,…; --applefrom dist,tilt,φ: from there instead
+    // (φ round from here, radians: π is behind the hole); --alltiles: looked for in every pixel, to check that no image is missed
+    if let a = opt("--apple") {
+        var from = fl
+        if let v = opt("--applefrom")?.split(separator: ",").compactMap({ Double($0) }), v.count == 3 {
+            let az = v[2] + atan2(fl.P.y, fl.P.x); from = Flight(dist: v[0], tilt: v[1]); let l = hypot(from.P.x, from.P.y)
+            from.P = D3(l * cos(az), l * sin(az), from.P.z); from.yaw += az
+        }
+        for m in a.split(separator: ",").compactMap({ Double($0) }) {
+            renderer.appleTime = -m; renderer.drop({ from }, wait: true)
+            if let x = renderer.apples.last { let e = x.errors(); print(String(format: "apple: radius %.2f M, let go at r = %.2f M, %@; now %@   (path: %d steps, |u·u + 1| ≤ %.1e, axes ≤ %.1e)", x.size, rKS(x.path[0].x), x.crossed.map { String(format: "at the horizon after %.1f M (%.2f M of its own time)", $0 - x.born, x.path.first { rKS($0.x) < renderer.disc.RH * 1.02 }?.tau ?? 0) } ?? "never at the horizon", x.radius(at: 0).map { String(format: "r = %.2f M", $0) } ?? "past the end of its path", x.path.count, e.unit, e.axes)) }
+        }
+        renderer.appleTime = 0
+    }
     let cam = fl.camera()
     var u = renderer.uniforms(cam, time: num("--time", 0) * cfg.speed, refWidth: num("--ref", Double(sz[0])))
     let cache = RayCache(renderer.dev, pixels: W * H); cache.w = W; cache.h = H
@@ -616,6 +630,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         view.onKey = { [unowned self] in
             if $0 == 4 { showHelp.toggle() }          // H
             if $0 == 49 { viewport.paused.toggle() }  // space
+            if $0 == 12 { viewport.dropApple() }      // Q
             if $0 == 14 { var l = panel.control.look; l.ringEddies.toggle(); panel.control.look = l }   // E
         }
         window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view)
@@ -639,6 +654,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if f.mode != .free && c.slow > 0 { let m = 4.925e-6 * cfg.mass; s += "\nOn board: \(span(f.ship * m))   On Earth: \(span(f.home * m))" }   // (an M is that many seconds)
             if f.mode == .stopped { s += " — end of the fall (R to return)" }
         }
+        if let a = renderer.apples.last {   // (where it is now, in the chart's time; it is seen where it was when its light left)
+            let r = a.radius(at: renderer.appleTime), RH = renderer.disc.RH
+            s += (s.isEmpty ? "" : "\n") + (r.map { $0 > RH ? String(format: "Apple: r = %.1f M", $0) : "Apple: inside the event horizon" } ?? (a.crossed == nil ? "Apple: gone" : "Apple: inside the event horizon"))
+            if let r, r > RH {} else if a.crossed != nil && c.dist > RH { s += ", its last light still on the way" }
+        }
         if showHelp, let t = tides(c, renderer.disc) { s += "\n" + t }
         if (showHelp || cfg.ringEddies) && renderer.eddyTime >= 0 && cfg.flow > 0 {   // the census (Diagnostics.swift): Okubo–Weiss anticyclonic cores
             let n = renderer.eddies, ringed = cfg.ringEddies ? min(n, Renderer.maxMarks) : 0
@@ -652,7 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let jy = k * renderer.meanTb * 1e9 * sr / 1e-23
             s += (s.isEmpty ? "" : "\n") + String(format: "%@ at %.0f GHz: %.2f Jy in view", src.name, cfg.nu / 1e9, jy)
         }
-        if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   R reset   Space freeze disc   E ring eddies   H hide this\nSettings and wallpapers: top right corner" }
+        if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   Q drop an apple   R reset   Space freeze disc   E ring eddies   H hide this\nSettings and wallpapers: top right corner" }
         if hud.stringValue != s { hud.stringValue = s }
     }
     @objc func settings() { panel.control.pinned.toggle() }

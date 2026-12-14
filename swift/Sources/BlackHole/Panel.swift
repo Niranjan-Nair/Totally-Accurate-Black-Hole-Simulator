@@ -35,6 +35,7 @@ final class Control: ObservableObject {
         if c != saved.current { saved.current = c }
     }
 
+    func apple() { viewport.dropApple() }
     func sling() { viewport.flight = Flight.slingshot(viewport.r.disc) }
     /// A real black hole, with what is measured of it (KerrPhysics Sources): the two the Event Horizon Telescope imaged, as its radio
     /// picture from as far as their light comes from (seen, scaled, through a window a few hundred µas wide); the rest as discs
@@ -231,6 +232,7 @@ struct PanelView: View {
             } label: { Label("Black holes", systemImage: "scope") }
                 .help("Real ones, with their measured mass, spin, tilt and feeding (M87* and Sgr A*: as the EHT saw them); a template quasar; and Interstellar's Gargantua")
             Button { m.sling() } label: { Label("Slingshot", systemImage: "arrow.triangle.swap") }.help("The manoeuvre from Interstellar, as a real free fall (G)")
+            Button { m.apple() } label: { Label("Apple", systemImage: "arrow.down.circle") }.disabled(m.look.hot).help("Lets go of an apple from where you are (Q). Its fall, and how its light reaches you, are exact; its size is not: it is drawn vastly bigger than an apple, and nothing heats or tears it")
         }.controlSize(.regular)
         section("Black hole", reset: { var l = m.look; l.spin = d.spin; l.charge = d.charge; l.mass = d.mass; m.look = l }) {
             slider("Spin", $m.look.spin, -Settings.maxSpin...Settings.maxSpin, "0 doesn't rotate; ±1 would be the fastest possible. Negative: the hole turns against the disc", f("%.3f"))
