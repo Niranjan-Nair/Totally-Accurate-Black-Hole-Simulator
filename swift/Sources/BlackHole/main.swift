@@ -125,35 +125,68 @@ private func coronaSolveNext() {
         DispatchQueue.main.async { coronaCache = (k, v); coronaBusy = false; coronaSolveNext() }
     }
 }
-/// What the tides would do to a person 2 m tall, and the hole's Hawking temperature (KerrPhysics Observer and Kerr)
-func tides(_ c: Cam, _ disc: Disc) -> String? {
+/// One line of a readout
+struct Fact: Equatable { var name: String, value: String; init(_ n: String, _ v: String) { name = n; value = v } }
+/// 1.23×10⁸ where it is too big or small to write out
+func sci(_ x: Double, _ digits: Int = 3) -> String {
+    guard x.isFinite, x != 0, abs(x) >= 1e5 || abs(x) < 1e-3 else { return String(format: "%.\(digits)g", x) }
+    var e = Int(floor(log10(abs(x)))), m = String(format: "%.\(digits - 1)f", x / pow(10, Double(e)))
+    if abs(Double(m)!) >= 10 { e += 1; m = String(format: "%.\(digits - 1)f", x / pow(10, Double(e))) }
+    let up = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
+    return m + "×10" + (e < 0 ? "⁻" : "") + String(String(abs(e)).map { up[$0.wholeNumberValue!] })
+}
+/// so many M, as a length
+func span(m: Double) -> String {
+    let km = 1.476625 * cfg.mass * m, au = km / 1.495_978_707e8
+    return au > 6e4 ? sci(au / 206_265) + " pc" : au >= 0.01 ? sci(au) + " AU" : sci(km) + " km"
+}
+/// The tidal pull on a person 2 m tall, head to foot, in g (KerrPhysics Observer)
+func tide(_ c: Cam, _ disc: Disc) -> Double? {
     guard c.dist > disc.RH * 1.01 else { return nil }
     // the camera's chart is ingoing Kerr–Schild with t reversed or not: whichever makes its velocity a unit timelike vector
     let x = c.C, e = [c.eF, c.eB, c.eU]
     let sig = [-1.0, 1.0].min { abs(Kerr.dot(Kerr.metricS(x, a: cfg.spin, q: cfg.charge, sig: $0), c.uo, c.uo) + 1) < abs(Kerr.dot(Kerr.metricS(x, a: cfg.spin, q: cfg.charge, sig: $1), c.uo, c.uo) + 1) }!
     let ev = Kerr.sym3Eigenvalues(Kerr.tidalTensorS(x, u: c.uo, e: e, a: cfg.spin, q: cfg.charge, sig: sig))
     guard ev.x.isFinite, ev.z.isFinite else { return nil }
-    let rg = 1476.625 * cfg.mass, g = max(abs(ev.x), abs(ev.z)) * 2.0 * 2.997_924_58e8 * 2.997_924_58e8 / (rg * rg) / 9.81   // (per M² → per s², over 2 m, in g)
-    let th = Kerr.hawkingKelvin(a: cfg.spin, q: cfg.charge, massSolar: cfg.mass)
-    let tide = g < 1e-6 ? String(format: "tides %.1e g head to foot", g) : g < 1000 ? String(format: "tides %.3g g head to foot", g) : String(format: "tides %.2g g: spaghettified", g)
-    var s = tide + String(format: "   Hawking temperature %.1e K", th)
-    if let st = disc.state {   // what the gas supply has made of the flow (KerrPhysics Accretion)
-        s += String(format: "\nFed %.2g Suns a year (%.2g of Eddington's rate): shines %.2g× the Eddington limit, %.3g×10⁴⁵ erg/s, %.2g%% efficient", cfg.supply, st.mdot, st.eddington, st.luminosity / 1e45, 100 * st.efficiency)
-        s += st.thinDisc ? (st.hotFlow ? String(format: "   thin disc from %.0f M, hot flow inside", st.truncation) : "   thin disc to the innermost stable orbit") : "   hot flow only, no thin disc"
-        let sg = Settings.selfGravity(cfg.supply, cfg.mass, cfg.spin, cfg.charge)
-        if st.thinDisc && sg.isFinite { s += String(format: "; self-gravitating (Toomre Q < 1) beyond %.0f M", sg) }
-        let mb = blueMagnitude(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)
-        if st.thinDisc && mb < 0 { s += String(format: "\nIts disc alone, seen from 10 parsecs: absolute magnitude %.1f at 4400 Å (AB)", mb) }
-        if let x = coronaSED(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque) { s += String(format: "   corona: L(2–10 keV) %.2g erg/s, Γ = %.2f", x.l2to10, x.gamma) }
-        if let ph = Wind.photosphere(supply: cfg.supply, mSun: cfg.mass, rIn: Kerr.isco(a: cfg.spin, q: cfg.charge), hr: cfg.height, luminosity: st.luminosity) {
-            s += String(format: "\nPast Eddington's rate it blows a wind from inside %.0f M, opaque out to %.0f M: its photosphere, %.0f K, hides the disc but down the funnel (not drawn)", Wind.spherization(supply: cfg.supply, mSun: cfg.mass), ph.r, ph.T)
-        }
-        let hf = cfg.holeFlux, pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: hf)
-        if cfg.flux > 0.5 { s += String(format: "\nFlux on the hole φ = %.1f, of the %.0f the gas carries%@", hf, cfg.flux, hf >= Jet.madFlux ? ": as much as it can hold" : hf < 0.5 * cfg.flux ? " (a thin disc drags little in)" : "") }
-        if pj > 0 { s += String(format: "\nJets %.3g×10⁴⁵ erg/s (%.0f%% of Ṁc², %.2g× the disc's light)", pj / 1e45, 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: hf), pj / st.luminosity) }
-        else if cfg.flux > 0.5 && abs(cfg.spin) < 1e-3 { s += "\nNo jets: the hole doesn't spin" }
+    let rg = 1476.625 * cfg.mass
+    return max(abs(ev.x), abs(ev.z)) * 2.0 * 2.997_924_58e8 * 2.997_924_58e8 / (rg * rg) / 9.81   // (per M² → per s², over 2 m, in g)
+}
+func holeFacts(_ disc: Disc) -> [Fact] {
+    func at(_ r: Double) -> String { String(format: "%.2f M  ·  ", r) + span(m: r) }
+    return [Fact("Event horizon", at(disc.RH)), Fact("Photon orbit", at(Kerr.photonOrbit(a: abs(cfg.spin), q: cfg.charge, prograde: true))),
+            Fact("Innermost stable orbit", at(Kerr.isco(a: cfg.spin, q: cfg.charge))), Fact("Hawking temperature", sci(Kerr.hawkingKelvin(a: cfg.spin, q: cfg.charge, massSolar: cfg.mass)) + " K")]
+}
+/// What the gas supply has made of the flow (KerrPhysics Accretion, Corona, Wind and Jet); nothing with no supply
+func flowFacts(_ disc: Disc) -> [Fact] {
+    guard let st = disc.state else { return [] }
+    var f = [Fact("Flow", !st.thinDisc ? "Hot flow only" : st.hotFlow ? String(format: "Thin disc beyond %.0f M, hot flow inside", st.truncation) : "Thin disc to the innermost orbit"),
+             Fact("Accretion rate", sci(st.mdot) + " × Eddington"), Fact("Luminosity", sci(st.luminosity) + " erg/s"), Fact("", sci(st.eddington) + " × Eddington"),
+             Fact("Efficiency", String(format: "%.2g%%", 100 * st.efficiency)), Fact("Thickness H/R", String(format: "%.3f", cfg.height))]
+    if st.thinDisc {
+        f.append(Fact("Optical depth", String(format: cfg.depth >= 40 ? "over %.0f" : "%.0f", cfg.depth)))
+        f.append(Fact("Heating by the corona", String(format: "%.0f%%", 100 * Accretion.coronaHeating(eddington: cfg.light))))
+        let sg = Settings.selfGravity(cfg.supply, cfg.mass, cfg.spin, cfg.charge), mb = blueMagnitude(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)
+        if sg.isFinite { f.append(Fact("Self-gravity beyond", String(format: "%.0f M", sg))) }
+        if mb < 0 { f.append(Fact("Absolute magnitude", String(format: "%.1f at 4400 Å (AB)", mb))) }
     }
-    return s
+    if let x = coronaSED(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque) { f += [Fact("X-rays, 2–10 keV", sci(x.l2to10) + " erg/s"), Fact("Photon index Γ", String(format: "%.2f", x.gamma))] }
+    if let ph = Wind.photosphere(supply: cfg.supply, mSun: cfg.mass, rIn: Kerr.isco(a: cfg.spin, q: cfg.charge), hr: cfg.height, luminosity: st.luminosity) {
+        f += [Fact("Wind from inside", String(format: "%.0f M", Wind.spherization(supply: cfg.supply, mSun: cfg.mass))), Fact("Wind photosphere", String(format: "%.0f M, %.0f K (not drawn)", ph.r, ph.T))]
+    }
+    if cfg.flux > 0.5 {
+        let hf = cfg.holeFlux, pj = Jet.power(supply: cfg.supply, a: cfg.spin, q: cfg.charge, flux: hf)
+        f.append(Fact("Flux on the hole", String(format: "φ = %.1f", hf) + (hf >= Jet.madFlux ? " (the most it can hold)" : String(format: " of %.0f", cfg.flux))))
+        f.append(Fact("Jet power", pj > 0 ? sci(pj) + " erg/s" : "None: no spin"))
+        if pj > 0 { f.append(Fact("", String(format: "%.0f%% of Ṁc²", 100 * Jet.efficiency(a: cfg.spin, q: cfg.charge, flux: hf)))) }
+    }
+    return f
+}
+/// The radio view's total flux, as the EHT measures it, S = (2kν²/c²) Σ T_b ΔΩ, for a real hole (its distance is known)
+func radioFacts(_ c: Cam, _ r: Renderer) -> [Fact] {
+    guard cfg.hot, let src = Sources.all.first(where: { $0.disk == 3 && $0.mass.v == cfg.mass }), r.meanTb > 0 else { return [] }
+    let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, w = cfg.fov * Double.pi / 180 * c.dist * tg
+    let k: Double = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10), sr: Double = w * w * r.radioAspect
+    return [Fact("Flux from \(src.name)", String(format: "%.2f Jy", k * r.meanTb * 1e9 * sr / 1e-23))]
 }
 func renderStill(_ path: String) -> Never {
     prefs.gas = min(max(Int(num("--gas", Double(prefs.gas))), 0), 3)
@@ -245,7 +278,6 @@ func renderStill(_ path: String) -> Never {
             print("  every ~10 M:", stride(from: 0, to: xs.count, by: max(1, xs.count / 60)).map { String(format: "%.2f", xs[$0]) }.joined(separator: " "))
         }
         if args.contains("--profile") { print(FlowField(renderer.flow, renderer.disc).profile()) }
-        if cfg.ringEddies { renderer.countEddiesNow(); print("eddies:", renderer.eddies) }
         if let m = opt("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
     }
     // --apple M: an apple let go from here M ago (in the chart's time), or several, M,M,…; --applefrom dist,tilt,φ: from there instead
@@ -558,7 +590,7 @@ func renderStill(_ path: String) -> Never {
     }
     print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", cam.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
     coronaPrefill(cfg.supply, cfg.mass, cfg.spin, cfg.charge, cfg.torque)   // (a still prints once: solved now, not in the background)
-    if let t = tides(cam, renderer.disc) { print(t) }   // (gas: with --bench)
+    for f in holeFacts(renderer.disc) + (tide(cam, renderer.disc).map { [Fact("Tides, head to foot", sci($0) + " g")] } ?? []) + flowFacts(renderer.disc) { print("\(f.name): \(f.value)") }
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
     let big = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: srgb, bitmapInfo: info)!
     tex.getBytes(big.data!, bytesPerRow: W * 4, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)
@@ -596,43 +628,37 @@ final class SpaceView: MTKView {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let viewport = Viewport(renderer)
-    var window: NSWindow!, view: SpaceView!, panel: PanelHost!
-    let hud = NSTextField(labelWithString: "")
-    var showHelp = true
+    lazy var control = Control(viewport)
+    var window: NSWindow!, view: SpaceView!, chrome: Chrome!
+    private var root: RootView!, readout: Readout!
 
     func applicationDidFinishLaunching(_ n: Notification) {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(savedChanged), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
         FlowGrid.budgetMs = 4   // (GPU ms a frame for the gas)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Black Hole"; window.center(); window.delegate = self; window.isReleasedWhenClosed = false
-        window.collectionBehavior = .fullScreenPrimary; window.minSize = NSSize(width: 480, height: 300)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.collectionBehavior = .fullScreenPrimary; window.contentMinSize = NSSize(width: 760, height: 440)
         view = SpaceView(frame: window.contentLayoutRect, device: renderer.dev)
         view.colorPixelFormat = .bgra8Unorm; view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         view.preferredFramesPerSecond = prefs.fps; view.delegate = viewport
-        hud.font = .monospacedSystemFont(ofSize: 12, weight: .regular); hud.textColor = NSColor(white: 1, alpha: 0.75)
-        hud.maximumNumberOfLines = 0; hud.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(hud)
-        NSLayoutConstraint.activate([hud.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -14)])
-        let box = NSView(frame: view.frame); view.autoresizingMask = [.width, .height]
-        panel = PanelHost(Control(viewport))
-        box.addSubview(view); box.addSubview(panel); window.contentView = box
+        control.press = { [unowned self] in view.tapped.insert($0) }
+        control.focus = { [unowned self] in window.makeFirstResponder(view) }
+        root = RootView(view, control); window.contentView = root
+        readout = Readout(in: view)
+        chrome = Chrome(control, viewport, window, root)
         // BH_STATS=1: print the frame statistics once a second (to measure the app itself); BH_TURN=1 also keeps the camera turning,
         // so that every frame traces its rays again, as in flight
         let env = ProcessInfo.processInfo.environment, logStats = env["BH_STATS"] != nil, turning = env["BH_TURN"] != nil
         var logged = Date()
         viewport.input = { [unowned self] in var i = view.input(); if turning { i.yaw += 0.5 }; return i }
         viewport.onFrame = { [unowned self] in
-            updateHUD($0, $1, $2)
+            readout.show(control.readout ? facts($0, $1) : $1.mode == .stopped ? [Fact("End of fall", "Press R to return")] : [], hint: control.readout)
             if logStats && Date().timeIntervalSince(logged) >= 1 { logged = Date(); print($2); fflush(stdout) }
-            let was = panel.control.open; panel.follow()
-            if was && !panel.control.open { window.makeFirstResponder(view) }
+            control.poll($0); chrome.follow()
         }
-        view.onKey = { [unowned self] in
-            if $0 == 4 { showHelp.toggle() }          // H
-            if $0 == 49 { viewport.paused.toggle() }  // space
-            if $0 == 12 { viewport.dropApple() }      // Q
-            if $0 == 14 { var l = panel.control.look; l.ringEddies.toggle(); panel.control.look = l }   // E
-        }
+        view.onKey = { [unowned self] in chrome.key($0) }
+        window.setFrameAutosaveName("Main")
         window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -644,39 +670,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let low = units[i + 1], whole = floor(t / u.0), rest = floor((t - whole * u.0) / low.0)
         return rest > 0 && whole < 1000 ? name(whole, i) + " " + name(rest, i + 1) : name(whole, i)
     }
-    func updateHUD(_ c: Cam, _ f: Flight, _ stats: String) {
-        var s = ""
-        if f.mode != .free || showHelp {
-            s = String(format: "r = %.2f M", c.dist)
-            if length(f.beta) > 0 { s += String(format: "   speed %.0f%%", 100 * length(f.beta)) }
-            if f.mode != .free { s += c.dist < renderer.disc.RH ? "   inside the event horizon" : f.sling ? "   slingshot" : "   falling" }
-            if c.slow > 0 { s += "   1 hour here = \(span(3600 * c.slow)) on Earth" }
-            if f.mode != .free && c.slow > 0 { let m = 4.925e-6 * cfg.mass; s += "\nOn board: \(span(f.ship * m))   On Earth: \(span(f.home * m))" }   // (an M is that many seconds)
-            if f.mode == .stopped { s += " — end of the fall (R to return)" }
-        }
+    /// The readout over the picture: where the viewer is and what they would feel there
+    func facts(_ c: Cam, _ f: Flight) -> [Fact] {
+        let inside = c.dist < renderer.disc.RH
+        var s = [Fact("Distance", String(format: "%.2f M  ·  ", c.dist) + BlackHole.span(m: c.dist))]
+        if f.mode == .free { s.append(Fact("Speed", length(f.beta) > 0 ? String(format: "%.0f%% of light", 100 * length(f.beta)) : "At rest")) }
+        else { s.append(Fact("Motion", f.mode == .stopped ? "End of fall: press R to return" : inside ? "Inside the event horizon" : f.sling ? "Slingshot" : "Free fall")) }
+        if c.slow > 0 { s.append(Fact("1 hour here", span(3600 * c.slow) + " far away")) }
+        if let g = tide(c, renderer.disc) { s.append(Fact("Tides", sci(g) + " g, head to foot")) }
+        if f.mode != .free { let m = 4.925e-6 * cfg.mass; s += [Fact("Time on board", span(f.ship * m))] + (c.slow > 0 ? [Fact("Time far away", span(f.home * m))] : []) }   // (an M is that many seconds)
         if let a = renderer.apples.last {   // (where it is now, in the chart's time; it is seen where it was when its light left)
             let r = a.radius(at: renderer.appleTime), RH = renderer.disc.RH
-            s += (s.isEmpty ? "" : "\n") + (r.map { $0 > RH ? String(format: "Apple: r = %.1f M", $0) : "Apple: inside the event horizon" } ?? (a.crossed == nil ? "Apple: gone" : "Apple: inside the event horizon"))
-            if let r, r > RH {} else if a.crossed != nil && c.dist > RH { s += ", its last light still on the way" }
+            s.append(Fact("Apple", r.map { $0 > RH ? String(format: "%.1f M", $0) : "Inside the event horizon" } ?? (a.crossed == nil ? "Gone" : "Inside the event horizon")))
         }
-        if showHelp, let t = tides(c, renderer.disc) { s += "\n" + t }
-        if (showHelp || cfg.ringEddies) && renderer.eddyTime >= 0 && cfg.flow > 0 {   // the census (Diagnostics.swift): Okubo–Weiss anticyclonic cores
-            let n = renderer.eddies, ringed = cfg.ringEddies ? min(n, Renderer.maxMarks) : 0
-            s += (s.isEmpty ? "" : "\n") + "Eddies: \(n)" + (ringed > 0 ? (ringed < n ? "   (largest \(ringed) ringed)" : "   (ringed)") : "")
-            s += cfg.stir > 0 || cfg.magnet > 0 ? "   — made by the stirring" + (cfg.magnet > 0 ? " and field loops" : "") : "   — formed by the flow itself"
-        }
-        // the radio view: its total flux at 230 GHz, as the EHT measures it, S = (2kν²/c²) Σ T_b ΔΩ, for a real hole (its distance)
-        if showHelp && cfg.hot, let src = Sources.all.first(where: { $0.disk == 3 && $0.mass.v == cfg.mass }), renderer.meanTb > 0 {
-            let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, w = cfg.fov * Double.pi / 180 * c.dist * tg
-            let k: Double = 2 * 1.380_649e-16 * cfg.nu * cfg.nu / (2.997_924_58e10 * 2.997_924_58e10), sr: Double = w * w * renderer.radioAspect
-            let jy = k * renderer.meanTb * 1e9 * sr / 1e-23
-            s += (s.isEmpty ? "" : "\n") + String(format: "%@ at %.0f GHz: %.2f Jy in view", src.name, cfg.nu / 1e9, jy)
-        }
-        if showHelp { s += "   \(stats)\nWASD move   arrows / drag look   Shift faster   F fall in   G slingshot   Q drop an apple   R reset   Space freeze disc   E ring eddies   H hide this\nSettings and wallpapers: top right corner" }
-        if hud.stringValue != s { hud.stringValue = s }
+        if viewport.paused { s.append(Fact("Disc", "Paused")) }
+        return s
     }
-    @objc func settings() { panel.control.pinned.toggle() }
-    func applicationWillTerminate(_ n: Notification) { panel.control.flush() }
+    func applicationWillTerminate(_ n: Notification) { control.flush() }
     /// With the wallpaper off, its still on the desktop follows the wallpaper picked here (the wallpaper keeps its own while it runs).
     /// Only over a still of ours: a picture someone chose themselves is left alone
     private let still = DesktopStill(onlyOverOurs: true)
@@ -684,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSRunningApplication.runningApplications(withBundleIdentifier: "local.blackhole.wallpaper").isEmpty { still.soon() }
     }
     func windowDidResignKey(_ n: Notification) { view.releaseAll() }
+    func window(_ w: NSWindow, willUseFullScreenPresentationOptions o: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions { [.fullScreen, .autoHideToolbar, .autoHideMenuBar] }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 
@@ -775,11 +786,4 @@ if isWallpaper {
 let delegate = AppDelegate()
 app.setActivationPolicy(.regular)
 app.delegate = delegate
-let bar = NSMenu(), appItem = NSMenuItem(), viewItem = NSMenuItem(), appMenu = NSMenu(), viewMenu = NSMenu(title: "View")
-let se = appMenu.addItem(withTitle: "Settings", action: #selector(AppDelegate.settings), keyEquivalent: ","); se.target = delegate
-appMenu.addItem(withTitle: "Quit Black Hole", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-let fs = viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
-fs.keyEquivalentModifierMask = [.command, .control]
-appItem.submenu = appMenu; viewItem.submenu = viewMenu; bar.addItem(appItem); bar.addItem(viewItem)
-app.mainMenu = bar
 app.run()

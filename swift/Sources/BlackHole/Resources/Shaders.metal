@@ -28,7 +28,6 @@ struct Uniforms {
 };
 
 // The fluid grid (stepFlow): its step, and where its cells are: radius rmin e^{(j+½) dl}, j up from 0
-struct Marker { float rc, phic, dr, dphi, t, p0, p1, p2; };   // an eddy the census found: centre (r, φ), extent, when
 static inline float sq(float x) { return x * x; }
 struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field, eta, fargo, solver; int stage; float spin, epi; int row0; };   // row0: the first ring a dispatch steps (a multiple of 8: the inner rings step more often)   // epi: gravity that gives Kerr's epicycles (see flowGrav)   // fargo: orbital advection on; solver: 1 HLLC + MC, 0 Rusanov + minmod   // field: the dynamo's strength (0: no field); eta: resistivity, as α
 
@@ -536,10 +535,10 @@ static inline float swellAt(float r, float phi, texture2d<float> swell) {
     float2 w = swell.sample(smp, float2((log(r) - RLO) / RSPAN, phi / (2.0 * M_PI_F))).xy;
     return w.x * mix(0.4, 1.0, smoothstep(0.0, 6.0, ROUT - r - w.y));   // tapers off towards the rim
 }
-// The markers, where the gas is painted green (march's paint): field lines and the eddies' rings. They are flat, so made once for each
+// The field lines, where the gas is painted green (march's paint). They are flat, so made once for each
 // (r, φ) of the gas map, not for each of its heights; bakeGas copies them into its second channel.
 kernel void bakeMarks(texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(3)]], device const float *rowMean [[buffer(4)]],
-                      constant Marker *marks [[buffer(5)]], constant int &nMarks [[buffer(6)]], texture2d<float, access::write> out [[texture(4)]],
+                      texture2d<float, access::write> out [[texture(4)]],
                       uint2 id [[thread_position_in_grid]]) {
     if (id.x >= out.get_width() || id.y >= out.get_height()) return;
     float2 t = (float2(id) + 0.5) / float2(out.get_width(), out.get_height());
@@ -555,17 +554,7 @@ kernel void bakeMarks(texture2d<float> flow [[texture(3)]], constant Flow &fl [[
             float a = flow.sample(fs, float2(phi / (2.0 * M_PI_F), log(r / fl.rmin) / (fl.dl * float(H)))).w;
             float dA = b.z * 1.5 * r / 12.0, g = max(length(b.xy), 1e-6 * b.z);   // (A changes by |B| a unit of length)
             float dist = abs(fract(a / dA + 0.5) - 0.5) * dA / g, w = 0.035 + 0.002 * r;   // M, to the nearest line
-            mk = max(mk, 0.6 * LINES * exp(-dist * dist / (w * w)) * saturate(1.5 * length(b.xy) / b.z));   // (fainter than the eddies' rings)
-        }
-    }
-    // MARKS: a ring round each of the largest eddies the census found, carried round with the orbit since then
-    if (MARKS > 0.0) {
-        for (int k = 0; k < nMarks; k++) {
-            Marker m = marks[k];
-            float om = sqrt(flowGrav(m.rc, fl) / m.rc), dp = fmod(phi - m.phic - om * (fl.time - m.t) + 5.0 * M_PI_F, 2.0 * M_PI_F) - M_PI_F;
-            float ax = 0.8 * m.dr + 0.3, ay = 0.8 * m.dphi * m.rc + 0.3, e = sqrt(sq(r - m.rc) / (ax * ax) + sq(m.rc * dp) / (ay * ay));
-            float gap = (e - 1.0) * min(ax, ay), w = 0.06 + 0.008 * m.rc;   // M, from the ring; its half-width
-            mk = max(mk, exp(-gap * gap / (w * w)));
+            mk = max(mk, 0.6 * LINES * exp(-dist * dist / (w * w)) * saturate(1.5 * length(b.xy) / b.z));
         }
     }
     out.write(float4(mk), id);
@@ -606,7 +595,7 @@ kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [
         float2 dp = DEEP > 0.0 ? deepFactor(r, phi, fl.isco, deep) : float2(1.0);
         d *= dp.x * pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), dp.y * FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));   // (fading out before the grid's edge, if the disc goes further)
     } else if (DEEP > 0.0) d *= deepFactor(r, phi, fl.isco, deep).x;
-    float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id.xy).x : 0.0;   // (bakeMarks: the same for every height)
+    float mk = LINES > 0.0 ? markMap.read(id.xy).x : 0.0;   // (bakeMarks: the same for every height)
     out.write(float4(d, mk, 0.0, 0.0), id);
 }
 // The same, a thread a column: everything but the clumps and the layer is the same at every height, and worked out once
@@ -629,7 +618,7 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
         float2 dp = DEEP > 0.0 ? deepFactor(r, phi, fl.isco, deep) : float2(1.0);
         col *= dp.x * pow(clamp(sig / max(mean, 1e-6), 0.03, 30.0), dp.y * FLOW * (1.0 - smoothstep(0.85, 0.95, vr)));
     } else if (DEEP > 0.0) col *= deepFactor(r, phi, fl.isco, deep).x;
-    float mk = MARKS > 0.0 || LINES > 0.0 ? markMap.read(id).x : 0.0;
+    float mk = LINES > 0.0 ? markMap.read(id).x : 0.0;
     Ring ring = rings[id.x];
     // the big clumps change with height 5× more slowly than the small eddies (1/16 against 1/3.2 of the noise per H): looked up every
     // BIGSTEP heights and interpolated between, which is the bulk of the lookups saved
@@ -659,7 +648,7 @@ static inline float2 densityMark(float phi, float r, float zeta, float foot, tex
 }
 // marked gas shows bright green (sRGB 0.1, 1, 0.15, in XYZ), as bright on screen whatever the exposure
 static inline float3 paint(float3 c, float mk, constant Uniforms &u) {
-    if (MARKS == 0.0 && LINES == 0.0) return c;
+    if (LINES == 0.0) return c;
     return mix(c, float3(0.426, 0.747, 0.264) * (1.6 / max(u.film.x, 1e-30)), saturate(mk));
 }
 static inline float lamp(float phi, float r, float zeta, texture3d<float> light) {
@@ -1426,7 +1415,7 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     float k = 0.25 / max(0.458 * SIGMA, 1e-3);   // (fray.x is 0.458 σ √WISP, rms)
                     q += float3(0.5 * HR, 0.125 * HR * q.y, 0.065) * (fray.x * k);
                     q.x += STALESIGN * kep(max(q.y, RIN)).x * u.stale.x;   // (a map made a frame ago: where the gas was then)
-                    if (MARKS > 0.0 || LINES > 0.0) { float2 dm = densityMark(q.x, q.y, q.z, size, noise); d = dm.x; mk = dm.y; }
+                    if (LINES > 0.0) { float2 dm = densityMark(q.x, q.y, q.z, size, noise); d = dm.x; mk = dm.y; }
                     else d = density(q.x, q.y, q.z, size, noise);
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
                     d *= exp(fray.x - 0.5 * fray.y);

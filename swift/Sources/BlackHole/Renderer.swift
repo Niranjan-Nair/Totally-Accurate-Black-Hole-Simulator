@@ -274,45 +274,6 @@ final class Renderer {
     var deepFieldOrBlank: MTLTexture { cfg.deep ? deepField ?? blank4 : blank4 }
     var deepField: MTLTexture?   // the 3-D gas's field, averaged through the height, over its ring's rms (r, φ, z): for the radio view
     var deep: MHDDisc?, deepMap: MTLTexture?   // the 3-D gas (Settings.deep) and its density map: n_r × 4 n_φ, density over its ring's mean
-    // The eddy census (Diagnostics.swift), made about once a second off the main thread, and the largest eddies, to ring in the gas
-    struct Marker { var rc: Float = 0, phic: Float = 0, dr: Float = 0, dphi: Float = 0, t: Float = 0, p0: Float = 0, p1: Float = 0, p2: Float = 0 }
-    static let maxMarks = 24
-    /// an eddy's ring, from its extent in the flow grid (cells iMin…iMax of W round, radii rMin…rMax)
-    static func marker(rc: Double, iMin: Int, iMax: Int, rMin: Double, rMax: Double, W: Int, t: Double) -> Marker {
-        let phic: Double = (Double(iMin + iMax) / 2 + 0.5) / Double(W) * 2 * Double.pi
-        let dphi: Double = Double(iMax - iMin + 1) / Double(W) * 2 * Double.pi
-        return Marker(rc: Float(rc), phic: Float(phic), dr: Float(rMax - rMin), dphi: Float(dphi), t: Float(t))
-    }
-    private(set) var eddies = 0, eddyTime = -1.0
-    private var marks = [Marker](), counting = false, marksGen = 0
-    /// … at once (for stills)
-    func countEddiesNow() {
-        let vs = FlowField(flow, disc).census(), t = flow.time, W = FlowGrid.W
-        marks = vs.prefix(Renderer.maxMarks).map { Renderer.marker(rc: $0.rc, iMin: $0.iMin, iMax: $0.iMax, rMin: $0.rMin, rMax: $0.rMax, W: W, t: t) }
-        eddies = vs.count; eddyTime = t; marksGen += 1
-    }
-    /// Counts the eddies in the flow as it is now, in the background; the count and the rings follow when it is done
-    func countEddies() { if !counting && cfg.flow > 0 { counting = true; snapshotWanted = true } }
-    private var snapshotWanted = false
-    private lazy var snapshot = dev.makeBuffer(length: FlowGrid.W * FlowGrid.H * 16, options: .storageModeShared)!
-    /// The census's copy of the flow, made by the GPU after this frame's steps; counted in the background once the frame is done
-    private func takeSnapshot(_ cb: MTLCommandBuffer) {
-        guard snapshotWanted else { return }
-        snapshotWanted = false
-        let W = FlowGrid.W, H = FlowGrid.H, buf = snapshot, d = disc, t = flow.time
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: flow.now, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: W, height: H, depth: 1),
-               to: buf, destinationOffset: 0, destinationBytesPerRow: W * 16, destinationBytesPerImage: W * H * 16)
-        b.endEncoding()
-        cb.addCompletedHandler { [self] _ in
-            let px = Array(UnsafeBufferPointer(start: buf.contents().assumingMemoryBound(to: Float.self), count: W * H * 4))
-            DispatchQueue.global(qos: .utility).async { [self] in
-                let vs = FlowField(px, d).census()
-                let m = vs.prefix(Renderer.maxMarks).map { Renderer.marker(rc: $0.rc, iMin: $0.iMin, iMax: $0.iMax, rMin: $0.rMin, rMax: $0.rMax, W: W, t: t) }
-                DispatchQueue.main.async { [self] in eddies = vs.count; eddyTime = t; marks = Array(m); marksGen += 1; counting = false }
-            }
-        }
-    }
     private var markMap: MTLTexture?
     private var baked: ([UInt8], MTLComputePipelineState?) = ([], nil)   // what the gas map was last made from
     var bars = 0.0
@@ -588,7 +549,7 @@ final class Renderer {
             "BIG": 1.05 * (1 - cfg.grain), "SMALL": 1.05 * cfg.grain,
             "WISP": cfg.fray, "FLOW": cfg.flow, "SWELL": cfg.swell, "RIM": cfg.ragged, "GLARE": cfg.glare, "FLARE": cfg.flare, "CORONA": cfg.supply > 0 ? Accretion.coronaHeating(eddington: cfg.light) : 0.8 * cfg.shadows, "SKY": cfg.sky, "SLEAK": Cfg.SLEAK, "TAUP": Cfg.TAUP, "RESC": max(Cfg.RESC, 1.3 * cfg.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Cfg.NSTEP, "STEPMAX": Cfg.STEPMAX,
-            "HOT": cfg.hot ? 1 : 0, "SHEATHW": ProcessInfo.processInfo.environment["BH_SHEATHW"].flatMap(Double.init) ?? 5, "SIGCUT": ProcessInfo.processInfo.environment["BH_SIGCUT"].flatMap(Double.init) ?? 0, "SHEATHZ": ProcessInfo.processInfo.environment["BH_SHEATHZ"].flatMap(Double.init) ?? 0, "HOTSTEP": ProcessInfo.processInfo.environment["BH_HOTSTEP"].flatMap(Double.init) ?? 0.1, "HOTRMIN": ProcessInfo.processInfo.environment["BH_HOTRMIN"].flatMap(Double.init) ?? 0, "HOTRMAX": ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 30, "NOHOT": ProcessInfo.processInfo.environment["BH_NOHOT"] == nil ? 0 : 1, "HOTCOUNT": ProcessInfo.processInfo.environment["BH_HOTCOUNT"] == nil ? 0 : 1, "FARADAY": ProcessInfo.processInfo.environment["BH_NOFARADAY"] == nil ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "MARKS": cfg.ringEddies ? 1 : 0, "DEEP": cfg.deep ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
+            "HOT": cfg.hot ? 1 : 0, "SHEATHW": ProcessInfo.processInfo.environment["BH_SHEATHW"].flatMap(Double.init) ?? 5, "SIGCUT": ProcessInfo.processInfo.environment["BH_SIGCUT"].flatMap(Double.init) ?? 0, "SHEATHZ": ProcessInfo.processInfo.environment["BH_SHEATHZ"].flatMap(Double.init) ?? 0, "HOTSTEP": ProcessInfo.processInfo.environment["BH_HOTSTEP"].flatMap(Double.init) ?? 0.1, "HOTRMIN": ProcessInfo.processInfo.environment["BH_HOTRMIN"].flatMap(Double.init) ?? 0, "HOTRMAX": ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 30, "NOHOT": ProcessInfo.processInfo.environment["BH_NOHOT"] == nil ? 0 : 1, "HOTCOUNT": ProcessInfo.processInfo.environment["BH_HOTCOUNT"] == nil ? 0 : 1, "FARADAY": ProcessInfo.processInfo.environment["BH_NOFARADAY"] == nil ? 1 : 0, "MAGNET": cfg.magnet > 0 ? 1 : 0, "DEEP": cfg.deep ? 1 : 0, "LINES": cfg.magnet > 0 && cfg.fieldLines ? 1 : 0, "NU": cfg.nu, "NE0": cfg.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": cfg.hotH, "BETA0": cfg.beta0, "RHIGH": cfg.rHigh, "RLOW": 1,
             "JET": cfg.supply > 0 ? 0 : cfg.jet * Synchrotron.bzPower(a: cfg.spin, q: cfg.charge), "RG": Synchrotron.rgSun * cfg.hotMass, "OMH": Kerr.horizonOmega(a: cfg.spin, q: cfg.charge),
             "JETON": jet.x > 0 ? 1 : 0, "RJET": Pr > 0 ? 1 : 0, "LNJ0": radio.lnJ, "LNB0": radio.lnB, "LNCJ": log(Jet.cj), "LNCA": log(Jet.ca), "JETX": jet.x, "JETY": jet.y, "JETZ": jet.z, "OMF": Jet.fieldOmega(a: cfg.spin, q: cfg.charge), "GMAX": Jet.gammaMax, "JZ0": Jet.zFrom, "JZ1": Jet.zTo,
             "SPOT": cfg.spot, "SPOTR": max(cfg.spotR, d.RIN), "POL": cfg.pol ? 1 : 0, "PITCH": cfg.pitch * .pi / 180, "VERT": cfg.vert, "HTURB": cfg.hotTurb, "TBREF": cfg.tbRef * 1e-9]
@@ -692,7 +653,7 @@ final class Renderer {
         let away = length(D4(u.C)) / cfg.edge   // (C's last component is 0)
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
         let size = Renderer.gasMaps[min(prefs.gas + (far ? 1 : 0), Renderer.gasMaps.count - 1)]
-        let fmt: MTLPixelFormat = cfg.ringEddies || (cfg.fieldLines && cfg.magnet > 0) ? .rg16Float : .r16Float   // (the second channel only for markers: every ray reads this map)
+        let fmt: MTLPixelFormat = cfg.fieldLines && cfg.magnet > 0 ? .rg16Float : .r16Float   // (the second channel only for markers: every ray reads this map)
         if gas.width != size.0 || gas.pixelFormat != fmt { gas = Renderer.gasTexture(dev, size, format: fmt) }
         var level: UInt32 = gas.width > 1024 ? 2 : gas.width > 512 ? 1 : 0   // the light needs no more detail than that
         let lw = gas.width >> level
@@ -702,7 +663,6 @@ final class Renderer {
         // the gas in a command buffer of its own (committed first, so it runs first): its GPU time is measured, for the budget
         let fcb = queue.makeCommandBuffer()!
         let moved = flow.step(fcb, to: Double(u.film.w), disc, flowPSO, shift: stage["shiftFlow"]!, noise: flowNoise, rate: stage["flowRate"]!)
-        takeSnapshot(fcb)
         fcb.commit()
         var deepMoved = false
         if cfg.deep {
@@ -719,14 +679,12 @@ final class Renderer {
             }
         } else if deep != nil { deep = nil }
         var same: [UInt8] = moved || deepMoved ? [1] : []
-        same += withUnsafeBytes(of: marksGen) { Array($0) }
         same += withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } }
         same += withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
         if same == baked.0 && baked.1 === stage["bakeGas"] { return }
         // A big map, made every other frame: the gas turns with its orbit between, which the rays allow for (u.stale); what else changes
         // in a frame, the clumps' slow growth and decay, is a fraction of a per cent of their lives
-        var shape = withUnsafeBytes(of: marksGen) { Array($0) }
-        shape += withUnsafeBytes(of: (gas.width, gas.height, gas.depth, cfg)) { Array($0) }
+        let shape = withUnsafeBytes(of: (gas.width, gas.height, gas.depth, cfg)) { Array($0) }
         if Renderer.reuse && gas.width >= 1024 && !reused && shape == bakedShape && abs(u.film.w - mapTime) < 2 { reused = true; return }
         reused = false; bakedShape = shape; mapTime = u.film.w
         baked = (same, stage["bakeGas"])
@@ -747,14 +705,12 @@ final class Renderer {
         e.setComputePipelineState(stage["bakeGas"]!); e.setTexture(swell, index: 2); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
         e.setTexture(cfg.deep ? deepMap ?? swell : swell, index: 5)   // (unread without DEEP)
         e.setTexture(gas, index: 1)
-        if gas.pixelFormat == .rg16Float {   // the markers, flat: made first, for bakeGas to copy into each height
+        if gas.pixelFormat == .rg16Float {   // the field lines, flat: made first, for bakeGas to copy into each height
             if markMap?.width != gas.width || markMap?.height != gas.height {
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: gas.width, height: gas.height, mipmapped: false)
                 d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; markMap = dev.makeTexture(descriptor: d)
             }
-            var nm = Int32(cfg.ringEddies ? marks.count : 0)
-            if marks.isEmpty { var none = Marker(); e.setBytes(&none, length: MemoryLayout<Marker>.stride, index: 5) } else { e.setBytes(marks, length: marks.count * MemoryLayout<Marker>.stride, index: 5) }
-            e.setBytes(&nm, length: 4, index: 6); e.setTexture(markMap, index: 4)
+            e.setTexture(markMap, index: 4)
             e.setComputePipelineState(stage["bakeMarks"]!)
             e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
             e.setComputePipelineState(stage["bakeGas"]!)
@@ -933,6 +889,7 @@ final class Viewport: NSObject, MTKViewDelegate {
     var flight = Flight(), input: () -> Input = { Input() }, onFrame: (Cam, Flight, String) -> Void = { _, _, _ in }
     var paused = false
     let wallpaper: Bool
+    var rates: (fps: Double, gpu: Double, gas: Double, w: Int, h: Int) = (0, 0, 0, 0, 0)   // how fast it is drawn, for the panel
     private var finished = 0                   // frames drawn at full sharpness
     var ready: Bool { finished > 40 }
     func refresh() { finished = 0 }
@@ -943,7 +900,6 @@ final class Viewport: NSObject, MTKViewDelegate {
     private var live: RayCache?, full: RayCache?
     private var traces = 0                     // which set of full-resolution rays is being traced, so a late reading can't spoil a newer one
     private var last: Flight?, still = 0, rowsDone = 0, scale = 0.5, time = 0.0, clock = CACurrentMediaTime()
-    private var counted = 0.0
     private var gpuDone = 0.0, liveSamples = 8.0
     private var density = 0.0, liveArea = 0   // pieces a pixel the last live rays needed (to size the next caches), and how many pixels they were
     private var gpuMs = 0.0, fps = 60.0, samples = 9.0, shown: RayCache?
@@ -1007,8 +963,7 @@ final class Viewport: NSObject, MTKViewDelegate {
         let top = wallpaper ? min(Viewport.maxScale, fit) : Viewport.maxScale
         scale = min(scale, top)
         r.bake(cb, u); u.stale.x = u.film.w - r.mapTime
-        if cfg.hot && !paused && cfg.speed > 0 { last = nil }
-        if now - counted > 1 { counted = now; r.countEddies() }   // (the census, about once a second)   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
+        if cfg.hot && !paused && cfg.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
         var traced = false, wanted: MTLBuffer?, fullDone = false
         var like = cfg; like.exposure = lit.exposure; like.glare = lit.glare; like.speed = lit.speed; like.flare = lit.flare; like.grain35 = lit.grain35; like.wide = lit.wide   // (these don't change what the rays meet)
         // Only one set of rays is kept at a time, as most of the memory is theirs: the live ones are let go once the full picture
@@ -1079,6 +1034,7 @@ final class Viewport: NSObject, MTKViewDelegate {
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
             lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, r.flow.lastMs, r.deep?.lastMs ?? 0, src.w, src.h)); fflush(stdout)
         }
+        rates = (fps, gpuMs, r.flow.lastMs + (r.deep?.lastMs ?? 0), src.w, src.h)
         onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, r.flow.lastMs) + (r.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
     }
     /// What the GPU holds, MB: all of it, and the ray caches' records, directions and pieces (BH_STATS)

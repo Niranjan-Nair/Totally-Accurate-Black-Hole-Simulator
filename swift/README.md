@@ -34,6 +34,13 @@ where the stirring is, standing in for the 3-D dynamo. Checks:
   of the disc, up to 8% low at the inner edge by 150 M (wound finer than the grid resolves).
 - `--flowstats --evolve 300`: β 10–60, B_φ/B_r 2.5–4.6 (3-D MRI simulations: about 3–4), Maxwell stress positive (carries spin out).
 
+## The window
+- `Chrome.swift`: the toolbar, menus, readout (H) and shortcut list (?). Actions are listed once, in `Action`, for the toolbar, the menu and the keys.
+- `Panel.swift`: the inspector (I), beside the picture. One subject a part: Hole, Disc, Gas, Camera (with movement), Render, Wallpaper. What follows
+  from the settings (horizon, luminosity, frame rate, …) is shown under them, not over the picture. A value can be clicked and typed;
+  double-clicking a name brings back its default.
+- With the readout hidden nothing is drawn over the picture, but for how to return at the end of a fall.
+
 ## The apple
 Q (or the panel's button) lets go of an apple from where the viewer is (`Apple.swift`; "the apple" in `Shaders.metal`).
 - Exact: its fall (a timelike geodesic, double precision), the axes it carries (parallel transport), and how it is seen: each ray meets it
