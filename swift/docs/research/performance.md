@@ -12,7 +12,7 @@ How: `BH_STATS=1` prints the frame statistics and now the GPU memory (all of it,
 `BH_HOME=folder` runs with the settings in another folder, so test runs can't touch the real ones; `BH_PSO=1` prints each
 pipeline's thread limits (register pressure). The process footprint is from `footprint PID`.
 
-## Baseline (main at ccc46ea, with the two type-checker fixes it needs to build in release)
+## Baseline (main at beda756, with the two type-checker fixes it needs to build in release)
 - Camera still: 6–8 fps, GPU ~170 ms a frame; footprint 1569–1587 MB, GPU 1462 MB: live rays 60 + 40 + 274 MB (records, directions,
   pieces), full-resolution rays 46 + 732 MB, both kept at once.
 - Bench (1788 × 1118, 4 samples): trace 177 ms, shade 150 ms, gas 5 ms. 17.9 M pieces for 2.0 M pixels.
@@ -46,7 +46,7 @@ Measured with interleaved A/B runs (old and new shader in turn, best of 3, 2560 
 disc (app), the wallpaper's look (wall), the default look (def) and a strongly swollen disc from close in (swl).
 
 ### Iteration 1: main's register savings, kept out of the trace's own lighting
-- From main (f22b4f8, 49499fa): shading works out each piece's middle and end nodes again when reached rather than keeping them
+- From main (60e4527, 0ce817f): shading works out each piece's middle and end nodes again when reached rather than keeping them
   alive, chooses how many nodes from the shift and temperature alone (`shiftAt`), and asks for 576 threads a group.
 - Lighting done while tracing (`lightNow`, when a ray's record is full) runs the same `march`; there, recomputing made the trace 10%
   slower. `march<KEEP>`: the trace's lighting keeps them, shading recomputes.
