@@ -550,14 +550,23 @@ final class Renderer {
         e.endEncoding()
     }
 
-    /// Notes the inflow at the grid's inner edge (Ṁ there, from the last measurement), once the flow has moved on
+    /// Notes the inflow at the grid's inner edge (Ṁ there, from the last measurement). The newest note follows the present every
+    /// frame, and is kept once it is 0.25 M past the one before it: 8192 notes then reach back the 2000 M the jets' echo needs, and the
+    /// echo's newest part moves on every frame (with the last note made only every 0.25 M, it held, then stepped, every few frames)
     func noteInflow() {
-        guard flow.time > (inflow.last?.t ?? -1) + 0.25 else { return }
+        guard flow.time > (inflow.last?.t ?? -1) else { return }
 
         let p = flowRows.contents().bindMemory(to: Float.self, capacity: FlowGrid.H * 3), v = Double(p[2 * FlowGrid.H + 2])
         guard v.isFinite else { return }
 
-        inflow.append((flow.time, v))
+        let n = inflow.count
+
+        if n >= 2 && inflow[n - 1].t - inflow[n - 2].t < 0.25 {
+            inflow[n - 1] = (flow.time, v)
+        } else {
+            inflow.append((flow.time, v))
+        }
+
         if inflow.count > 8192 { inflow.removeFirst(inflow.count - 8192) }
     }
 
@@ -577,14 +586,17 @@ final class Renderer {
         return n > 0 ? sum / Double(n) : 0
     }
 
-    func inflowAt(_ back: Double, mean: Double) -> Double {
-        guard mean > 0, let now = inflow.last?.t else { return 1 }
+    /// The inflow at the disc's time t, next to its mean (1 without one): between records, interpolated; before the first and after
+    /// the last, held at them. (Read from the present: records come 0.25 M or more apart, every other frame at a slow clock, and an
+    /// echo read back from the last record stood still between records, then jumped; parts of the disc whose light left before the
+    /// record began snapped from 1 to the record as it reached back to them.)
+    func inflowAt(_ t: Double, mean: Double) -> Double {
+        guard mean > 0, let first = inflow.first, let last = inflow.last else { return 1 }
+        func ratio(_ mdot: Double) -> Double { min(max(mdot / mean, 0.1), 4) }
+        if t <= first.t { return ratio(first.mdot) }
+        if t >= last.t { return ratio(last.mdot) }
 
-        let t = now - back
-
-        // (the last at or before t, by halving: the record is in time order, and this runs 512 times a frame)
-        guard let first = inflow.first, first.t <= t else { return 1 }
-
+        // (the last at or before t, by halving: the record is in time order, and this runs 1024 times a frame)
         var lo = 0, hi = inflow.count - 1
 
         while lo < hi {
@@ -592,10 +604,9 @@ final class Renderer {
             if inflow[m].t <= t { lo = m } else { hi = m - 1 }
         }
 
-        let k = lo
-        let a = inflow[k], b = inflow[min(k + 1, inflow.count - 1)], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
+        let a = inflow[lo], b = inflow[lo + 1]
 
-        return min(max((a.mdot + (b.mdot - a.mdot) * f) / mean, 0.1), 4)
+        return ratio(a.mdot + (b.mdot - a.mdot) * (t - a.t) / (b.t - a.t))
     }
 
     func uniforms(_ c: Cam, time: Double, refWidth: Double) -> Uniforms {
@@ -642,6 +653,10 @@ final class Renderer {
             // (each slot the mean over its width: a wide disc's table is coarser than the flicker, and point samples would alias it)
             let sp = max(2, 2.2 * settings.edge / 63), jsp = 2000.0 / 63   // (the jets: as far back as the record goes)
 
+            // (faded in over the 16 M from the 17th note, when the record first has a mean, rather than switched on at once; by the
+            // disc's clock, as a fade by the count of notes would step with them)
+            let settle = min(1, max(0, (time - inflow[16].t) / 16))
+
             func table(_ sp: Double) -> [Float] {
                 var v = [Float](repeating: 1, count: 64)
 
@@ -650,10 +665,10 @@ final class Renderer {
 
                     for j in 0..<8 {
                         let back: Double = (Double(k) + (Double(j) - 3.5) / 8) * sp
-                        sum += inflowAt(back, mean: mean)
+                        sum += inflowAt(time - back, mean: mean)
                     }
 
-                    v[k] = Float(sum / 8)
+                    v[k] = Float(1 + (sum / 8 - 1) * settle)
                 }
 
                 return v
