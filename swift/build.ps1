@@ -13,7 +13,8 @@ if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory $app | Out-Null
 
 Copy-Item "$bin\BlackHole.exe" "$app\blackhole.exe"
-Copy-Item -Recurse "$bin\BlackHole_BlackHole.resources" $app
+Get-Item "$bin\BlackHole_BlackHole.resources", "$bin\BlackHole_BlackHole.bundle" -ErrorAction SilentlyContinue | Copy-Item -Recurse -Destination $app   # (named by the Swift version)
+if (-not (Get-ChildItem -Recurse $app -Filter kernels.txt)) { throw "The app's resources weren't found in $bin" }
 
 # The app itself: the same program, marked as one with a window (the PE header's subsystem: 2, not 3), so that no terminal opens with it
 $bytes = [IO.File]::ReadAllBytes("$app\blackhole.exe")
