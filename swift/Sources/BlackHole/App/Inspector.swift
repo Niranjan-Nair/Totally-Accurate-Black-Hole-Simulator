@@ -10,6 +10,7 @@ struct ParamRow: View {
 
     let range: ClosedRange<Double>, usual: Double
     var log = false, scale = 1.0   // (a slider in powers of ten; what the value shown is, next to the one kept)
+    var least: Double?             // the least that can be typed, where that is below the slider's
     let show: (Double) -> String, done: () -> Void
 
     @State private var editing = false
@@ -55,7 +56,7 @@ struct ParamRow: View {
         editing = false
 
         if keep, let x = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "0123456789.eE+-").inverted)), x.isFinite {
-            value = min(max(x / scale, range.lowerBound), range.upperBound)
+            value = min(max(x / scale, least ?? range.lowerBound), range.upperBound)
         }
     }
 }
@@ -130,8 +131,8 @@ struct InspectorView: View {
         return group(title, changed: to != m.look, reset: { m.look = to }, content)
     }
 
-    private func row(_ name: String, _ k: WritableKeyPath<Settings, Double>, _ range: ClosedRange<Double>, log: Bool = false, scale: Double = 1, _ help: String, _ show: @escaping (Double) -> String) -> some View {
-        ParamRow(name: name, help: help, value: Binding(get: { m.look[keyPath: k] }, set: { m.look[keyPath: k] = $0 }), range: range, usual: d[keyPath: k], log: log, scale: scale, show: show, done: m.focus)
+    private func row(_ name: String, _ k: WritableKeyPath<Settings, Double>, _ range: ClosedRange<Double>, log: Bool = false, scale: Double = 1, least: Double? = nil, _ help: String, _ show: @escaping (Double) -> String) -> some View {
+        ParamRow(name: name, help: help, value: Binding(get: { m.look[keyPath: k] }, set: { m.look[keyPath: k] = $0 }), range: range, usual: d[keyPath: k], log: log, scale: scale, least: least, show: show, done: m.focus)
     }
 
     private func pref(_ name: String, _ on: WritableKeyPath<Saved, Preferences>, _ k: WritableKeyPath<Preferences, Double>, _ range: ClosedRange<Double>, scale: Double = 1, _ help: String, _ show: @escaping (Double) -> String) -> some View {
@@ -188,7 +189,7 @@ struct InspectorView: View {
             $0.charge = $1.charge
             $0.mass = $1.mass
         }) {
-            row("Mass", \.mass, 1e6...1e10, log: true, "In Suns. Heavier black holes have cooler, redder discs") { sci($0, 2) + " M☉" }
+            row("Mass", \.mass, 1e6...1e10, log: true, least: 3, "In Suns. Heavier black holes have cooler, redder discs. Type a value for a lighter one, down to 3") { sci($0, 2) + " M☉" }
             row("Spin", \.spin, -Settings.maxSpin...Settings.maxSpin, "0 doesn't rotate; ±1 would be the fastest possible. Negative: the hole turns against the disc", f("%.3f"))
             row("Electric charge", \.charge, 0...0.99, "Spin and charge share a limit, so raising one can lower the other. Real black holes are neutral", f("%.2f"))
         }
