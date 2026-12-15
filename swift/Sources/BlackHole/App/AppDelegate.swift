@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if viewport.paused { s.append(Fact("Disc", "Paused")) }
 
+        s.append(Fact("Frame rate", String(format: "%.0f fps", viewport.rates.fps)))   // (smoothed over ~20 frames)
         return s
     }
     func application(_ a: NSApplication, open urls: [URL]) { if let u = urls.last { model.open(u) } }   // (from the Finder, the Dock or Open Recent)
