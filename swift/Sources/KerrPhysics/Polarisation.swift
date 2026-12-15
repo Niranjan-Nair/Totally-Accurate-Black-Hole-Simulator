@@ -37,18 +37,22 @@ public enum Polarisation {
         let ct = min(max(x.z / r, -1.0), 1.0)
         let st = max(1.0 - ct * ct, 1e-12).squareRoot()
         let vth = (ct * vr - v[3]) / (r * st)
+
         // e^{iφ} = (x + iy) / ((r + i ac) sin θ)
         let (dr, di) = (r * st, ac * st)
         let den = dr * dr + di * di
         let (er, ei) = ((x.x * dr + x.y * di) / den, (x.y * dr - x.x * di) / den)
+
         // w = (vx + i vy) e^{−iφ} − vr sin θ − (r + i ac) cos θ vθ = i (r + i ac) sin θ v^φ
         let (wr, wi) = (v[1] * er + v[2] * ei - vr * st - r * ct * vth, v[2] * er - v[1] * ei - ac * ct * vth)
+
         // i (r + i ac) sin θ = (−ac + i r) sin θ
         let (qr, qi) = (-ac * st, r * st)
         let vphc = (wr * qr + wi * qi) / (qr * qr + qi * qi)
         let delta = r * r - 2.0 * r + a * a + q * q
         let vt = v[0] - sig * (2.0 * r - q * q) / delta * vr
         let vph = -vphc - sig * a / delta * vr
+
         return (r, acos(ct), V4(vt, vr, vth, vph))
     }
 
@@ -59,6 +63,7 @@ public enum Polarisation {
         let (s, c) = (sin(th), cos(th))
         let aa = (k[0] * f[1] - k[1] * f[0]) + a * s * s * (k[1] * f[3] - k[3] * f[1])
         let bb = ((r * r + a * a) * (k[3] * f[2] - k[2] * f[3]) - a * (k[0] * f[2] - k[2] * f[0])) * s
+
         // (A − iB)(r − i a cos θ)
         return SIMD2(aa * r - bb * a * c, -aa * a * c - bb * r)
     }
@@ -67,6 +72,7 @@ public enum Polarisation {
     public static func kappaChart(_ x: V3, k: V4, f: V4, a ac: Double, q: Double = 0, sig: Double) -> SIMD2<Double> {
         let (r, th, kb) = chartToBL(x, k, a: ac, q: q, sig: sig)
         let fb = chartToBL(x, f, a: ac, q: q, sig: sig).v
+
         return walkerPenrose(r: r, theta: th, a: -sig * ac, k: kb, f: fb)
     }
 
@@ -76,6 +82,7 @@ public enum Polarisation {
     public static func screenAngle(_ k1: SIMD2<Double>, _ k2: SIMD2<Double>, emitted kem: SIMD2<Double>) -> Double {
         // Im(κ_i conj κ_em)
         func im(_ q: SIMD2<Double>) -> Double { q[1] * kem[0] - q[0] * kem[1] }
+
         // c₁ e₁ + c₂ e₂ with (c₁, c₂) ∝ (Im κ₂ κ̄_em, −Im κ₁ κ̄_em)
         return atan2(-im(k1), im(k2))
     }
@@ -94,6 +101,7 @@ public enum Polarisation {
             let (a, bb, c) = (V3(u[i], u[j], u[l]), V3(k[i], k[j], k[l]), V3(b[i], b[j], b[l]))
             return a[0] * (bb[1] * c[2] - bb[2] * c[1]) - a[1] * (bb[0] * c[2] - bb[2] * c[0]) + a[2] * (bb[0] * c[1] - bb[1] * c[0])
         }
+
         return V4(-det(1, 2, 3), det(0, 2, 3), -det(0, 1, 3), det(0, 1, 2))
     }
 }

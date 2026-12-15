@@ -37,9 +37,11 @@ public enum Kerr {
     /// A 4 × 4 matrix of Doubles, indexed `g[m][n]`.
     public struct M4: Sendable {
         public var r0, r1, r2, r3: V4
+
         public init(_ r0: V4 = .zero, _ r1: V4 = .zero, _ r2: V4 = .zero, _ r3: V4 = .zero) {
             (self.r0, self.r1, self.r2, self.r3) = (r0, r1, r2, r3)
         }
+
         public subscript(m: Int) -> V4 {
             get {
                 switch m {
@@ -49,6 +51,7 @@ public enum Kerr {
                 default: return r3
                 }
             }
+
             set {
                 switch m {
                 case 0: r0 = newValue
@@ -63,7 +66,9 @@ public enum Kerr {
     /// Christoffel symbols Γ^μ_αβ, indexed `g[mu, al, be]`.
     public struct Gamma: Sendable {
         public var c = [Double](repeating: 0, count: 64)
+
         public init() {}
+
         public subscript(mu: Int, al: Int, be: Int) -> Double {
             get { c[16 * mu + 4 * al + be] }
             set { c[16 * mu + 4 * al + be] = newValue }
@@ -77,6 +82,7 @@ public enum Kerr {
     public static func ksR(_ x: V3, a: Double) -> Double {
         let a2 = a * a
         let b = x.x * x.x + x.y * x.y + x.z * x.z - a2
+
         return (0.5 * (b + (b * b + 4.0 * a2 * x.z * x.z).squareRoot())).squareRoot()
     }
 
@@ -139,6 +145,7 @@ public enum Kerr {
         let g = 6.674_30e-11
         let kb = 1.380_649e-23
         let msun = 1.988_92e30
+
         return hbar * c * c * c * surfaceGravity(a: a, q: q).outer / (2.0 * Double.pi * kb * g * msun * massSolar)
     }
 
@@ -157,20 +164,27 @@ public enum Kerr {
             let z1 = 1.0 + cbrt(1.0 - a * a) * (cbrt(1.0 + a) + cbrt(1.0 - a))
             let z2 = (3.0 * a * a + z1 * z1).squareRoot()
             let sgn: Double = a.sign == .minus ? -1.0 : 1.0
+
             return 3.0 + z2 - sgn * ((3.0 - z1) * (3.0 + z1 + 2.0 * z2)).squareRoot()
         }
+
         let q2 = q * q
+
         func h(_ r: Double) -> Double {
             let s = max(r - q2, 0.0)
             return r * (6.0 * r - r * r - 9.0 * q2 + 3.0 * a * a) + 4.0 * q2 * (q2 - a * a) - 8.0 * a * s * s.squareRoot()
         }
+
         var lo = photonOrbit(a: a, q: q, prograde: true)
         var hi = 10.0
+
         for _ in 0..<200 {
             let m = 0.5 * (lo + hi)
+
             if m == lo || m == hi { break }
             if h(m) > 0 { lo = m } else { hi = m }
         }
+
         return 0.5 * (lo + hi)
     }
 
@@ -187,15 +201,21 @@ public enum Kerr {
             let s = prograde ? -a : a
             return 2.0 * (1.0 + cos((2.0 / 3.0) * acos(s)))
         }
+
         let (q2, sa) = (q * q, prograde ? a : -a)
+
         func f(_ r: Double) -> Double { r * r - 3.0 * r + 2.0 * q2 + 2.0 * sa * max(r - q2, 0.0).squareRoot() }
+
         var lo = horizon(a: a, q: q)
         var hi = 4.5
+
         for _ in 0..<200 {
             let m = 0.5 * (lo + hi)
+
             if m == lo || m == hi { break }
             if f(m) > 0 { hi = m } else { lo = m }
         }
+
         return 0.5 * (lo + hi)
     }
 
@@ -215,47 +235,64 @@ public enum Kerr {
     public static func criticalCurve(a: Double, q: Double = 0, thetaO: Double, n: Int) -> [SIMD2<Double>] {
         let (st, ct) = (sin(thetaO), cos(thetaO))
         let q2 = q * q
+
         if abs(a) < 1e-6 {
             let rph = photonOrbit(a: 0.0, q: q, prograde: true)
             let b = q == 0 ? 27.0.squareRoot() : rph * rph / (rph * rph - 2.0 * rph + q2).squareRoot()
+
             return (0..<n).map { i in
                 let t = 2.0 * Double.pi * Double(i) / Double(n)
                 return SIMD2(b * cos(t), b * sin(t))
             }
         }
+
         func xi(_ r: Double) -> Double { (r * r * (3.0 - r) - a * a * (r + 1.0) - 2.0 * q2 * r) / (a * (r - 1.0)) }
+
         func eta(_ r: Double) -> Double {
             let p = r * r - 3.0 * r + 2.0 * q2
             return r * r * (4.0 * a * a * (r - q2) - p * p) / (a * a * (r - 1.0) * (r - 1.0))
         }
+
         func beta2(_ r: Double) -> Double { let x = xi(r); return eta(r) + a * a * ct * ct - x * x * ct * ct / (st * st) }
+
         // Visible orbits: those with β² ≥ 0; find that range of r by bisection from the
         // middle of the photon shell, where β² is largest.
         let (r1, r2) = (photonOrbit(a: abs(a), q: q, prograde: true), photonOrbit(a: abs(a), q: q, prograde: false))
         let mid = 0.5 * (r1 + r2)
+
         func edge(_ lo0: Double, _ hi0: Double) -> Double {
             // lo has β² ≥ 0, hi may not
             var (lo, hi) = (lo0, hi0)
+
             if beta2(hi) >= 0.0 { return hi }
+
             for _ in 0..<100 {
                 let m = 0.5 * (lo + hi)
+
                 if beta2(m) >= 0.0 { lo = m } else { hi = m }
             }
+
             return lo
         }
+
         let (ra, rb) = (edge(mid, r1), edge(mid, r2))
         let half = n / 2
         var out: [SIMD2<Double>] = []
+
         out.reserveCapacity(2 * half)
+
         for sign in [1.0, -1.0] {
             for i in 0..<half {
                 // Cosine spacing crowds points towards the ends, where β changes fastest.
                 var u = 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(max(half - 1, 1)))
+
                 if sign < 0 { u = 1.0 - u }
+
                 let r = ra + (rb - ra) * u
                 out.append(SIMD2(-xi(r) / st, sign * max(beta2(r), 0.0).squareRoot()))
             }
         }
+
         return out
     }
 
@@ -275,6 +312,7 @@ public enum Kerr {
         let r2 = r * r
         let s = (r - q2).squareRoot()
         let d = (1.0 - 3.0 / r + (2.0 * q2 + 2.0 * a * s) / r2).squareRoot()
+
         return ((1.0 - 2.0 / r + (q2 + a * s) / r2) / d,
                 (s * (1.0 + a * a / r2) - a * (2.0 * r - q2) / r2) / d)
     }
@@ -285,6 +323,7 @@ public enum Kerr {
         let q2 = q * q
         let s = (r - q2).squareRoot()
         let d = r * r + a * s
+
         return (s / d, r * (4.0 * q2 - 3.0 * r) / (2.0 * s * d * d))
     }
 
@@ -297,6 +336,7 @@ public enum Kerr {
         let a2 = a * a
         let f = (2.0 * r - q * q) * r2 / (r2 * r2 + a2 * x.z * x.z)
         let l = V3((r * x.x + a * x.y) / (r2 + a2), (r * x.y - a * x.x) / (r2 + a2), x.z / r)
+
         return (f, l, r)
     }
 
@@ -312,6 +352,7 @@ public enum Kerr {
         let (f, l, _) = ksFL(x, a: a, q: q)
         let l4 = V4(sig, l.x, l.y, l.z)
         var g = M4(f * l4[0] * l4, f * l4[1] * l4, f * l4[2] * l4, f * l4[3] * l4)
+
         g.r0[0] -= 1.0
         g.r1[1] += 1.0
         g.r2[2] += 1.0
@@ -321,11 +362,13 @@ public enum Kerr {
 
     public static func dot(_ g: M4, _ u: V4, _ v: V4) -> Double {
         var s = 0.0
+
         for m in 0..<4 {
             for n in 0..<4 {
                 s += g[m][n] * u[m] * v[n]
             }
         }
+
         return s
     }
 
@@ -338,10 +381,13 @@ public enum Kerr {
     public struct Frame: Sendable {
         /// Timelike leg, future-directed in the T chart. The physical 4-velocity is `-u`.
         public var u: V4
+
         /// Spatial legs (three), close to the coordinate x, y, z axes far from the hole.
         public var e: [V4]
+
         /// Physical angular velocity dφ/dt the observer is forced to have (0 when it can hover).
         public var omega: Double
+
         public init(u: V4, e: [V4], omega: Double) { (self.u, self.e, self.omega) = (u, e, omega) }
     }
 
@@ -363,26 +409,35 @@ public enum Kerr {
         let cos2 = min((x.z / r) * (x.z / r), 1.0)
         let sigma = r2 + a2 * cos2
         let delta = r2 - 2.0 * r + a2 + q2
+
         // Frame-dragging angular velocity of the ZAMO (physical sign, + for a > 0).
         let zamo = a * (2.0 * r - q2) / ((r2 + a2) * (r2 + a2) - delta * a2 * (1.0 - cos2))
+
         // g_tt = −(1 − (2r − q²)/Σ): static observers exist only outside the ergosurface
         // ((2r − q²)/Σ = 1). Hover as a static observer until close to it, then blend into
         // the zero-angular-momentum frame before ∂_t goes null.
         let s = smoothstep(0.8, 0.97, (2.0 * r - q2) / sigma)
         let omega = s * zamo
+
         // ∂_T + Ω̃ ∂_φ with Ω̃ = −ω, ∂_φ = (0, −y, x, 0).
         var u = V4(1.0, omega * x.y, -omega * x.x, 0.0)
+
         u *= 1.0 / (-dot(g, u, u)).squareRoot()
         var e: [V4] = []
+
         for i in 0..<3 {
             var v = V4.zero
+
             v[i + 1] = 1.0
             v += dot(g, v, u) * u
+
             for prev in e {
                 v -= dot(g, v, prev) * prev
             }
+
             e.append(v * (1.0 / dot(g, v, v).squareRoot()))
         }
+
         return Frame(u: u, e: e, omega: omega)
     }
 
@@ -413,23 +468,28 @@ public enum Kerr {
         let pl = -sig * pt + l.x * p.x + l.y * p.y + l.z * p.z
         let dx = p - f * pl * l
         let dt = -pt + sig * f * pl
+
         // ∇r
         let gr = V3(r2 * r * x.x * invS, r2 * r * x.y * invS, r * x.z * ra * invS)
+
         // ∇f
         let k = (6.0 * r2 - 2.0 * q2 * r - 4.0 * r2 * r * f) * invS
         let gf = V3(k * gr.x, k * gr.y, k * gr.z - 2.0 * a2 * x.z * f * invS)
+
         // (∂_i l_j) p_j
         let c = (x.x * p.x + x.y * p.y) * invRa - 2.0 * r * (l.x * p.x + l.y * p.y) * invRa - x.z * p.z / r2
         let dlp = V3(c * gr.x + (r * p.x - a * p.y) * invRa,
                      c * gr.y + (a * p.x + r * p.y) * invRa,
                      c * gr.z + p.z / r)
         let dp = 0.5 * pl * pl * gf + f * pl * dlp
+
         return (dx, dp, dt)
     }
 
     public static func hamiltonian(_ x: V3, _ p: V3, pt: Double, a: Double, q: Double = 0) -> Double {
         let (f, l, _) = ksFL(x, a: a, q: q)
         let pl = -pt + l.x * p.x + l.y * p.y + l.z * p.z
+
         return 0.5 * (-pt * pt + p.x * p.x + p.y * p.y + p.z * p.z - f * pl * pl)
     }
 
@@ -441,6 +501,7 @@ public enum Kerr {
     public static func lowerS(_ x: V3, _ k: V4, a: Double, q: Double = 0, sig: Double) -> (pt: Double, p: V3) {
         let (f, l, _) = ksFL(x, a: a, q: q)
         let lk = sig * k[0] + l.x * k[1] + l.y * k[2] + l.z * k[3]
+
         return (-k[0] + sig * f * lk, V3(k[1], k[2], k[3]) + f * lk * l)
     }
 
@@ -458,14 +519,17 @@ public enum Kerr {
     /// from the wrong orbit; here η is `efficiency(a:q:j:)`, identical for a ≥ 0.)
     public static func diskPeakTemperature(a: Double, q: Double = 0, mSun: Double, mdotEdd: Double, j: Double) -> Double {
         let rIn = isco(a: a, q: q)
+
         // Efficiency, including the work done by an inner-edge torque.
         let eta = efficiency(a: a, q: q, j: j)
         var peak = 0.0
         var r = rIn
+
         while r < 40.0 * rIn {
             peak = max(peak, diskFlux(r, a: a, q: q, j: j))
             r *= 1.002
         }
+
         return pow(peak * mdotEdd / (eta * mSun) * 1.0169e32, 0.25)
     }
 
@@ -488,16 +552,20 @@ public enum Kerr {
         let (wi, wr) = (1.0 / ri.squareRoot(), 1.0 / r.squareRoot())
         let panels = 8
         var integral = 0.0
+
         for k in 0..<panels {
             let (t0, t1) = (Double(k) / Double(panels), Double(k + 1) / Double(panels))
             let (hi, lo) = (wi - (wi - wr) * t0 * t0, wi - (wi - wr) * t1 * t1)
+
             for (x, w) in zip(gl16.nodes, gl16.weights) {
                 let ww = 0.5 * (hi + lo) + 0.5 * (hi - lo) * x
                 let s = 1.0 / (ww * ww)
                 let ls = circularEL(s, a: a, q: q).l
+
                 integral += 0.5 * (hi - lo) * w * circularOmega(s, a: a, q: q).dOmega * ls * ls * 2.0 / (ww * ww * ww)
             }
         }
+
         return (e - om * l) * l - (ei - oi * li) * li + integral
     }
 
@@ -510,25 +578,34 @@ public enum Kerr {
     public static func pageThorneFlux(_ r: Double, a: Double, q: Double = 0) -> Double {
         // Signed: the same closed form holds for a disk counter-rotating with the hole.
         let a = clampSpin(a, q)
+
         if q != 0 {
             let ri = isco(a: a, q: q)
+
             if r <= ri { return 0.0 }
+
             let (e, l) = circularEL(r, a: a, q: q)
             let (om, dom) = circularOmega(r, a: a, q: q)
             let em = e - om * l
+
             return -dom / (4.0 * Double.pi * r * em * em) * noviThorneIntegral(r, ri: ri, a: a, q: q)
         }
+
         let x0 = isco(a: a).squareRoot()
         let x = r.squareRoot()
+
         if x <= x0 { return 0.0 }
+
         let th = acos(a) / 3.0
         let pi3 = Double.pi / 3.0
         let x1 = 2.0 * cos(th - pi3)
         let x2 = 2.0 * cos(th + pi3)
         let x3 = -2.0 * cos(th)
+
         func term(_ xi: Double, _ xj: Double, _ xk: Double) -> Double {
             3.0 * (xi - a) * (xi - a) / (xi * (xi - xj) * (xi - xk)) * log((x - xi) / (x0 - xi))
         }
+
         let bracket = x - x0 - 1.5 * a * log(x / x0) - term(x1, x2, x3) - term(x2, x1, x3) - term(x3, x1, x2)
         return 3.0 / (8.0 * Double.pi) * bracket / (pow(x, 4) * (x * x * x - 3.0 * x + 2.0 * a))
     }
@@ -540,6 +617,7 @@ public enum Kerr {
         let (f, l, _) = ksFL(x, a: a, q: q)
         let l4 = V4(-sig, l.x, l.y, l.z)
         var g = M4(-f * l4[0] * l4, -f * l4[1] * l4, -f * l4[2] * l4, -f * l4[3] * l4)
+
         g.r0[0] -= 1.0
         g.r1[1] += 1.0
         g.r2[2] += 1.0
@@ -552,28 +630,37 @@ public enum Kerr {
     public static func christoffelS(_ x: V3, a: Double, q: Double = 0, sig: Double) -> Gamma {
         let h = 1e-5 * (1.0 + max(abs(x.x), abs(x.y), abs(x.z), 0.0))
         var dg = [M4](repeating: M4(), count: 4) // dg[k][m][n] = ∂_k g_mn
+
         for k in 1..<4 {
             var (xp, xm) = (x, x)
+
             xp[k - 1] += h
             xm[k - 1] -= h
+
             let (gp, gm) = (metricS(xp, a: a, q: q, sig: sig), metricS(xm, a: a, q: q, sig: sig))
+
             for m in 0..<4 {
                 dg[k][m] = (gp[m] - gm[m]) / (2.0 * h)
             }
         }
+
         let gi = inverseS(x, a: a, q: q, sig: sig)
         var out = Gamma()
+
         for mu in 0..<4 {
             for al in 0..<4 {
                 for be in 0..<4 {
                     var s = 0.0
+
                     for nu in 0..<4 {
                         s += 0.5 * gi[mu][nu] * (dg[al][nu][be] + dg[be][nu][al] - dg[nu][al][be])
                     }
+
                     out[mu, al, be] = s
                 }
             }
         }
+
         return out
     }
 
@@ -581,6 +668,7 @@ public enum Kerr {
     /// differences) starting at `x`: dv^μ = −Γ^μ_αβ dx^α v^β, second order (midpoint).
     public static func transportS(_ x: V3, dx: V4, v: V4, a: Double, q: Double = 0, sig: Double) -> V4 {
         var vs = [v]
+
         transportManyS(x, dx: dx, vs: &vs, a: a, q: q, sig: sig)
         return vs[0]
     }
@@ -589,23 +677,30 @@ public enum Kerr {
     public static func transportManyS(_ x: V3, dx: V4, vs: inout [V4], a: Double, q: Double = 0, sig: Double) {
         func apply(_ g: Gamma, _ v: V4) -> V4 {
             var d = V4.zero
+
             for mu in 0..<4 {
                 var s = 0.0
+
                 for al in 0..<4 {
                     for be in 0..<4 {
                         s += g[mu, al, be] * dx[al] * v[be]
                     }
                 }
+
                 d[mu] = -s
             }
+
             return d
         }
+
         let g0 = christoffelS(x, a: a, q: q, sig: sig)
         let gm = christoffelS(V3(x.x + 0.5 * dx[1], x.y + 0.5 * dx[2], x.z + 0.5 * dx[3]), a: a, q: q, sig: sig)
+
         for i in vs.indices {
             let v = vs[i]
             let k1 = apply(g0, v)
             let k2 = apply(gm, v + 0.5 * k1)
+
             vs[i] = v + k2
         }
     }
@@ -618,48 +713,64 @@ public enum Kerr {
         let h = 1e-4 * (1.0 + max(abs(x.x), abs(x.y), abs(x.z), 0.0))
         let g0 = christoffelS(x, a: a, q: q, sig: sig)
         var dgam = [Gamma](repeating: Gamma(), count: 4) // dgam[k][mu, al, be] = ∂_k Γ^mu_al be
+
         for k in 1..<4 {
             var (xp, xm) = (x, x)
+
             xp[k - 1] += h
             xm[k - 1] -= h
+
             let (gp, gm) = (christoffelS(xp, a: a, q: q, sig: sig), christoffelS(xm, a: a, q: q, sig: sig))
+
             for i in 0..<64 {
                 dgam[k].c[i] = (gp.c[i] - gm.c[i]) / (2.0 * h)
             }
         }
+
         // R^ρ_σμν = ∂_μ Γ^ρ_νσ − ∂_ν Γ^ρ_μσ + Γ^ρ_μλ Γ^λ_νσ − Γ^ρ_νλ Γ^λ_μσ.
         func riem(_ rho: Int, _ sg: Int, _ mu: Int, _ nu: Int) -> Double {
             var r = dgam[mu][rho, nu, sg] - dgam[nu][rho, mu, sg]
+
             for l in 0..<4 {
                 r += g0[rho, mu, l] * g0[l, nu, sg] - g0[rho, nu, l] * g0[l, mu, sg]
             }
+
             return r
         }
+
         // E^ρ_ν = R^ρ_σμν u^σ u^μ, then E_ij = e_i · E e_j.
         var ev = M4()
+
         for rho in 0..<4 {
             for nu in 0..<4 {
                 var sum = 0.0
+
                 for sg in 0..<4 {
                     for mu in 0..<4 where u[sg] != 0.0 && u[mu] != 0.0 {
                         sum += riem(rho, sg, mu, nu) * u[sg] * u[mu]
                     }
                 }
+
                 // R^ρ_σμν u^σ u^μ = −R^ρ_{σ ν μ} u^σ u^μ: the sign of E_ij = R_{iαjβ}u^α u^β.
                 ev[rho][nu] = -sum
             }
         }
+
         let g = metricS(x, a: a, q: q, sig: sig)
         var out = [[Double]](repeating: [0, 0, 0], count: 3)
+
         for i in 0..<3 {
             for j in 0..<3 {
                 var w = V4.zero
+
                 for rho in 0..<4 {
                     w[rho] = (ev[rho] * e[j]).sum()
                 }
+
                 out[i][j] = dot(g, e[i], w)
             }
         }
+
         return out
     }
 
@@ -669,14 +780,18 @@ public enum Kerr {
         let q = (m[0][0] + m[1][1] + m[2][2]) / 3.0
         let p2 = (m[0][0] - q) * (m[0][0] - q) + (m[1][1] - q) * (m[1][1] - q) + (m[2][2] - q) * (m[2][2] - q) + 2.0 * p1
         let p = (p2 / 6.0).squareRoot()
+
         if p < 1e-300 { return V3(q, q, q) }
+
         func b(_ i: Int, _ j: Int) -> Double { (m[i][j] - (i == j ? q : 0.0)) / p }
+
         let det = b(0, 0) * (b(1, 1) * b(2, 2) - b(1, 2) * b(2, 1))
             - b(0, 1) * (b(1, 0) * b(2, 2) - b(1, 2) * b(2, 0))
             + b(0, 2) * (b(1, 0) * b(2, 1) - b(1, 1) * b(2, 0))
         let phi = acos(min(max(det / 2.0, -1.0), 1.0)) / 3.0
         let e1 = q + 2.0 * p * cos(phi)
         let e3 = q + 2.0 * p * cos(phi + 2.0 * Double.pi / 3.0)
+
         return V3(e3, 3.0 * q - e1 - e3, e1)
     }
 
@@ -699,12 +814,15 @@ public enum Kerr {
     public static func torqueFlux(_ r: Double, a: Double, q: Double = 0, j: Double) -> Double {
         let a = clampSpin(a, q)
         let ri = isco(a: a, q: q)
+
         if r <= ri || j == 0.0 { return 0.0 }
+
         let (ei, li) = circularEL(ri, a: a, q: q)
         let oi = circularOmega(ri, a: a, q: q).omega
         let (e, l) = circularEL(r, a: a, q: q)
         let (om, dom) = circularOmega(r, a: a, q: q)
         let em = e - om * l
+
         return -dom / (4.0 * Double.pi * r * em * em) * (ei - oi * li) * j * li
     }
 
@@ -717,6 +835,7 @@ public enum Kerr {
     public static func efficiency(a: Double, q: Double = 0, j: Double) -> Double {
         let ri = isco(a: a, q: q)
         let (e, l) = circularEL(ri, a: a, q: q)
+
         return 1.0 - e + j * l * keplerOmega(ri, a: a, q: q)
     }
 
@@ -729,6 +848,7 @@ public enum Kerr {
     public static func ssOpticalDepth(_ r: Double, a: Double, q: Double = 0, mdotEdd: Double, alpha: Double, j: Double) -> Double {
         let ri = isco(a: a, q: q)
         let jr = max(1.0 - (1.0 - j) * (ri / max(r, ri)).squareRoot(), 1e-6)
+
         return 8.0 * efficiency(a: a, q: q, j: j) * pow(r, 1.5) / (27.0 * alpha * mdotEdd * jr)
     }
 
@@ -736,6 +856,7 @@ public enum Kerr {
     public static func ssThickness(_ r: Double, a: Double, q: Double = 0, mdotEdd: Double, j: Double) -> Double {
         let ri = isco(a: a, q: q)
         let jr = max(1.0 - (1.0 - j) * (ri / max(r, ri)).squareRoot(), 0.0)
+
         return 1.5 * mdotEdd / efficiency(a: a, q: q, j: j) * jr / r
     }
 
@@ -744,12 +865,15 @@ public enum Kerr {
     /// u^r = −√R / r², R = (E(r² + a²) − aL)² − Δ(r² + (L − aE)²), Δ = r² − 2r + a² + q².
     public static func plungeUr(_ r: Double, a: Double, q: Double = 0) -> Double {
         let ri = isco(a: a, q: q)
+
         if r >= ri { return 0.0 }
+
         let (e, l) = circularEL(ri, a: a, q: q)
         let (r2, a2) = (r * r, a * a)
         let delta = r2 - 2.0 * r + a2 + q * q
         let aa = e * (r2 + a2) - a * l
         let lae = l - a * e
+
         return -max(aa * aa - delta * (r2 + lae * lae), 0.0).squareRoot() / r2
     }
 
@@ -762,7 +886,9 @@ public enum Kerr {
     public static func plungeTemperature(_ r: Double, a: Double, q: Double = 0) -> Double {
         let drift = 0.01
         let ri = isco(a: a, q: q)
+
         if r >= ri { return 1.0 }
+
         return cbrt((ri * drift) / (r * (abs(plungeUr(r, a: a, q: q)) + drift)))
     }
 }

@@ -2,10 +2,12 @@
 static inline float rKS(float3 p) { float q = dot(p, p) - A * A; return sqrt(0.5 * (q + sqrt(q * q + 4.0 * A * A * p.z * p.z))); }
 static inline float depth(float r) {   // optical depth through the disc, top to bottom: thins out at both ends
     float t = mix(TAUP * min(TAU, 1.0), TAU, exp(-max(RIN - r, 0.0) / 0.3)) * rim(r);   // (no disc, no plunging gas either)
+
     if (RTR > RIN * 1.0001) {   // inside the thin disc: a hot flow, thin to electron scattering, τ ≈ 12 ṁ/α (r/R_S)^−½ (Narayan & Yi 1995), α = 0.3
         float hot = 40.0 * MDOT * rsqrt(max(0.5 * r, 1.0));
         t = mix(min(t, hot), t, smoothstep(0.9 * RTR, RTR, r));
     }
+
     return t;
 }
 
@@ -21,12 +23,17 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
     threadgroup float Ls[8][33];   // L[0] is the highest
     int W = int(out.get_width()), D = int(out.get_depth()), N = D / 2, k = int(tid.x); uint H = out.get_height(), row = tg.x * tpg.y + tid.y, side = tg.y;
     bool live = k < N && row < H;
+
     threadgroup float *L = Ls[tid.y];
+
     if (live) { L[k] = 1.0; if (k == N - 1) L[N] = 1.0; }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
     float dl = RSPAN / float(W), dz = 8.0 / float(D);
+
     for (int x = 0; x < W; x++) {
         float next = 1.0;
+
         if (live) {
             float r = exp(RLO + (float(x) + 0.5) * dl), Hs = hr(r) * swellAt(r, (float(row) + 0.5) / float(H) * 2.0 * M_PI_F, swell) * r;   // (its own thickness: swellAt)
             float down = min(dl * LAMP / Hs / dz, 8.0), full = r > RIN ? 0.5 * depth(r) / Hs * dl : 0.0;
@@ -34,10 +41,13 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
             float from = mix(a < 0 ? 1.0 : L[a], a + 1 < 0 ? 1.0 : L[a + 1], at - float(a));
             uint3 c = uint3(x, row, side == 0 ? D - 1 - k : k);
             float n = 0.5 * gasMap.read(c, level).x + 0.25 * (gasMap.read(uint3(x, (row + 1) % H, c.z), level).x + gasMap.read(uint3(x, (row + H - 1) % H, c.z), level).x), pass = full > 0.0 ? exp(-full * layer(z) * n * sqrt(r * r + h * h)) : 1.0;
+
             out.write(float4(0.3 * from * pass + 0.7 * pow(from * pass, 0.3)), c);   // (what the surface soaks up, it passes on: that gets much deeper)
             next = from * pass * pass;
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
         if (live) L[k] = next;
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }

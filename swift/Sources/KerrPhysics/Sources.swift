@@ -11,14 +11,17 @@ import Foundation
 public enum Sources {
     /// One parsec in cm.
     public static let parsec: Double = 3.085_677_6e18
+
     /// Micro-arcseconds per radian.
     public static let uasPerRad: Double = 180.0 / Double.pi * 3600.0 * 1e6
 
     public struct Value: Sendable {
         public var v: Double
+
         /// True if measured; false if assumed or model-dependent.
         public var measured: Bool
         public var note: String
+
         public init(v: Double, measured: Bool, note: String) { (self.v, self.measured, self.note) = (v, measured, note) }
     }
 
@@ -28,26 +31,32 @@ public enum Sources {
     public struct Source: Sendable {
         public var name: String
         public var blurb: String
+
         /// Mass in suns, distance in parsecs, dimensionless spin, inclination in degrees
         /// (between the spin axis and the line of sight).
         public var mass: Value
         public var distance: Value
         public var spin: Value
         public var incl: Value
+
         /// 1 thin disk, 3 hot flow, 0 none.
         public var disk: UInt8
+
         /// Thin disk: accretion rate in Eddington units and colour correction.
         public var mdot: Value
         public var fcol: Double
+
         /// Hot flow: electron density at r = 1 M (cm⁻³), R_high and jet strength.
         public var ne0: Double
         public var rHigh: Double
         public var jet: Double
+
         /// Ring diameter the EHT measured (µas) and its 1σ error, if imaged.
         public var ring: (diameter: Double, error: Double)?
         /// Hot flow: plasma β in the midplane. Magnetically arrested discs, which the EHT's polarimetry favours for M87*
         /// (2021 paper VIII), hold β of order unity near the hole (McKinney, Tchekhovskoy & Blandford 2012); 10 otherwise.
         public var beta0: Double = 10
+
         /// Magnetic flux the gas carries onto the hole, φ = Φ/√(Ṁ r_g² c) (KerrPhysics Jet): 47 for a magnetically arrested disc
         public var flux: Double = 0
     }
@@ -146,6 +155,7 @@ public enum Sources {
         let c = Kerr.criticalCurve(a: spin, q: q, thetaO: fmax(inclDeg * Double.pi / 180.0, 1e-3), n: 720)
         let n = Double(c.count)
         let cx = c.reduce(0.0) { $0 + $1.x } / n
+
         return 2.0 * c.reduce(0.0) { $0 + (($1.x - cx) * ($1.x - cx) + $1.y * $1.y).squareRoot() } / n
     }
 
@@ -153,6 +163,7 @@ public enum Sources {
     /// FWHM in M). As the EHT sees it: 1000 M away, a 200 µas field and a 20 µas beam.
     public static func camera(_ src: Source, eht: Bool) -> (r: Double, incl: Double, fov: Double, beam: Double) {
         let tg = thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v)
+
         if eht && src.disk == 3 {
             let r = 1000.0
             return (r, src.incl.v, (200.0 / tg / r) * 180.0 / Double.pi, 20.0 / tg)
@@ -167,6 +178,7 @@ public enum Sources {
     public static func rendererSettings(_ src: Source, eht: Bool, q: Double = 0) -> [(String, Double)] {
         let cam = camera(src, eht: eht)
         var v: [(String, Double)] = [("spin", src.spin.v), ("charge", q), ("disk", Double(src.disk)), ("mass", src.mass.v), ("shift", 1.0), ("fov", cam.fov), ("beam", cam.beam)]
+
         switch src.disk {
         case 1:
             v.append(("fcol", src.fcol))
@@ -176,6 +188,7 @@ public enum Sources {
         default:
             break
         }
+
         return v
     }
 
@@ -186,10 +199,12 @@ public enum Sources {
         public var cy: Double = 0
         public var diameter: Double = 0
         public var width: Double = 0
+
         /// Brightness asymmetry |∫I e^{iφ}| / ∫I around the ring (0 = even, 1 = a point),
         /// and the angle of its brightest side, degrees anticlockwise from up.
         public var asymmetry: Double = 0
         public var angle: Double = 0
+
         public init() {}
     }
 
@@ -197,9 +212,11 @@ public enum Sources {
         if x < 0.0 || y < 0.0 || x > Double(w - 1) || y > Double(h - 1) {
             return 0.0
         }
+
         let (x0, y0) = (Int(x.rounded(.down)), Int(y.rounded(.down)))
         let (x1, y1) = (min(x0 + 1, w - 1), min(y0 + 1, h - 1))
         let (fx, fy) = (x - Double(x0), y - Double(y0))
+
         func p(_ i: Int, _ j: Int) -> Double { Double(img[j * w + i]) }
         return (p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx) * (1.0 - fy) + (p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx) * fy
     }
@@ -214,25 +231,32 @@ public enum Sources {
     static func peaks(_ img: [Float], _ w: Int, _ h: Int, _ cx: Double, _ cy: Double, _ rmax: Double) -> [Double]? {
         let n = Int(rmax.rounded(.up)) * 2
         var out: [Double] = []
+
         out.reserveCapacity(angles)
         var top = 0.0
+
         for k in 0..<angles {
             let phi = Double(k) / Double(angles) * 2.0 * Double.pi
             let (dx, dy) = (-sin(phi), cos(phi))
             var (best, at) = (0.0, 0.0)
+
             for i in 1..<max(n, 1) {
                 let r = Double(i) * 0.5
                 let v = sample(img, w, h, cx + r * dx, cy + r * dy)
+
                 if v > best {
                     (best, at) = (v, r)
                 }
             }
+
             if best <= 0.0 || at < 2.0 {
                 return nil
             }
+
             top += best / Double(angles)
             out.append(at)
         }
+
         return sample(img, w, h, cx, cy) < 0.8 * top ? out : nil
     }
 
@@ -240,6 +264,7 @@ public enum Sources {
     static func spread(_ p: [Double]) -> Double {
         let n = Double(p.count)
         let mean = p.reduce(0, +) / n
+
         return p.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) } / n / (mean * mean)
     }
 
@@ -247,24 +272,30 @@ public enum Sources {
     /// from which the radial peaks are most nearly equidistant.
     public static func fitRing(_ img: [Float], width w: Int, height h: Int) -> RingFit? {
         let rmax = 0.48 * Double(min(w, h))
+
         // Start from the brightness centroid (inside a ring, even a lopsided one), or
         // failing that the best point of a coarse grid.
         var (sx, sy, sw) = (0.0, 0.0, 0.0)
+
         for j in 0..<h {
             for i in 0..<w {
                 let v = Double(max(img[j * w + i], 0))
                 (sx, sy, sw) = (sx + v * Double(i), sy + v * Double(j), sw + v)
             }
         }
+
         if sw <= 0.0 {
             return nil
         }
+
         var start = [(sx / sw, sy / sw)]
+
         for j in 1..<12 {
             for i in 1..<12 {
                 start.append((Double(i) / 12.0 * Double(w), Double(j) / 12.0 * Double(h)))
             }
         }
+
         var found: (Double, Double, Double)?
         for (x, y) in start {
             if let p = peaks(img, w, h, x, y, rmax) {
@@ -272,59 +303,82 @@ public enum Sources {
                 break
             }
         }
+
         guard var (cx, cy, best) = found else { return nil }
+
         var step = 0.08 * Double(min(w, h))
+
         while step > 0.25 {
             var moved = false
+
             for (dx, dy) in [(step, 0.0), (-step, 0.0), (0.0, step), (0.0, -step)] {
                 if let p = peaks(img, w, h, cx + dx, cy + dy, rmax) {
                     let s = spread(p)
+
                     if s < best {
                         (best, cx, cy, moved) = (s, cx + dx, cy + dy, true)
                     }
                 }
             }
+
             if !moved {
                 step *= 0.5
             }
         }
+
         guard let p = peaks(img, w, h, cx, cy, rmax) else { return nil }
+
         let r0 = p.reduce(0, +) / Double(p.count)
+
         // Width: mean full width at half maximum of the radial profiles; asymmetry from
         // the brightness along the ring, integrated across its width.
         var (width, sum, re, im) = (0.0, 0.0, 0.0, 0.0)
+
         for (k, rk) in p.enumerated() {
             let phi = Double(k) / Double(angles) * 2.0 * Double.pi
             let (dx, dy) = (-sin(phi), cos(phi))
+
             func at(_ r: Double) -> Double { sample(img, w, h, cx + r * dx, cy + r * dy) }
+
             let top = at(rk)
             var (lo, hi) = (rk, rk)
+
             while lo > 0.5 && at(lo) > 0.5 * top {
                 lo -= 0.25
             }
+
             while hi < rmax && at(hi) > 0.5 * top {
                 hi += 0.25
             }
+
             width += hi - lo
+
             var band = 0.0
             var r = lo
+
             while r <= hi {
                 band += at(r) * r
                 r += 0.25
             }
+
             sum += band
             re += band * cos(phi)
             im += band * sin(phi)
         }
+
         var f = RingFit()
+
         f.cx = cx
         f.cy = cy
         f.diameter = 2.0 * r0
         f.width = width / Double(angles)
         f.asymmetry = (re * re + im * im).squareRoot() / sum
+
         var ang = atan2(im, re) * 180.0 / Double.pi
         ang = ang.truncatingRemainder(dividingBy: 360.0)
+
         if ang < 0 { ang += 360.0 }
+
         f.angle = ang
         return f
     }

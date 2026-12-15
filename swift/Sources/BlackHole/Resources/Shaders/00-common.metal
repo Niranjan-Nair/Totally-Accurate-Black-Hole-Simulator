@@ -35,16 +35,20 @@ struct Flow { float dt, time, rmin, dl, rh, beta, isco, cs, force, alpha, field,
 // see beam), and the light of whatever lies beyond them. The pieces are kept together for all the rays, as many as each has (most of a
 // picture can have none or one: room for a few in every pixel's record would mostly go unused).
 struct Piece { short a[3], b[3]; half pa[3], pb[3]; half len; ushort foot; half ta, tb; };   // ta, tb: coordinate time at either end, M (< 0: before now)
+
 // They are kept as the points where they begin and end: one piece's end is the next one's start, the very same numbers, wherever the
 // ray goes on through the gas, so that point is kept once (18 bytes a piece instead of 32; where the ray leaves the gas and comes back,
 // the two ends are both kept). from: whether a piece starts at this point; len: its length.
 struct Point { short x[3]; half p[3]; half t; half len; uchar foot, from; };
 struct Rec { half em[3]; half tr; uint more[3]; uint spread; half jet[3]; half pad; };   // jet: the jets' light in front of the disc (XYZ)   // spread: see spreadOf   // more: where its points are, in up to three runs of up to CHUNK (start × 16 + how many)
+
 constant int CHUNK = 15, RUNS = 3;   // (each run starts with the last one's last point: 42 pieces at most, more than a fall through a see-through disc takes)
 #define POS (32000.0 / (ROUT + 6.0))   // position units per M
 
 constant float3x3 XYZ2RGB = float3x3(float3(3.2406, -0.9689, 0.0557), float3(-1.5372, 1.8758, -0.2040), float3(-0.4986, 0.0415, 1.0570));
+
 static inline bool bad(float x) { return (as_type<uint>(x) & 0x7fffffffu) >= 0x7f800000u; }   // NaN or ∞, fast-math proof
+
 // ─────────────────────────── noise ───────────────────────────
 static inline uint hu(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 static inline float h21(uint2 p, uint s) { return float(hu(p.x * 1597334677u ^ hu(p.y ^ s * 3812015801u))) / 4294967295.0; }

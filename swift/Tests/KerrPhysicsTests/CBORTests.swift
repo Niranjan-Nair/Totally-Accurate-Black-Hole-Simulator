@@ -11,20 +11,28 @@ final class CBORTests: XCTestCase {
             (.double(3.4028234663852886e+38), "fa7f7fffff"), (.double(1e300), "fb7e37e43c8800759c"), (.double(5.960464477539063e-8), "f90001"), (.double(0.00006103515625), "f90400"), (.double(-4), "f9c400"), (.double(-4.1), "fbc010666666666666"),
             (.bool(false), "f4"), (.bool(true), "f5"), (.null, "f6"), (.text(""), "60"), (.text("IETF"), "6449455446"), (.text("\u{6c34}"), "63e6b0b4"),
             (.array([.int(1), .array([.int(2), .int(3)])]), "8201820203"), (.map(["a": .int(1), "b": .array([.int(2), .int(3)])]), "a26161016162820203")]
+
         for (v, h) in cases { XCTAssertEqual(v.bytes, hex(h), h); XCTAssertEqual(try CBOR(hex(h)), v, h) }
     }
+
     func testEveryHalfSurvives() throws {
         for h in UInt16.min...UInt16.max where h & 0x7C00 != 0x7C00 { XCTAssertEqual(CBOR.half(Float(CBOR.wide(h))), h) }
     }
+
     func testDoublesComeBackExactly() throws {
         var g = SystemRandomNumberGenerator()
+
         for _ in 0..<20000 { let x = Double(bitPattern: g.next()); if x.isFinite { XCTAssertEqual(try CBOR(CBOR.double(x).bytes), .double(x)) } }
     }
+
     /// Cut short, or with bytes changed: an error or another value, never a crash
     func testDamagedFiles() {
         let good = CBOR.map(["name": .text("Gargantua"), "a": .array([.double(0.998), .bool(true)]), "n": .int(70000)]).bytes
+
         for n in 0..<good.count { XCTAssertThrowsError(try CBOR(Array(good.prefix(n)))) }
+
         XCTAssertThrowsError(try CBOR(good + [0]))
+
         for i in good.indices { for v in UInt8.min...UInt8.max { var b = good; b[i] = v; _ = try? CBOR(b) } }
         for s in ["9bffffffffffffffff", "7b7fffffffffffffff61", "bbffffffffffffffff", "5f", "ff", String(repeating: "81", count: 5000)] { XCTAssertThrowsError(try CBOR(hex(s))) }
     }

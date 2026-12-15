@@ -19,10 +19,13 @@ public enum Transfer {
     /// One segment: absorption α and source S at the near and far ends, and its length.
     public static func segment(glow: inout Double, clear: inout Double, a0: Double, s0: Double, a1: Double, s1: Double, len: Double) {
         let dt = logMean(a0, a1) * len
+
         if dt <= 0.0 {
             return
         }
+
         let e = exp(-dt)
+
         if dt > 1.0 {
             // Unresolved: one step crosses a whole optical depth, typically from empty
             // space into opaque gas. Linear interpolation would credit the empty end;
@@ -33,6 +36,7 @@ public enum Transfer {
             let lin = dt > 1e-4 ? (1.0 - e * (1.0 + dt)) / dt : 0.5 * dt
             glow += clear * (s0 * (1.0 - e) + (s1 - s0) * lin)
         }
+
         clear *= e
     }
 
@@ -41,6 +45,7 @@ public enum Transfer {
         if a <= 0.0 || b <= 0.0 {
             return 0.0
         }
+
         let r = b / a
         return abs(r - 1.0) < 1e-3 ? 0.5 * (a + b) : (b - a) / log(r)
     }

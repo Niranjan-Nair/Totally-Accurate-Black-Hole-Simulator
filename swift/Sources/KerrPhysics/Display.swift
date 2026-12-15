@@ -18,14 +18,18 @@ public enum Display {
     /// degrees from it: ∫ PSF dΩ, with dΩ = 2π θ dθ in steradians.
     public static func scatteredBetween(_ lo: Double, _ hi: Double) -> Double {
         let (lo, hi) = (max(lo, 0.1), min(hi, 100.0))
+
         if hi <= lo {
             return 0.0
         }
+
         let p = 0.5
         let deg = Double.pi / 180.0
         let k = 2.0 * Double.pi * (deg * deg)
+
         // Antiderivative of PSF(θ) θ.
         let prim = { (t: Double) -> Double in -10.0 / t + 5.0 * log(t) + 0.1 * p * t + 0.0025 * p * t * t / 2.0 }
+
         return k * (prim(hi) - prim(lo))
     }
 
@@ -56,6 +60,7 @@ public enum Display {
             let r = levelRadiusPx(k) * pixelDeg
             let lo = k == 0 ? 0.1 : 0.5 * r
             let hi = k + 1 == levels ? max(r, 30.0) : r
+
             return scatteredBetween(lo, hi)
         }
     }

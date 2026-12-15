@@ -6,13 +6,16 @@ import Foundation
 public enum Accretion {
     // cgs
     static let G = 6.674e-8, c = 2.998e10, mSun = 1.989e33, year = 3.156e7
+
     /// Electron-scattering opacity of ionised hydrogen, cm² g⁻¹ (the usual Eddington limit's)
     public static let kappaES = 0.4
+
     /// Viscosity parameter of hot, two-temperature flows (Narayan, Mahadevan & Quataert 1998 use 0.1–0.3; 0.3 here)
     public static let alphaHot = 0.3
 
     /// Eddington luminosity, erg s⁻¹: radiation pressure on electrons balances gravity on protons
     public static func eddingtonLuminosity(mSun m: Double) -> Double { 4 * .pi * G * m * mSun * c / kappaES }
+
     /// Ṁ_Edd ≡ L_Edd / (0.1 c²), M☉ yr⁻¹: the scale ṁ is measured in (Narayan & Yi 1995's convention)
     public static func eddingtonRate(mSun m: Double) -> Double { eddingtonLuminosity(mSun: m) / (0.1 * c * c) * year / mSun }
 
@@ -45,20 +48,26 @@ public enum Accretion {
         let mdot = max(supply, 0) / eddingtonRate(mSun: m), rin = Kerr.isco(a: a, q: q)
         let crit = criticalRate(r: rin)
         var rtr: Double
+
         if mdot >= crit { rtr = rin }
         else {   // beyond 10³ R_S, ṁ_crit ∝ r^−½: the radius where it has fallen to ṁ
             rtr = max(2e3 * (crit / max(mdot, 1e-300)) * (crit / max(mdot, 1e-300)), 2e3)
+
             if rtr > rOut { rtr = .infinity }
         }
+
         let thin = rtr.isFinite ? (rtr <= rin * 1.0001 ? Kerr.efficiency(a: a, q: q, j: j) : 1 - Kerr.circularEL(rtr, a: a, q: q).e) : 0
         let inner = Kerr.efficiency(a: a, q: q, j: 0) - thin   // what the hot flow inside is given
         var eff = thin + max(inner, 0) * min(1, mdot / crit)
         let mdotCgs = max(supply, 0) * mSun / year, LE = eddingtonLuminosity(mSun: m)
+
         // Fed faster than its own light lets it shine, a disc can't: inside the radius where its luminosity would pass Eddington's, the
         // light's pressure blows part of the gas off and the rest carries its heat in with it, so L = L_Edd (1 + ln(L₀/L_Edd)) for the
         // luminosity L₀ it would have had (Shakura & Sunyaev 1973; Poutanen et al. 2007)
         let L0 = eff * mdotCgs * c * c
+
         if L0 > LE { eff *= LE * (1 + log(L0 / LE)) / L0 }
+
         let L = eff * mdotCgs * c * c
         return State(mdot: mdot, truncation: rtr, efficiency: eff, luminosity: L, eddington: L / LE, isco: rin)
     }
@@ -69,9 +78,12 @@ public enum Accretion {
     /// (Abramowicz et al. 1988) and H/R saturates near 0.3–0.5; this caps it at `cap`.
     public static func thickness(_ s: State, a: Double, q: Double = 0, floor: Double = 0.005, cap: Double = 0.3) -> Double {
         guard s.thinDisc else { return floor }
+
         let rin = s.truncation, mE = s.mdot / 0.1   // Ṁc²/L_Edd = ṁ / 0.1 (ṁ is in units of L_Edd / 0.1c²)
+
         // J(r)/r is greatest at r = 9/4 r_in, where J = 1/3
         let hr = 1.5 * mE * (1.0 / 3.0) / (2.25 * rin)
+
         return min(max(hr, floor), cap)
     }
 
@@ -92,22 +104,30 @@ public enum Accretion {
         let mdot = supply * mSun / year, J = max(1 - (rIn / r).squareRoot(), 1e-6)
         let K = mdot * J * om / (3 * .pi * alpha)              // Σ c_s² (from νΣ)
         let D = 3 * G * M * mdot * J / (8 * .pi * R * R * R), sb = 5.6704e-5, arad = 7.5657e-15, kmu = 1.380649e-16 / (0.615 * 1.6726e-24)
+
         func temp(_ sig: Double, _ rho: Double) -> Double {   // T_c⁴ = 3κΣD/4σ, κ depends on T: bisection in ln T
             var lo = log(10.0), hi = log(1e9)
+
             for _ in 0..<60 {
                 let t = exp(0.5 * (lo + hi)), kap = kappaES + 5e24 * rho * pow(t, -3.5)
+
                 if pow(t, 4) > 3 * kap * sig * D / (4 * sb) { hi = 0.5 * (lo + hi) } else { lo = 0.5 * (lo + hi) }
             }
+
             return exp(0.5 * (lo + hi))
         }
+
         func residual(_ lnSig: Double) -> (Double, Double, Double, Double) {
             let sig = exp(lnSig), cs2 = K / sig, H = cs2.squareRoot() / om, rho = sig / H, t = temp(sig, rho)
             return (rho * cs2 - (rho * kmu * t + arad * pow(t, 4) / 3), t, H, cs2)
         }
+
         // more Σ, less c_s² from the viscosity but hotter and denser: the pressure needed and the pressure there cross once
         var lo = log(1e-3), hi = log(1e9)
+
         guard residual(lo).0 > 0, residual(hi).0 < 0 else { return nil }
         for _ in 0..<80 { let mid = 0.5 * (lo + hi); if residual(mid).0 > 0 { lo = mid } else { hi = mid } }
+
         let (_, t, H, cs2) = residual(0.5 * (lo + hi)), sig = exp(0.5 * (lo + hi))
         return (sig, t, H / R, cs2.squareRoot() * om / (.pi * G * sig))
     }
@@ -118,31 +138,43 @@ public enum Accretion {
         // (bracketed in steps of ×2, then bisected to 0.1% as before: ~18 vertical-structure solves, not ~120. Toomre's Q of the
         // α-disc falls monotonically outward past its first crossing; a test checks this finds the same radius as the ×1.05 walk)
         let rin = Kerr.isco(a: a, q: q)
+
         func sg(_ r: Double) -> Bool { if let t = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha) { return t.q < 1 }; return false }
         var prev = 20.0 / 1.05, r = 20.0
+
         while r < 1e7 {
             if sg(r) {
                 var lo = max(prev, 20.0 / 1.05), hi = r
+
                 if lo >= hi || sg(lo) { return selfGravityRadiusWalk(supply: supply, mSun: m, a: a, q: q, alpha: alpha) }   // (not bracketed: the old walk)
                 while hi / lo > 1.001 { let mid = (lo * hi).squareRoot(); if sg(mid) { hi = mid } else { lo = mid } }
+
                 return hi
             }
+
             prev = r; r *= 2
         }
+
         return .infinity
     }
+
     /// The walk outward in steps of ×1.05 it replaced: kept to check it against
     static func selfGravityRadiusWalk(supply: Double, mSun m: Double, a: Double, q: Double = 0, alpha: Double = 0.1) -> Double {
         let rin = Kerr.isco(a: a, q: q)
         var r = 20.0
+
         while r < 1e7 {
             if let s = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha), s.q < 1 {
                 var lo = r / 1.05, hi = r   // (to 0.1%)
+
                 for _ in 0..<20 { let mid = (lo * hi).squareRoot(); if let t = ring(r: mid, supply: supply, mSun: m, rIn: rin, alpha: alpha), t.q < 1 { hi = mid } else { lo = mid } }
+
                 return hi
             }
+
             r *= 1.05
         }
+
         return .infinity
     }
 

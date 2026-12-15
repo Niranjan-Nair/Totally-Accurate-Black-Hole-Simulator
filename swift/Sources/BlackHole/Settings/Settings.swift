@@ -12,10 +12,12 @@ struct Settings: Codable, Equatable {
     var mass = 1e8                // M☉ (Gargantua: 100 million Suns)
     var light = 2.5e-6            // luminosity / Eddington (with the mass, this sets the disc's temperature: here a warm golden white)
     var supply = 0.0              // gas reaching the hole, M☉ per year: with it, KerrPhysics Accretion sets the brightness and the flow; 0: set by hand
+
     // a hot-flow preset's measured feeding (ṁ, Eddington units), with the mass and brightness it was set with: while those are
     // unchanged and the supply is off, it sets the flow's state (where the thin disc starts, if anywhere), as a supply would
     var fed = [Double]()
     var flux = 0.0                // magnetic flux that gas carries onto the hole, φ = Φ/√(Ṁ r_g² c): with spin, KerrPhysics Jet sets the jets
+
     // the disc
     var edge = 30.0               // outer edge, M (the most the model allows)
     var height = 0.02             // scale height / radius of the gas (as thin as the model allows)
@@ -28,6 +30,7 @@ struct Settings: Codable, Equatable {
     var ragged = 0.6              // how far the outer edge wanders in and out, M
     var speed = 12.0              // simulated time, M per second
     var shadows = 0.6             // how deep the shadows are that clouds cast in the corona's light, 0–1
+
     // the gas dynamics (from the Rust simulator): the large scale of the disc, under the turbulence above
     var flow = 1.0                // how much of the simulated flow's over-density shows (0: none, 1: all of it)
     var stir = 1.0                // strength of the stirring that stands in for the magnetorotational instability
@@ -40,9 +43,11 @@ struct Settings: Codable, Equatable {
     var epicycles = false         // true: the fluid's gravity gives Kerr's epicyclic frequencies and shear exactly (flowGrav), at the cost of steps up to 2.5× shorter round a fast-spinning hole
     var fargo = true              // orbital advection (Masset 2000): steps set by the gas's motion relative to its orbit, not by the orbit
     var plunge = false            // simulate the gas inside the innermost stable orbit too (its fast fall sets a step ~2.5× shorter)
+
     // the disc's temperature (from the Rust simulator)
     var torque = 0.1              // stress at the inner edge (Agol & Krolik 2000), in units of the ISCO's; 0: Novikov–Thorne's zero-torque edge
     var returning = true          // heat the disc with its own light that the hole bends back onto it
+
     // ── the hot flow: a radio picture of a hot, thick flow, as the Event Horizon Telescope sees M87* and Sgr A* ──
     var hot = false
     var hotMass = 6.6e10     // M☉: the scale of the flow (its density and field, in physical units)
@@ -61,6 +66,7 @@ struct Settings: Codable, Equatable {
     var tbRef = 1.0e11       // K: the brightness temperature shown as white
     var fcol = 0.0                // colour correction f = T_colour / T_eff; 0: from each ring's temperature (Done et al. 2012)
     var band = 1.0                // observing band, as its frequency over the visible's (Planck depends on ν/T only)
+
     // the picture
     var tint = 0.0                // colours stretched to tell temperatures apart, where they would all look blue (0 = as the eye would see it)
     var flare = 0.7               // bright light smeared sideways, as widescreen lenses do
@@ -76,27 +82,34 @@ struct Settings: Codable, Equatable {
     private static var sgCache: (key: [Double], r: Double)?
     static func selfGravity(_ supply: Double, _ mass: Double, _ a: Double, _ q: Double) -> Double {   // (a tenth of a second: kept)
         let key = [supply, mass, a, q]
+
         if let c = sgCache, c.key == key { return c.r }
+
         let r = Accretion.selfGravityRadius(supply: supply, mSun: mass, a: a, q: q); sgCache = (key, r); return r
     }
+
     /// A thin disc's thickness and opacity at accretion rate `mdot` (Ṁc²/L_Edd), from Shakura & Sunyaev's radiation-pressure
     /// region (KerrPhysics Kerr.ssThickness, ssOpticalDepth): the most H/R, and the least optical depth top to bottom, over the inner
     /// 100 M, each within what the model draws (H/R 0.005–0.3, opacity 1–40: beyond 40 the disc looks the same, solid).
     static func thinShape(mdot: Double, a: Double, q: Double, j: Double, alpha: Double) -> (height: Double, depth: Double) {
         let ri = Kerr.isco(a: a, q: q), eta = Kerr.efficiency(a: a, q: q, j: j), l = mdot * eta   // (they take L/L_Edd = η Ṁc²/L_Edd)
         var hr = 0.0, tau = Double.infinity, r = ri * 1.01
+
         while r < 100 {
             hr = max(hr, Kerr.ssThickness(r, a: a, q: q, mdotEdd: l, j: j))
             tau = min(tau, 2 * Kerr.ssOpticalDepth(r, a: a, q: q, mdotEdd: l, alpha: alpha, j: j))
             r *= 1.02
         }
+
         return (min(max(hr, 0.005), 0.3), min(max(tau, 1), 40))
     }
 
     var holeFlux: Double {
         guard supply > 0 else { return Jet.holeFlux(carried: flux, thinHR: nil) }
+
         let st = Accretion.state(supply: supply, mSun: mass, a: spin, q: charge, j: torque, rOut: edge)
         let reaches = st.thinDisc && st.truncation <= Kerr.isco(a: spin, q: charge) * 1.0001
+
         return Jet.holeFlux(carried: flux, thinHR: reaches ? Accretion.thickness(st, a: spin, q: charge, cap: 1) : nil)
     }
 
@@ -104,17 +117,23 @@ struct Settings: Codable, Equatable {
     var sane: Settings {
         var s = self
         s.spin = min(max(spin, -Settings.maxSpin), Settings.maxSpin); s.charge = min(max(charge, 0), 0.999 * sqrt(1 - s.spin * s.spin))   // (negative spin: the hole turns against the disc)
+
         if supply > 0 {   // the light follows from how much gas arrives (Ṁ = light · L_Edd / η c², as Kerr.diskPeakTemperature takes it)
             let st = Accretion.state(supply: supply, mSun: mass, a: s.spin, q: s.charge, j: torque, rOut: edge)
+
             s.light = min(st.mdot * Kerr.efficiency(a: s.spin, q: s.charge, j: torque) / 0.1, st.hotFlow ? 10 : st.eddington)   // (past Eddington: as bright as it gets)
             s.height = Accretion.thickness(st, a: s.spin, q: s.charge, cap: 0.3)   // (slim discs, up to H/R ≈ 0.3: Abramowicz et al. 1988)
+
             if st.thinDisc { s.depth = Settings.thinShape(mdot: st.mdot / 0.1, a: s.spin, q: s.charge, j: torque, alpha: alpha).depth }   // (its opacity too)
+
             // the hot flow, if there is one, as dense as the gas falling in makes it: the renderer's profile goes as r^−1.1 (as GRMHD fits
             // do), so it is matched to the self-similar ADAF's at 10 M
             s.hotMass = mass; s.ne0 = Accretion.hotDensity(mdot: st.mdot, mSun: mass, r: 10) * pow(10, 1.1)
+
             // the disc ends where its own gravity takes over (Toomre Q < 1) and it breaks up into stars, if that is nearer than its edge
             if st.thinDisc { s.edge = min(edge, max(Settings.selfGravity(supply, mass, s.spin, s.charge), 12)) }
         }
+
         s.edge = min(max(s.edge, 12), 1000); s.height = min(max(s.height, 0.005), 0.3)   // (s.: what the supply set above, not the slider's)
         s.fov = min(max(fov, hot ? 0.5 : 15), 120)   // (a radio telescope's view of a hole far away is narrow)
         return s

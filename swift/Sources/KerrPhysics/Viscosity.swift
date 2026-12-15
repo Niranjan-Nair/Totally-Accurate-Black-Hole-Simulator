@@ -15,6 +15,7 @@ public enum Viscosity {
                                 omL: Double, omR: Double, rL: Double, rR: Double, rf: Double) -> Double {
         let nu = alpha * cs * cs / omF
         let dom = (omR - omL) / (rR - rL)
+
         return -nu * 0.5 * (sigL + sigR) * rf * rf * dom
     }
 }

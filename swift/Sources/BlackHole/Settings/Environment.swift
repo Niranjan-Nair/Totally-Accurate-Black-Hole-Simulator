@@ -4,6 +4,7 @@ import Foundation
 
 enum Env {
     private static let values = ProcessInfo.processInfo.environment
+
     /// Whether the variable is set at all
     static func isSet(_ name: String) -> Bool { values[name] != nil }
     static func string(_ name: String) -> String? { values[name] }

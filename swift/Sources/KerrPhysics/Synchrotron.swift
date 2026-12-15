@@ -23,6 +23,7 @@ public enum Synchrotron {
     public static let mp: Double = 1.672_621_9e-24
     public static let kb: Double = 1.380_649e-16
     public static let h: Double = 6.626_070_15e-27
+
     /// Gravitational radius GM/c² of one solar mass, cm.
     public static let rgSun: Double = 1.476_625e5
 
@@ -32,19 +33,23 @@ public enum Synchrotron {
     public static func k2(_ x: Double) -> Double {
         let k0: Double
         let k1: Double
+
         if x <= 2.0 {
             let t = (x / 3.75) * (x / 3.75)
             let i0 = 1.0 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * (0.0360768 + t * 0.0045813)))))
             let i1 = x * (0.5 + t * (0.87890594 + t * (0.51498869 + t * (0.15084934 + t * (0.02658733 + t * (0.00301532 + t * 0.00032411))))))
             let y = x * x / 4.0
+
             k0 = -log(x / 2.0) * i0 + (-0.57721566 + y * (0.42278420 + y * (0.23069756 + y * (0.03488590 + y * (0.00262698 + y * (0.00010750 + y * 0.0000074))))))
             k1 = log(x / 2.0) * i1 + (1.0 / x) * (1.0 + y * (0.15443144 + y * (-0.67278579 + y * (-0.18156897 + y * (-0.01919402 + y * (-0.00110404 + y * (-0.00004686)))))))
         } else {
             let y = 2.0 / x
             let ex = exp(-x) / x.squareRoot()
+
             k0 = ex * (1.25331414 + y * (-0.07832358 + y * (0.02189568 + y * (-0.01062446 + y * (0.00587872 + y * (-0.00251540 + y * 0.00053208))))))
             k1 = ex * (1.25331414 + y * (0.23498619 + y * (-0.03655620 + y * (0.01504268 + y * (-0.00780353 + y * (0.00325614 + y * (-0.00068245)))))))
         }
+
         return k0 + 2.0 * k1 / x
     }
 
@@ -58,6 +63,7 @@ public enum Synchrotron {
         let nuc = e * b / (2.0 * Double.pi * me * c)
         let x = 2.0 * nu / (3.0 * nuc * theta * theta)
         let m = 4.0505 / pow(x, 1.0 / 6.0) * (1.0 + 0.40 / pow(x, 0.25) + 0.5316 / x.squareRoot()) * exp(-1.8899 * cbrt(x))
+
         return n * e * e * nu / (3.0.squareRoot() * c * k2(1.0 / theta)) * m
     }
 
@@ -92,22 +98,28 @@ public enum Synchrotron {
     public struct Plasma: Sendable {
         /// Electron density, cm⁻³.
         public var n: Double
+
         /// Field strength, G.
         public var b: Double
+
         /// Electron temperature Θ_e = kT_e/(m_e c²).
         public var thetaE: Double
+
         public init(n: Double, b: Double, thetaE: Double) { (self.n, self.b, self.thetaE) = (n, b, thetaE) }
     }
 
     public struct Flow: Sendable {
         /// Density at r = 1 M in the midplane, cm⁻³.
         public var n0: Double
+
         /// Thickness H/r.
         public var h: Double
+
         /// Plasma beta in the midplane.
         public var beta0: Double
         public var rHigh: Double
         public var rLow: Double
+
         /// Horizon radius (sets the jet funnel).
         public var rh: Double
 
@@ -123,19 +135,23 @@ public enum Synchrotron {
 
         public func plasma(r: Double, z: Double) -> Plasma {
             let s = z / (h * r)
+
             // The funnel inside the jet wall is nearly empty (in GRMHD it is magnetically
             // dominated and kept at the density floor).
             let rc = fmax(r * r - z * z, 0.0).squareRoot()
             let w = Synchrotron.funnelWall(z: z, rh: rh)
             let n = n0 * pow(r, -1.1) * exp(-0.5 * s * s) * Synchrotron.smoothstep(0.8 * w, 1.2 * w, rc)
+
             // Above the disk the field gains on the gas: β falls with height, to below 1
             // in the corona (0.3 here; GRMHD coronae and funnel walls reach 0.1–1).
             let beta = fmax(beta0 * exp(-s * s), fmin(0.3, beta0))
             let thetaP = h * h / r
             let rr = Synchrotron.rBeta(beta, rHigh: rHigh, rLow: rLow)
             let thetaE = thetaP * (Synchrotron.mp / Synchrotron.me) / rr
+
             // Magnetic pressure B²/8π = n k (T_p + T_e) / β.
             let b = (8.0 * Double.pi * n * Synchrotron.mp * Synchrotron.c * Synchrotron.c * thetaP * (1.0 + 1.0 / rr) / beta).squareRoot()
+
             return Plasma(n: n, b: b, thetaE: thetaE)
         }
     }

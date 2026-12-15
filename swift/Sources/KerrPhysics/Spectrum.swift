@@ -20,6 +20,7 @@ public enum Spectrum {
         let x = 1.056 * lobe(nm, 599.8, 37.9, 31.0) + 0.362 * lobe(nm, 442.0, 16.0, 26.7) - 0.065 * lobe(nm, 501.1, 20.4, 26.2)
         let y = 0.821 * lobe(nm, 568.8, 46.9, 40.5) + 0.286 * lobe(nm, 530.9, 16.3, 31.1)
         let z = 1.217 * lobe(nm, 437.0, 11.8, 36.0) + 0.681 * lobe(nm, 459.0, 26.0, 13.8)
+
         return SIMD3(x, y, z)
     }
 
@@ -30,23 +31,30 @@ public enum Spectrum {
         let KB = 1.380_649e-23
         var xyz = SIMD3<Double>(repeating: 0)
         var nm: Double = 360.0
+
         while nm <= 830.0 {
             let l = nm * 1e-9
             let b = 2.0 * H * C * C / pow(l, 5) / (exp(H * C / (l * KB * t)) - 1.0)
+
             xyz += b * cmf(nm) * 1e-9
             nm += 1.0
         }
+
         var rgb = SIMD3<Double>(
             3.2406 * xyz[0] - 1.5372 * xyz[1] - 0.4986 * xyz[2],
             -0.9689 * xyz[0] + 1.8758 * xyz[1] + 0.0415 * xyz[2],
             0.0557 * xyz[0] - 0.2040 * xyz[1] + 1.0570 * xyz[2])
         let y = xyz[1]
+
         // Out-of-gamut (very red) colours: desaturate towards grey at constant luminance.
         let lo = min(rgb[0], rgb[1], rgb[2])
+
         if lo < 0.0 {
             let k = y / (y - lo)
+
             for i in 0..<3 { rgb[i] = y + (rgb[i] - y) * k }
         }
+
         return (rgb / y, log(y))
     }
 
@@ -64,6 +72,7 @@ public enum Spectrum {
         public var x0: Double
         public var x1: Double
         public var lnT: [Double]
+
         public init(x0: Double, x1: Double, lnT: [Double]) { self.x0 = x0; self.x1 = x1; self.lnT = lnT }
     }
 
@@ -72,18 +81,23 @@ public enum Spectrum {
             let c = blackbody(t).rgb
             return log(c[2] / c[0])
         }
+
         let (t0, t1) = (2500.0, 40000.0)
         let (x0, x1) = (xOf(t0), xOf(t1))
         let table = (0..<ctN).map { i -> Double in
             let x = x0 + (x1 - x0) * Double(i) / Double(ctN - 1)
             // Bisection in ln T.
             var (lo, hi) = (log(t0), log(t1))
+
             for _ in 0..<60 {
                 let mid = 0.5 * (lo + hi)
+
                 if xOf(exp(mid)) < x { lo = mid } else { hi = mid }
             }
+
             return 0.5 * (lo + hi)
         }
+
         return ColourTemperatureTable(x0: x0, x1: x1, lnT: table)
     }
 
@@ -92,6 +106,7 @@ public enum Spectrum {
         let x = log(max(rgb[2], 1e-6) / max(rgb[0], 1e-6))
         let f = min(max((x - x0) / (x1 - x0), 0.0), 1.0) * Double(ctN - 1)
         let i = min(Int(f), ctN - 2)
+
         return exp(t[i] + (t[i + 1] - t[i]) * (f - Double(i)))
     }
 
@@ -112,6 +127,7 @@ public enum Spectrum {
     /// where electron scattering dominates. The two upper branches meet within 2%.
     public static func colourCorrection(_ tEff: Double) -> Double {
         let KEV_PER_K = 8.617_333e-8
+
         if tEff < 3.0e4 {
             return 1.0
         } else if tEff < 1.0e5 {

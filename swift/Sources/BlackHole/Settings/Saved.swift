@@ -16,7 +16,9 @@ struct Preferences: Codable, Equatable {
 
 struct Wallpaper: Codable, Equatable, Identifiable {
     var id = UUID(), name: String, at: D3, yaw: Double, pitch: Double, look = Settings()
+
     init(_ name: String, _ f: Flight, _ look: Settings = Settings()) { self.name = name; at = f.P; yaw = f.yaw; pitch = f.pitch; self.look = look }
+
     var flight: Flight { var f = Flight(); f.P = at; f.yaw = yaw; f.pitch = pitch; return f }
 
     /// distance in M, height above the disc plane, and how far the camera looks to the left of the hole, in radians
@@ -25,12 +27,14 @@ struct Wallpaper: Codable, Equatable, Identifiable {
             ("Classic", 32, 0.06, 0), ("Angled", 40, 0.45, 0), ("From Above", 52, 1.2, 0), ("From Below", 30, -0.22, 0),
             ("Close-Up", 13, 0.3, 0.1), ("Off to the Left", 24, 0.3, -0.35), ("Distant", 60, 0.1, 0), ("App Default", Tuning.startDistance, Tuning.startTilt, 0)]
         var look = Settings(); look.grain35 = 0   // (it would flicker at a wallpaper's frame rate)
+
         return v.map { var f = Flight(dist: $0.1, tilt: $0.2); f.yaw += $0.3; return Wallpaper($0.0, f, look) }
     }
 }
 
 func over(_ a: Any, _ b: Any) -> Any {
     guard let a = a as? [String: Any], let b = b as? [String: Any] else { return b }
+
     return a.merging(b) { over($0, $1) }
 }
 
@@ -49,23 +53,31 @@ struct Saved: Codable, Equatable {
     /// What is on disk, over the defaults, so that settings added later don't invalidate an older file.
     static func load() -> Saved {
         var fresh = Saved()
+
         if let d = try? Data(contentsOf: file), let old = try? JSONSerialization.jsonObject(with: d), let e = try? JSONEncoder().encode(fresh), let base = try? JSONSerialization.jsonObject(with: e) {
             var all = over(base, old) as? [String: Any] ?? [:]
+
             if let walls = all["wallpapers"] as? [Any], let one = (base as? [String: Any])?["wallpapers"] as? [Any], let like = one.first { all["wallpapers"] = walls.map { over(like, $0) } }
             if let m = try? JSONSerialization.data(withJSONObject: all), let s = try? JSONDecoder().decode(Saved.self, from: m) { return s }
+
             try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent("settings (unreadable).json"))   // never lose someone's wallpapers
         }
+
         // the first time: keep the view that was chosen in earlier versions
         let d = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" ? UserDefaults.standard : UserDefaults(suiteName: "local.blackhole.wallpaper")
         let n = d?.integer(forKey: "view") ?? 0
+
         fresh.current = fresh.wallpapers[fresh.wallpapers.indices.contains(n) ? n : 0].id
         fresh.save()
         return fresh
     }
+
     func save() {
         try? FileManager.default.createDirectory(at: Saved.folder, withIntermediateDirectories: true)
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
+
         guard let d = try? e.encode(self) else { return }
+
         try? d.write(to: Saved.file, options: .atomic)
         DistributedNotificationCenter.default().postNotificationName(Saved.changed, object: "\(getpid())", userInfo: nil, deliverImmediately: true)
     }
