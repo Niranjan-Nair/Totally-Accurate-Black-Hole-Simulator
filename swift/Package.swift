@@ -22,7 +22,8 @@ var targets: [Target] = [
     .target(name: "KerrPhysics", dependencies: simd, path: "Sources/KerrPhysics",
             swiftSettings: [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))]),
     .executableTarget(name: "BlackHole", dependencies: ["KerrPhysics"] + simd + (vulkan ? ["MetalOnVulkan", "GPU"] : []), path: "Sources/BlackHole", exclude: others,
-                      resources: resources + [.copy("Resources/stars.bin"), .copy("Resources/milkyway.jpg")], swiftSettings: vulkan ? [.define("VULKAN")] : []),
+                      resources: resources + [.copy("Resources/stars.bin"), .copy("Resources/milkyway.jpg")], swiftSettings: vulkan ? [.define("VULKAN")] : [],
+                      linkerSettings: windows ? [.unsafeFlags(["\(Context.packageDirectory)/Icons/App.res"])] : []),   // (the icon, from scripts/icons.swift)
     .testTarget(name: "KerrPhysicsTests", dependencies: ["KerrPhysics"] + simd, path: "Tests/KerrPhysicsTests"),
 ]
 

@@ -4,7 +4,7 @@ The same physics, shaders, gas simulations and settings as on macOS, drawn throu
 
 ## Build and run
 
-Needs Windows 10 or 11 (64-bit), [Swift 6 for Windows](https://www.swift.org/install/windows/), and a graphics card whose driver has
+Needs Windows 10 or 11 (64-bit), [Swift 6.4 for Windows](https://www.swift.org/install/windows/), and a graphics card whose driver has
 Vulkan 1.3 (NVIDIA GTX 900, AMD RX 400, Intel Arc or 11th-generation graphics, or later, with an up-to-date driver). From `swift\`, in PowerShell:
 
     .\build.ps1         # makes the folder "Totally Accurate Black Hole Simulator", which can be copied to another PC
@@ -40,6 +40,8 @@ and compiles each kernel to SPIR-V. Run it after changing a shader, and commit w
     SLANGC=path/to/slangc scripts/vulkan-shaders.py
 
 What has no like in Slang is replaced by hand in the script's `PATCHES`. One that no longer matches the Metal code stops it.
+
+**The icon** is the Mac's, without its margin: `scripts/icons.swift` (on a Mac) saves it as `Icons/App.res`, which is linked into the program.
 
 **A setting added to the Mac's inspector** (`App/Inspector.swift`) has to be added to `Windows/Panel.swift` too.
 

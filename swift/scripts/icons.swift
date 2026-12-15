@@ -1,5 +1,5 @@
 // Draws the two apps' icons as vector shapes and saves them as Icons/App.icns and Icons/Wallpaper.icns, which build.sh copies into
-// the apps. Run it from swift/ after changing the drawing: swift scripts/icons.swift
+// the apps, and the app's as Icons/App.res, which Package.swift links into the Windows version. Run it from swift/ after changing the drawing: swift scripts/icons.swift
 import AppKit
 
 func colour(_ hex: Int) -> CGColor {
@@ -104,12 +104,24 @@ func wallpaper(_ c: CGContext) {
     hole(c, at: CGPoint(x: 512, y: 546), scale: 0.66)
 }
 
-func png(_ size: Int, _ draw: (CGContext) -> Void) -> Data {
+/// The app's as Windows has them: out to the edges, without the margin of Apple's grid.
+func windows(_ c: CGContext) {
+    c.translateBy(x: 512, y: 512)
+    c.scaleBy(x: 1024.0 / 824, y: 1024.0 / 824)
+    c.translateBy(x: -512, y: -512)
+    app(c)
+}
+
+func picture(_ size: Int, _ draw: (CGContext) -> Void) -> CGContext {
     let c = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     c.scaleBy(x: Double(size) / 1024, y: Double(size) / 1024)
     draw(c)
-    return NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!
+    return c
+}
+
+func png(_ size: Int, _ draw: (CGContext) -> Void) -> Data {
+    NSBitmapImageRep(cgImage: picture(size, draw).makeImage()!).representation(using: .png, properties: [:])!
 }
 
 func save(_ name: String, _ draw: (CGContext) -> Void) throws {
@@ -130,5 +142,75 @@ func save(_ name: String, _ draw: (CGContext) -> Void) throws {
     guard pack.terminationStatus == 0 else { fatalError("iconutil failed for \(name)") }
 }
 
+extension Data {
+    /// Adds numbers, lowest byte first.
+    mutating func add<T: FixedWidthInteger>(_ values: T...) {
+        for value in values { Swift.withUnsafeBytes(of: value.littleEndian) { append(contentsOf: $0) } }
+    }
+
+    mutating func align() { while count % 4 != 0 { append(0) } }
+}
+
+/// A picture as the bitmap that Windows' small icons are: blue, green, red and alpha, the bottom row first, then a mask that alpha replaces.
+func bitmap(_ size: Int, _ draw: (CGContext) -> Void) -> Data {
+    let c = picture(size, draw)
+    let pixels = c.data!.assumingMemoryBound(to: UInt8.self)
+    var data = Data()
+    data.add(UInt32(40), UInt32(size), UInt32(size * 2))   // (the height counts the mask)
+    data.add(UInt16(1), UInt16(32))
+    data.add(UInt32(0), 0, 0, 0, 0, 0)
+
+    for y in (0..<size).reversed() {
+        for x in 0..<size {
+            let p = pixels + y * c.bytesPerRow + x * 4
+            let alpha = Int(p[3])
+            for channel in [2, 1, 0] { data.append(alpha == 0 ? 0 : UInt8(min(Int(p[channel]) * 255 / alpha, 255))) }
+            data.append(p[3])
+        }
+    }
+
+    data.append(Data(count: (size + 31) / 32 * 4 * size))
+    return data
+}
+
+/// Saves a picture as a compiled Windows resource (.res): an icon at each size, and the group that lists them. GLFW gives the group
+/// of this name to its window, and Explorer shows a program's first.
+func saveResource(_ name: String, _ draw: (CGContext) -> Void) throws {
+    let sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+    var file = Data()
+    var group = Data()
+
+    func add(type: UInt16, name: [UInt16], _ data: Data) {
+        var header = Data()
+        header.add(0xFFFF as UInt16, type)
+        for unit in name { header.add(unit) }
+        header.align()
+        header.add(UInt32(0))
+        header.add(UInt16(0x1030), type == 0 ? 0 : 0x409)   // (movable, discardable; US English)
+        header.add(UInt32(0), 0)
+        file.add(UInt32(data.count), UInt32(header.count + 8))
+        file.append(header)
+        file.append(data)
+        file.align()
+    }
+
+    add(type: 0, name: [0xFFFF, 0], Data())   // (every .res starts with an empty one)
+    group.add(UInt16(0), 1, UInt16(sizes.count))
+
+    for (i, size) in sizes.enumerated() {
+        let data = size < 256 ? bitmap(size, draw) : png(size, draw)
+        let side = UInt8(size % 256)   // (0 stands for 256)
+        add(type: 3, name: [0xFFFF, UInt16(i + 1)], data)
+        group.add(side, side, 0, 0)
+        group.add(UInt16(1), 32)
+        group.add(UInt32(data.count))
+        group.add(UInt16(i + 1))
+    }
+
+    add(type: 14, name: Array("GLFW_ICON".utf16) + [0], group)
+    try file.write(to: URL(fileURLWithPath: "Icons/\(name).res"))
+}
+
 try save("App", app)
 try save("Wallpaper", wallpaper)
+try saveResource("App", windows)
