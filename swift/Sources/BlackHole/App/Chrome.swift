@@ -39,7 +39,7 @@ enum Action: String, CaseIterable {
     var help: String {
         ["pause": "Freezes the gas; you can still move around it", "fall": "Lets go: a free fall from here, through the horizon",
          "sling": "The manoeuvre from Interstellar, as a real free fall past the hole", "reset": "Goes back to the starting view",
-         "apple": "Lets go of an apple from where you are. Its fall, and how its light reaches you, are exact. Its size is not: it is drawn vastly bigger than an apple, and nothing heats or tears it"][rawValue]!
+         "apple": "Lets go of an apple from where you are. Its fall, and how its light reaches you, are exact. Its size is not: it is drawn vastly bigger than an apple. Tides tear it apart near holes of up to a few hundred Suns; nothing heats or slows it"][rawValue]!
     }
 }
 

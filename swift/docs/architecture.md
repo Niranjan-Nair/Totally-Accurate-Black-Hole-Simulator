@@ -13,7 +13,7 @@ The package has two modules and one test target:
 | Folder | What it holds | Depends on |
 |---|---|---|
 | `Settings/` | `Settings` (the hole, disc and picture), presets, `Preferences` and what is saved on disk, `.blackhole` files, fixed `Tuning` | KerrPhysics |
-| `Simulation/` | spacetime on the CPU (`Spacetime.swift`), the camera's `Flight`, the `Disc`'s temperature tables, the apple, the 3-D gas | Settings |
+| `Simulation/` | spacetime on the CPU (`Spacetime.swift`), the camera's `Flight`, the `Disc`'s temperature tables, the apple and how tides tear it, the 3-D gas | Settings |
 | `Rendering/` | `Renderer` (GPU stages), `RayCache`, `FlowGrid` (the 2-D gas), `Viewport` (the live picture), noise fields | Simulation, Settings |
 | `Resources/Shaders/` | the Metal code, in thirteen files joined in name order | |
 | `Resources/Gas3D/` | the 3-D gas models' Metal code, each compiled on its own | |

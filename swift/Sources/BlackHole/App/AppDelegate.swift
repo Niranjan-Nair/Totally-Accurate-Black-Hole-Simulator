@@ -89,8 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         if let a = renderer.apples.last {   // (where it is now, in the chart's time; it is seen where it was when its light left)
-            let r = a.radius(at: renderer.appleTime), RH = renderer.disc.RH
-            s.append(Fact("Apple", r.map { $0 > RH ? String(format: "%.1f M", $0) : "Inside the event horizon" } ?? (a.crossed == nil ? "Gone" : "Inside the event horizon")))
+            let r = a.radius(at: renderer.appleTime), RH = renderer.disc.RH, torn = a.strain.map { renderer.appleTime >= $0.broke } ?? false
+            s.append(Fact("Apple", r.map { $0 > RH ? String(format: "%.1f M", $0) + (torn ? "  ·  torn apart" : "") : "Inside the event horizon" } ?? (a.crossed == nil ? "Gone" : "Inside the event horizon")))
         }
         if viewport.paused { s.append(Fact("Disc", "Paused")) }
 

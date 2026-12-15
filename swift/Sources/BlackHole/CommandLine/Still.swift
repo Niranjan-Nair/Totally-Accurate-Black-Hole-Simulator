@@ -240,6 +240,12 @@ final class Still {
             if let x = renderer.apples.last {
                 let e = x.errors()
                 print(String(format: "apple: radius %.2f M, let go at r = %.2f M, %@; now %@   (path: %d steps, |u·u + 1| ≤ %.1e, axes ≤ %.1e)", x.size, rKS(x.path[0].x), x.crossed.map { String(format: "at the horizon after %.1f M (%.2f M of its own time)", $0 - x.born, x.path.first { rKS($0.x) < renderer.disc.RH * 1.02 }?.tau ?? 0) } ?? "never at the horizon", x.radius(at: 0).map { String(format: "r = %.2f M", $0) } ?? "past the end of its path", x.path.count, e.unit, e.axes))
+
+                if let s = x.strain {
+                    let at = x.path.first { $0.t >= s.broke }!, horizon = x.path.firstIndex { rKS($0.x) < renderer.disc.RH * 1.02 } ?? x.path.count - 1
+                    let k = horizon * (AppleStrain.knots - 1) / (x.path.count - 1), row = s.table[k * AppleStrain.row]
+                    print(String(format: "torn apart at r = %.2f M; at the horizon broken %d times over, reaching %.1f radii, drawn at %.2f of its size", rKS(at.x), Int(row.z), row.y, row.x))
+                }
             }
         }
 

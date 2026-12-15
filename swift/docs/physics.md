@@ -39,7 +39,15 @@ Q lets go of an apple from where the viewer is (`Simulation/Apple.swift`, `11-ap
   meets it where it was when the light left, in its own rest frame. Its lensed images, slowing, reddening and fading at the horizon
   follow.
 - Not real: its size (0.4 M at most, taken as small next to the curvature), a lamp that goes with it so that its dark side shows, and
-  that nothing heats, tears or slows it. It casts no shadow on the disc and doesn't disturb it.
+  that nothing heats or slows it. It casts no shadow on the disc and doesn't disturb it.
+- Tides tear it apart (`KerrPhysics/Breakup.swift`, `Simulation/AppleStrain.swift`) where they outdo the flesh of a real apple: 8 cm
+  across, 850 kg/m³, 0.13 MPa (fresh Braeburns: Tu & De Baerdemaeker 1996). That is ½ρλL² = strength, λ the tidal tensor's strongest
+  pull: some 240 km from a hole of ten Suns; beyond some 230 Suns, not before the horizon. The pieces break in turn, each half as big
+  at four times the tide, five times over (32,768 pieces). Their drift is geodesic deviation from rest, tested against the exact
+  radial fall.
+- The torn apple is the real, tiny one magnified. Left out: at the size drawn, the stream would bend along its orbit; pieces don't
+  push on each other or turn; small ones are no stronger than large. It is never drawn longer than r/2 each way: past that the
+  magnification falls. One that breaks doesn't tumble (its whole fall takes under a second).
 - Only the pixels it may be seen in are traced again, found by following each 8 × 8 tile's beam of light.
 - Checks: `--apple M[,M…]`, `--applefrom dist,tilt,φ`, `--alltiles` (every pixel searched: the same picture). With no spin, it takes
   98.66 M of its own time from 20.1 M to the horizon (98.67 exactly, for a fall from rest).

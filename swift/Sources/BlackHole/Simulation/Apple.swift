@@ -1,6 +1,6 @@
 // An apple, let go from where the viewer is. It falls freely: a timelike geodesic of the same spacetime the light goes through, starting
-// with the viewer's own velocity, worked out in double precision. It keeps its shape and is not heated, torn or slowed by anything (a
-// real one would be vaporised by a bright disc, and torn apart near a small hole). Drawn far bigger than an apple is: a true one next to
+// with the viewer's own velocity, worked out in double precision. Near a small hole tides tear it apart (AppleStrain.swift). Nothing heats
+// or slows it (a bright disc would vaporise a real one, and a dense one stop it). Drawn far bigger than an apple is: a true one next to
 // a hole of millions of Suns would be some 10⁻¹¹ of a pixel.
 // How it is seen is worked out on the GPU (Shaders.metal, "the apple"): each ray meets it where it was when the light left it.
 import Foundation
@@ -10,13 +10,14 @@ import KerrPhysics
 
 struct Apple {
     static let most = 4, entries = 1024, knots = 96      // at once; table entries over the time that can be seen; moments its light is worked out at
-    static let spin = 2 * Double.pi / 40                 // it tumbles: a turn every 40 M of its own time
+    private static let spin = 2 * Double.pi / 40         // it tumbles: a turn every 40 M of its own time
 
     /// A moment of the fall: place, time (Kerr–Schild, regular across the horizon), velocity, and three axes carried along without turning
     struct Moment { var t = 0.0, tau = 0.0, x = D3(), p = D3(), e = (D4(), D4(), D4()) }
 
     private(set) var path: [Moment] = []
     private(set) var pt = 0.0, size = 0.0, crossed: Double?, top = 0.0   // size: its radius, M; crossed: when it got to the horizon; top: the furthest out it gets
+    private(set) var strain: AppleStrain?                // how it comes apart, if it does
     var born: Double { path[0].t }
     var ends: Double { path[path.count - 1].t }
 
@@ -47,6 +48,8 @@ struct Apple {
         path = [m]
         fall(RH)
         guard path.count > 2, path.allSatisfy({ $0.t.isFinite && $0.x.x.isFinite && $0.e.0.x.isFinite }) else { return nil }
+
+        strain = AppleStrain(path, pt: pt, size: size)
     }
 
     static func velocity(_ x: D3, _ p: D3, _ pt: Double) -> D4 {
@@ -123,7 +126,7 @@ struct Apple {
             m = go(go(go(go(m, a, h / 6), b, h / 3), c, h / 3), d, h / 6)
             m.tau = path[path.count - 1].tau + h
             Apple.square(&m, pt)
-            guard m.t.isFinite else { break }
+            guard m.t.isFinite && m.x.x.isFinite && m.e.0.x.isFinite else { break }   // (deep inside, close to the inner horizon)
 
             path.append(m)
             top = max(top, rKS(m.x))
@@ -192,8 +195,11 @@ struct Apple {
     }
 
     func info(now: Double, back: Double) -> Info {
-        Info(when: SIMD4(Float(-back), Float(back / Double(Apple.entries - 1)), Float(max(born - now, -back)), Float(ends - now)),
-             what: SIMD4(Float(size), Float(Apple.spin), Float(5500 * settings.band), Float(top)), axis: SIMD4<Float>(simd_normalize(SIMD4(0.30, 0.90, 0.25, 0)) as SIMD4<Float>))
+        // (near the small holes that break it, all this lasts under a second, and an apple just let go hardly turns in it)
+        let turning = strain == nil ? Apple.spin : 0
+
+        return Info(when: SIMD4(Float(-back), Float(back / Double(Apple.entries - 1)), Float(max(born - now, -back)), Float(ends - now)),
+             what: SIMD4(Float(size), Float(turning), Float(5500 * settings.band), Float(top)), axis: SIMD4(simd_normalize(SIMD3<Float>(0.30, 0.90, 0.25)), strain == nil ? 0 : 1))
     }
 
     /// How far the path strays from what it should be: |u·u + 1| and the axes' worst mismatch, over the whole of it (--applecheck)

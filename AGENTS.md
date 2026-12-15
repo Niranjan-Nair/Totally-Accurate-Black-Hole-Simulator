@@ -52,7 +52,7 @@ From `swift/`:
 
     swift build -c release                # must build without new warnings
     swift test                            # the physics tests must all pass
-    scripts/regression.sh                 # 24 reference stills and reports, against HEAD
+    scripts/regression.sh                 # 25 reference stills and reports, against HEAD
 
 Rendering is deterministic, so `scripts/regression.sh [BASE]` compares the working tree with a commit byte for byte: every picture,
 exported file and printed number.

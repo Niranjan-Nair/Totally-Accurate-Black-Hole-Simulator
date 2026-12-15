@@ -3,7 +3,7 @@
 #
 #   scripts/regression.sh [BASE]     BASE: a commit, branch or tag (default: HEAD)
 #
-# The base is built in a temporary git worktree, the working tree as it is. Each build renders the same 24 cases (presets, the
+# The base is built in a temporary git worktree, the working tree as it is. Each build renders the same 25 cases (presets, the
 # radio view and its measurements, falls, apples, the gas checks, file export and import); pictures must be identical, and so must
 # every printed line except timings. Rendering is deterministic, so any difference is a real change: in the picture, the physics or
 # the numbers. A refactor must pass this; a change meant to alter the picture should alter only what it means to.
@@ -19,7 +19,8 @@ PKG=${PWD#$REPO/}   # this package's folder within the repository
 
 echo "Building $BASE…"
 git worktree add --detach "$WORK/base" "$BASE" >/dev/null
-trap 'git worktree remove --force "$WORK/base" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+keep=   # (set when something differs: the outputs stay, to be looked at)
+trap 'git worktree remove --force "$WORK/base" >/dev/null 2>&1 || true; [ -n "$keep" ] || rm -rf "$WORK"' EXIT
 (cd "$WORK/base/$PKG" && swift build -c release --product BlackHole >/dev/null)
 echo "Building the working tree…"
 swift build -c release --product BlackHole >/dev/null
@@ -38,6 +39,7 @@ render() {   # render BINARY OUTDIR
   run --render @.png $S --quasar
   run --render @.png $S --look '{"fieldLines":true,"spin":-0.9,"charge":0.3}'
   run --render @.png $S --apple 20,45 --applefrom 30,0.3,2
+  run --render @.png $S --apple 100 --applefrom 20,0.5,1.57 --look '{"mass":10,"light":1e-9}'
   run --render @.png $S --fall 3
   run --render @.png $S --slingshot 4
   run --render @.png $S --dist 60 --tilt 0.05 --yaw 0.2 --pitch -0.1 --speed 0.6 --time 3
@@ -69,5 +71,4 @@ for f in "$WORK"/before/*.txt; do
     echo "differs: ${f:t} (see ${f:t:r}.diff)"; bad=1
   fi
 done
-if [ $bad = 0 ]; then echo "Identical: every picture, file and printed line (but timings)."; else echo "Outputs: $WORK"; exit 1; fi
-rm -rf "$WORK/before" "$WORK/after" "$WORK"/*.diff
+if [ $bad = 0 ]; then echo "Identical: every picture, file and printed line (but timings)."; else keep=1; echo "Outputs: $WORK"; exit 1; fi

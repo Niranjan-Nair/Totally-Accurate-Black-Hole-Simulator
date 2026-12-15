@@ -4,7 +4,7 @@
 // horizon all come of themselves. Close by, the ray is taken into the apple's own rest frame, where the apple has its own shape and
 // the ray is a straight line: its contraction, and the turn its motion gives it to the eye (Terrell 1959), come with that.
 struct AppleMoment { float4 x, v, u, e1, e2, e3; };   // place and light-table slot; velocity dx/dt and own time; 4-velocity; its axes, covariant (t, x, y, z)
-struct AppleInfo { float4 when, what, axis; };         // table start, spacing, when let go, when its path ends (M from now); radius, spin, its lamp's temperature, furthest out; spin's axis
+struct AppleInfo { float4 when, what, axis; };         // table start, spacing, when let go, when its path ends (M from now); radius, spin, its lamp's temperature, furthest out; spin's axis, and 1 if it comes apart
 
 constant int APPLES = 1024, KNOTS = 96;
 constant float BOUND = 1.34;   // all of it, stalk and leaf, is within this many radii
@@ -67,6 +67,158 @@ static float3 appleSkin(float3 q) {   // its colour: the share of each of red, g
     return mix(c, float3(0.75, 0.55, 0.28), 0.35 * smoothstep(0.78, 0.95, f));   // (its pale specks)
 }
 
+// ── coming apart (AppleStrain.swift) ──
+// Moments along its path, SROW values each: (magnification, reach in radii, levels broken), the box round it all (half-widths), then how each level's pieces have drifted: a
+// piece that was at c from its parent's middle has moved by M c
+constant int SKNOTS = 256, LEVELS = 5, SROW = 2 + 3 * LEVELS;
+
+struct Strain {
+    float scale, reach;
+    int loose;
+    float3 box;
+    float3x3 moved[LEVELS];
+};
+
+static inline int strainAt(int which, float knot, thread float &f) {   // (knot: along the path, as the light's table has it)
+    float s = clamp(knot / float(KNOTS - 1) * float(SKNOTS - 1), 0.0, float(SKNOTS) - 1.001);
+    f = s - floor(s);
+    return (which * SKNOTS + int(s)) * SROW;
+}
+
+static inline float2 strainSize(device const float4 *strain, int which, float knot) {   // magnification, reach
+    float f;
+    int o = strainAt(which, knot, f);
+    return mix(strain[o].xy, strain[o + SROW].xy, f);
+}
+
+static inline Strain strainOf(device const float4 *strain, int which, float knot) {
+    float f;
+    int o = strainAt(which, knot, f);
+    float4 h = mix(strain[o], strain[o + SROW], f);
+    Strain s;
+
+    s.scale = h.x;
+    s.reach = h.y;
+    s.loose = int(strain[o + SROW].z);
+    s.box = mix(strain[o + 1].xyz, strain[o + 1 + SROW].xyz, f);
+
+    for (int n = 0; n < LEVELS; n++) {
+        int c = o + 2 + 3 * n;
+        s.moved[n] = float3x3(mix(strain[c].xyz, strain[c + SROW].xyz, f), mix(strain[c + 1].xyz, strain[c + 1 + SROW].xyz, f), mix(strain[c + 2].xyz, strain[c + 2 + SROW].xyz, f));
+    }
+
+    return s;
+}
+
+// The piece that has the space round q to itself, and what a ray going along w finds of it. Each level halves every piece along three
+// uneven, tilted planes, and the halves move apart (squeezed together, each is cut off where they meet): a ray stays with one piece until
+// it crosses a plane midway between two.
+struct Piecewise {
+    float3 y;                   // q, as it was in the whole apple
+    float enter, leave, next;   // where the ray comes to its broken faces and leaves by them, and where the next piece's space starts
+    float3 face;                // the way the face it comes in by looks
+};
+
+static Piecewise pieceAt(float3 q, float3 w, thread const Strain &s) {
+    float4 cut[3 * LEVELS];
+    float3 mid = 0.0;
+    float h = 0.45;
+    uint id = 1;
+    int n = 0;
+    Piecewise o;
+
+    o.next = 1e3;
+
+    for (int l = 0; l < s.loose; l++, h *= 0.5) {
+        for (int a = 0; a < 3; a++) {
+            uint bits = hu(id * 2654435761u);
+            float4 r = float4(uint4(bits, bits >> 8, bits >> 16, bits >> 24) & 255u) / 255.0 - 0.5;
+            float3 axis = 0.0;
+
+            axis[2 - a] = 1.0;
+            axis = normalize(axis + 0.8 * r.xyz);
+
+            float3 m = s.moved[l] * axis;
+            float off = 0.5 * h * r.w, t = dot(axis, q) - off * (1.0 + dot(m, axis)), along = dot(axis, w);
+            float side = t > 0.0 ? 1.0 : -1.0, c = off + side * h;
+
+            if (t * along < 0.0) o.next = min(o.next, -t / along);
+            cut[n++] = side * float4(axis, -(off + dot(axis, mid)));
+            q -= c * (m + axis);
+            mid += c * axis;
+            id = 2u * id + (side > 0.0 ? 1u : 0u);
+        }
+    }
+
+    o.y = q + mid;
+    o.enter = 0.0;
+    o.leave = 1e3;
+    o.face = 0.0;
+
+    for (int i = 0; i < n; i++) {
+        float in = dot(cut[i], float4(o.y, 1.0)), along = dot(cut[i].xyz, w);
+
+        if (in < 0.0) {
+            float t = along > 1e-6 ? -in / along : 1e3;
+
+            if (t > o.enter) {
+                o.enter = t;
+                o.face = -cut[i].xyz;
+            }
+        } else if (along < -1e-6) o.leave = min(o.leave, -in / along);
+    }
+
+    return o;
+}
+
+static float3 appleNormal(float3 y) {
+    const float2 o = float2(1.0, -1.0) * 0.004;
+    return normalize(o.xyy * appleShape(y + o.xyy) + o.yyx * appleShape(y + o.yyx) + o.yxy * appleShape(y + o.yxy) + o.xxx * appleShape(y + o.xxx));
+}
+
+// The first piece a ray comes to, from s to far along it: where that was in the whole apple, and which way it faces
+static bool pieceRay(float3 q, float3 w, thread float &s, float far, thread const Strain &st, thread float3 &y, thread float3 &n) {
+    float3 u = 1.0 / select(w, float3(1e-9), abs(w) < 1e-9), a = (-st.box - q) * u, b = (st.box - q) * u, lo = min(a, b), hi = max(a, b);
+
+    s = max(s, max3(lo.x, lo.y, lo.z));
+    far = min(far, min3(hi.x, hi.y, hi.z));
+
+    for (int i = 0; i < 160 && s < far; i++) {
+        Piecewise o = pieceAt(q + s * w, w, st);
+        float t = o.enter, end = min(min(o.leave, o.next), far - s);
+
+        for (int j = 0; j < 48 && t < end; j++) {
+            y = o.y + t * w;
+            float e = appleShape(y);
+
+            if (e < 4e-4) {
+                bool broken = j == 0 && o.enter > 0.0 && e < -0.004;
+
+                // (its flesh breaks unevenly)
+                float3 rough = float3(vnoise3(y * 22.0, 41u), vnoise3(y * 22.0, 42u), vnoise3(y * 22.0, 43u)) - 0.5;
+                n = broken ? normalize(o.face + 0.7 * rough) : appleNormal(y);
+                s += t;
+                return true;
+            }
+
+            t += max(e, 4e-4);
+        }
+
+        s += o.next + 1e-4;
+    }
+
+    return false;
+}
+
+// a piece's colour: its skin, or where it has broken its flesh, greener round the core
+static float3 pieceSkin(float3 q) {
+    float in = smoothstep(-0.012, -0.03, appleShape(q)), core = length(q * float3(1.0, 0.7, 1.0));
+    if (in <= 0.0) return appleSkin(q);
+    float3 flesh = mix(float3(0.62, 0.60, 0.26), float3(0.80, 0.72, 0.45), smoothstep(0.16, 0.30, core)) * (0.85 + 0.2 * vnoise3(q * 9.0, 31u));
+
+    return mix(appleSkin(q), flesh, in);
+}
+
 // light of colour temperature T, shifted by g, over what it was (as the Milky Way's texels are shifted: sky)
 static inline float3 shifted(float T, float g, constant float4 *col) { return max(XYZ2RGB * bb(g * T, col), 0.0) / max(XYZ2RGB * bb(T, col), 1e-30); }
 
@@ -91,7 +243,7 @@ static inline void appleStep(float r, thread const Geo &g, float3 p, bool fall, 
 
 // Follows a ray to the first apple it meets. BEAM: follows the beam of a whole tile of pixels, `reach` pixels from its middle to its
 // corners, and says only whether it may come to one.
-template <bool BEAM> static bool appleRay(float2 c0, float2 size, constant Uniforms &u, device const AppleMoment *tab, constant AppleInfo *info, int count, float reach,
+template <bool BEAM> static bool appleRay(float2 c0, float2 size, constant Uniforms &u, device const AppleMoment *tab, constant AppleInfo *info, device const float4 *strain, int count, float reach,
                                           thread AppleHit &hit, thread int &which, thread float3 &jet, thread float2 &age) {
     float4 P = startRay(c0, size, u);
     float3 x = u.C.xyz, p = P.xyz;
@@ -136,13 +288,35 @@ template <bool BEAM> static bool appleRay(float2 c0, float2 size, constant Unifo
 
             // (lengths in this chart are never more than those in its rest frame: B holds all of it)
             float R = a.what.x, B = BOUND * R;
+            bool torn = a.axis.w > 0.5;
+
+            if (torn) {
+                float2 z = strainSize(strain, k, m.x.w);
+                B = z.x * z.y * R;
+            }
+
             float3 D = x - m.x.xyz;
             float d = length(D);
+
+            // no further than to where it could first be met, both of them moving
+            float step = min(dt, max(d - B - wide, 0.35 * (torn ? B : R)) / (sqrt(v2) + (1.3 * length(m.v.xyz) + 0.1) * abs(g.dt)));
+
             if (BEAM && d < B + wide) return true;
 
-            if (!BEAM && d < 1.6 * B) {
+            if (!BEAM && d < (torn ? B + 1.1 * step * sqrt(v2) : 1.6 * B)) {
                 // into its rest frame: the components along its three axes
                 float4 D4_ = float4(0.0, D), K = float4(g.dt, g.v);
+                float bound = BOUND;
+                Strain st;
+
+                if (torn) {   // as it is when the ray goes by its middle
+                    float3 w = float3(dot(m.e1, K), dot(m.e2, K), dot(m.e3, K)), q = float3(dot(m.e1, D4_), dot(m.e2, D4_), dot(m.e3, D4_));
+                    AppleMoment by = appleAt(tab + k * APPLES, a, clamp(T - dot(q, w) / dot(w, w) * g.dt, a.when.z, a.when.w));
+                    st = strainOf(strain, k, by.x.w);
+                    R *= st.scale;
+                    bound = st.reach;
+                }
+
                 float3 q = float3(dot(m.e1, D4_), dot(m.e2, D4_), dot(m.e3, D4_)) / R, w = float3(dot(m.e1, K), dot(m.e2, K), dot(m.e3, K));
                 float l = length(w);
 
@@ -153,27 +327,34 @@ template <bool BEAM> static bool appleRay(float2 c0, float2 size, constant Unifo
                 w = turned(w, a.axis.xyz, turn);
 
                 // to the sphere round it, then on to its surface
-                float b = dot(q, w), c = dot(q, q) - BOUND * BOUND, disc = b * b - c;
+                float b = dot(q, w), c = dot(q, q) - bound * bound, disc = b * b - c;
 
                 if (disc > 0.0 && -b + sqrt(disc) > 0.0) {
                     float s = max(-b - sqrt(disc), 0.0), far = -b + sqrt(disc);
                     bool on = false;
+                    float3 y, n;
 
-                    for (int j = 0; j < 96 && s < far; j++) {
-                        float e = appleShape(q + s * w);
+                    if (torn) on = pieceRay(q, w, s, min(far, 1.1 * step * l / R), st, y, n);   // (on this step alone: there may be many through it)
+                    else {
+                        for (int j = 0; j < 96 && s < far; j++) {
+                            float e = appleShape(q + s * w);
 
-                        if (e < 4e-4) {
-                            on = true;
-                            break;
-                        } s += max(e, 4e-4);
+                            if (e < 4e-4) {
+                                on = true;
+                                break;
+                            }
+
+                            s += max(e, 4e-4);
+                        }
                     }
 
                     float Th = T + s * R / l * g.dt;
 
                     if (on && Th >= a.when.z && Th <= a.when.w) {
-                        float3 y = q + s * w;
-                        const float2 o = float2(1.0, -1.0) * 0.004;
-                        float3 n = normalize(o.xyy * appleShape(y + o.xyy) + o.yyx * appleShape(y + o.yyx) + o.yxy * appleShape(y + o.yxy) + o.xxx * appleShape(y + o.xxx));
+                        if (!torn) {
+                            y = q + s * w;
+                            n = appleNormal(y);
+                        }
 
                         hit.T = Th;
                         hit.g = 1.0 / max(abs(pt * m.u.x + dot(p, m.u.yzw)), 1e-6);
@@ -187,8 +368,7 @@ template <bool BEAM> static bool appleRay(float2 c0, float2 size, constant Unifo
                 }
             }
 
-            // no further than to where it could first be met, both of them moving
-            dt = min(dt, max(d - B - wide, 0.35 * R) / (sqrt(v2) + (1.3 * length(m.v.xyz) + 0.1) * abs(g.dt)));
+            dt = step;
         }
 
         Geo g2 = geo(x + 0.5 * dt * g.v, p + 0.5 * dt * g.a, pt);
@@ -285,19 +465,19 @@ kernel void appleLight(device const AppleMoment *tab [[buffer(0)]], device float
 }
 
 // Which 8 × 8 tiles of the picture an apple may be seen in, its lensed images too
-kernel void appleTiles(constant Uniforms &u [[buffer(0)]], device uchar *tiles [[buffer(7)]], constant AppleInfo *info [[buffer(8)]], device const AppleMoment *tab [[buffer(9)]], constant int &count [[buffer(11)]],
+kernel void appleTiles(constant Uniforms &u [[buffer(0)]], device uchar *tiles [[buffer(7)]], constant AppleInfo *info [[buffer(8)]], device const AppleMoment *tab [[buffer(9)]], constant int &count [[buffer(11)]], device const float4 *strain [[buffer(12)]],
                        uint2 id [[thread_position_in_grid]], uint2 dim [[threads_per_grid]]) {
     AppleHit h;
     int k;
     float3 jet = 0.0;
     float2 age = 0.0;
 
-    tiles[id.y * dim.x + id.x] = appleRay<true>(float2(id) * 8.0 + 4.0, float2(u.size.xy), u, tab, info, count, 6.0, h, k, jet, age) ? 1 : 0;   // (4 pixels to its sides, and half as much again to spare)
+    tiles[id.y * dim.x + id.x] = appleRay<true>(float2(id) * 8.0 + 4.0, float2(u.size.xy), u, tab, info, strain, count, 6.0, h, k, jet, age) ? 1 : 0;   // (4 pixels to its sides, and half as much again to spare)
 }
 
 // Draws it: four rays a pixel, each lit as the apple's surface is where it meets it, behind whatever gas and jet is in front
 kernel void apples(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[buffer(1)]], constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], device const Point *pool [[buffer(5)]],
-                   device const uchar *tiles [[buffer(7)]], constant AppleInfo *info [[buffer(8)]], device const AppleMoment *tab [[buffer(9)]], device const float4 *lit [[buffer(10)]], constant int &count [[buffer(11)]],
+                   device const uchar *tiles [[buffer(7)]], constant AppleInfo *info [[buffer(8)]], device const AppleMoment *tab [[buffer(9)]], device const float4 *lit [[buffer(10)]], constant int &count [[buffer(11)]], device const float4 *strain [[buffer(12)]],
                    texture3d<float> noise [[texture(0)]], texture2d<float, access::read_write> hdr [[texture(1)]], texture3d<float> eddies [[texture(2)]], texture3d<float> light [[texture(3)]], texture2d<float, access::read> back [[texture(4)]],
                    texture2d<float> deep [[texture(6)]], texture2d<float> swell [[texture(8)]], uint2 id [[thread_position_in_grid]]) {
     uint W = u.size.x, H = u.size.y;
@@ -312,8 +492,8 @@ kernel void apples(constant Uniforms &u [[buffer(0)]], device const Rec *recs [[
         int k = 0;
         float3 j = 0.0;
         float2 a = 0.0;
-        if (!appleRay<false>(float2(id) + at[s], float2(W, H), u, tab, info, count, 0.0, h, k, j, a)) continue;
-        float3 skin = appleSkin(h.q), n2 = h.n * h.n;
+        if (!appleRay<false>(float2(id) + at[s], float2(W, H), u, tab, info, strain, count, 0.0, h, k, j, a)) continue;
+        float3 skin = info[k].axis.w > 0.5 ? pieceSkin(h.q) : appleSkin(h.q), n2 = h.n * h.n;
         float4 E = 0.0;
         float t = clamp(h.knot, 0.0, float(KNOTS) - 1.001);
         int i = int(t);

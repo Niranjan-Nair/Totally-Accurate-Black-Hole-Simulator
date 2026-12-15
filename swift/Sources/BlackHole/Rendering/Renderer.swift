@@ -965,7 +965,7 @@ final class Renderer {
     private(set) var apples: [Apple] = []
     var appleTime = 0.0                        // their clock, M
     private var applesLit = false              // whether the disc's light on them is up to date
-    private var appleLit: MTLBuffer?, appleTiles: MTLBuffer?
+    private var appleLit: MTLBuffer?, appleTiles: MTLBuffer?, appleStrain: MTLBuffer?
     static let allTiles = CommandLine.arguments.contains("--alltiles")   // (look for them in every pixel: to check that the tiles miss none)
 
     /// Lets go of one from where the viewer is, once its stages are there (a moment, the first time). Not in the radio view, where it would show as nothing
@@ -1026,6 +1026,7 @@ final class Renderer {
         apples = []
         appleLit = nil
         appleTiles = nil
+        appleStrain = nil
     }
 
     private func drawApples(_ e: MTLComputeCommandEncoder, _ u: Uniforms, _ c: RayCache, _ run: (MTLComputePipelineState, Int, Int, [MTLTexture?]) -> Void) {
@@ -1050,6 +1051,11 @@ final class Renderer {
             e.setComputePipelineState(stage["appleLight"]!)
             e.dispatchThreads(MTLSize(width: m.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
             applesLit = true
+
+            // how each comes apart (nothing is read for one that doesn't)
+            let room = AppleStrain.knots * AppleStrain.row, whole = [SIMD4<Float>](repeating: .zero, count: room)
+            let strain = apples.contains { $0.strain != nil } ? apples.flatMap { $0.strain?.table ?? whole } : [.zero]
+            appleStrain = dev.makeBuffer(bytes: strain, length: strain.count * 16, options: .storageModeShared)
         }
 
         // the part of each fall whose light could be arriving now
@@ -1073,6 +1079,7 @@ final class Renderer {
         e.setBuffer(dev.makeBuffer(bytes: table, length: table.count * one, options: .storageModeShared), offset: 0, index: 9)
         e.setBuffer(appleLit, offset: 0, index: 10)
         e.setBytes(&n, length: 4, index: 11)
+        e.setBuffer(appleStrain, offset: 0, index: 12)
         if Renderer.allTiles { memset(appleTiles!.contents(), 1, tw * th) } else { run(stage["appleTiles"]!, tw, th, []) }
 
         run(stage["apples"]!, c.w, c.h, [gas, hdr, fine, light, back])
