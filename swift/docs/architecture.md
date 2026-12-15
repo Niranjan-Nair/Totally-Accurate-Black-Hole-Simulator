@@ -1,6 +1,7 @@
 # Architecture
 
-The package has two modules and one test target:
+The package has two modules and one test target (and, on Windows, three more modules that stand in for what macOS has:
+[windows.md](windows.md)):
 
 - **KerrPhysics** (`Sources/KerrPhysics`): the physics, as plain Swift in double precision. No Metal, no AppKit, no global state.
   Everything here is a pure function of its arguments and is unit tested (`Tests/KerrPhysicsTests`). Compiled with `-Ounchecked`
@@ -17,7 +18,11 @@ The package has two modules and one test target:
 | `Rendering/` | `Renderer` (GPU stages), `RayCache`, `FlowGrid` (the 2-D gas), `Viewport` (the live picture), noise fields | Simulation, Settings |
 | `Resources/Shaders/` | the Metal code, in thirteen files joined in name order | |
 | `Resources/Gas3D/` | the 3-D gas models' Metal code, each compiled on its own | |
-| `App/` | the window, toolbar, inspector, readouts, desktop still and the wallpaper app | everything above |
+| `Platform/` | what drawing needs of the system, for Metal and for Vulkan side by side: the GPU, shader libraries, picture files, the `Canvas` the live picture is drawn on | |
+| `Interface/` | what both apps show: the actions, the presets' menu, the readouts | everything above |
+| `App/` | macOS: the window, toolbar, inspector, desktop still and the wallpaper app | everything above |
+| `Windows/` | Windows: the window, the panel and their state | all but `App/` |
+| `Resources/Vulkan/` | the shaders for Windows, compiled from the Metal files by `scripts/vulkan-shaders.py` | |
 | `CommandLine/` | stills, reports and measurements | everything above |
 | `main.swift` | reads the command line, then runs a report, a still, the app or the wallpaper | |
 

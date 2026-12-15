@@ -71,6 +71,8 @@ Run the app (`./build.sh`, then open `Totally Accurate Black Hole Simulator.app`
 - Stored property names of `Settings`, `Preferences`, `Wallpaper` and `Saved` are the keys of everyone's settings file and of
   `.blackhole` files. Don't rename them.
 - `Uniforms` in Swift and `struct Uniforms` in `00-common.metal` must match field for field.
+- The Windows version's shaders are made from the Metal files: after changing one, run `scripts/vulkan-shaders.py`
+  (`swift/docs/windows.md`). A setting added to `App/Inspector.swift` goes in `Windows/Panel.swift` too.
 - The shader files are joined in name order before compiling: a file can only use what earlier files declare.
 - KerrPhysics is compiled with `-Ounchecked`: out-of-bounds access isn't trapped, so check indices yourself.
 - The wallpaper app is the same binary under another bundle identifier (`build.sh`); code that differs between them checks

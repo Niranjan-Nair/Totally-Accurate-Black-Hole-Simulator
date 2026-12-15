@@ -5,3 +5,5 @@ swift/.build/
 swift/.swiftpm/
 swift/work/
 swift/*.app
+swift/.build-vulkan/
+swift/Totally Accurate Black Hole Simulator/

@@ -1,0 +1,39 @@
+# Builds "Totally Accurate Black Hole Simulator" for Windows, in this folder: the app, what it needs beside it, and blackhole.exe, the
+# same program for the command line (stills and reports). Needs Swift for Windows (swift.org/install/windows), which brings Visual
+# Studio's build tools; no Vulkan SDK. `swift test` runs the physics tests.
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+swift build -c release --product BlackHole
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$bin = (swift build -c release --show-bin-path).Trim()
+$app = Join-Path $PSScriptRoot "Totally Accurate Black Hole Simulator"
+if (Test-Path $app) { Remove-Item -Recurse -Force $app }
+New-Item -ItemType Directory $app | Out-Null
+
+Copy-Item "$bin\BlackHole.exe" "$app\blackhole.exe"
+Copy-Item -Recurse "$bin\BlackHole_BlackHole.resources" $app
+
+# The app itself: the same program, marked as one with a window (the PE header's subsystem: 2, not 3), so that no terminal opens with it
+$bytes = [IO.File]::ReadAllBytes("$app\blackhole.exe")
+$bytes[[BitConverter]::ToInt32($bytes, 0x3C) + 0x5C] = 2
+[IO.File]::WriteAllBytes("$app\Totally Accurate Black Hole Simulator.exe", $bytes)
+
+# Swift's libraries, so that it runs where Swift isn't installed
+$core = Get-Command swiftCore.dll -ErrorAction SilentlyContinue
+if ($core) { Copy-Item (Join-Path (Split-Path $core.Source) "*.dll") $app }
+else { Write-Warning "Swift's runtime libraries weren't found: the app will only run where Swift is installed." }
+
+foreach ($dll in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
+    $file = Join-Path $env:SystemRoot "System32\$dll"
+    if (Test-Path $file) { Copy-Item $file $app }
+}
+
+# The licences of what is built in
+New-Item -ItemType Directory "$app\licences" | Out-Null
+Copy-Item Sources\GPU\vendor\imgui\LICENSE.txt "$app\licences\Dear ImGui.txt"
+Copy-Item Sources\GPU\vendor\glfw\LICENSE.md "$app\licences\GLFW.txt"
+Copy-Item Sources\GPU\vendor\vma\LICENSE.txt "$app\licences\Vulkan Memory Allocator.txt"
+Copy-Item Sources\GPU\vendor\stb\LICENSE "$app\licences\stb.txt"
+Write-Host "Built: $app"

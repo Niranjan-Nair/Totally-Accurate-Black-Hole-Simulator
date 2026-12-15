@@ -1,8 +1,8 @@
 # Totally Accurate Black Hole Simulator
 
-A black hole simulator for macOS, ray traced in real time on the GPU. It shows a spinning, possibly charged (Kerr–Newman) black hole
+A black hole simulator for macOS and Windows, ray traced in real time on the GPU. It shows a spinning, possibly charged (Kerr–Newman) black hole
 with its accretion disc, jets and the real night sky behind it, and works out what you would see and feel from anywhere around it:
-flying by, falling in, or watching an apple fall. The same picture can run as a live desktop wallpaper.
+flying by, falling in, or watching an apple fall. On macOS the same picture can run as a live desktop wallpaper.
 
 The physics comes first. Light follows exact null geodesics; the disc's temperature, the gas supply's effect on the flow, the jets'
 power, the corona's X-rays and the radio view of M87* and Sgr A* all come from published models, each checked against its source in
@@ -29,6 +29,8 @@ Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
     swift test          # the physics tests
     open "Totally Accurate Black Hole Simulator.app"
 
+On Windows, `.\build.ps1` makes the app: see [`swift/docs/windows.md`](swift/docs/windows.md) for what it needs.
+
 ## Using the app
 
 | Key | Does |
@@ -40,7 +42,7 @@ Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
 | Q | drop an apple from where you are |
 | R | reset the view |
 | I, H, ? | show the inspector, the readout, the list of shortcuts |
-| ⌘O, ⌘E | open or export a black hole (`.blackhole` file) |
+| ⌘O, ⌘E (Windows: Ctrl) | open or export a black hole (`.blackhole` file) |
 
 Every setting is in the inspector beside the picture. Views can be saved as wallpapers and shown behind the desktop icons by
 TABHS Wallpaper, which pauses on battery and while the app is in use.
@@ -59,13 +61,18 @@ spectra, the gas's statistics), are listed in [`swift/docs/command-line.md`](swi
     swift/
       Sources/KerrPhysics/      the physics, as a library: no Metal, no AppKit. Tested by Tests/KerrPhysicsTests
       Sources/BlackHole/
-        App/                    the window, inspector, toolbar, readouts, wallpaper app
+        App/                    macOS: the window, inspector, toolbar, wallpaper app
+        Windows/                Windows: the window and the panel beside the picture
+        Interface/              what both show: actions, presets, readouts
         CommandLine/            stills, reports and research measurements
         Rendering/              the GPU renderer, ray cache, gas flow grid, live viewport
+        Platform/               what drawing needs of the system, for Metal and for Vulkan
         Resources/Shaders/      the Metal shaders, joined in name order when compiled
+        Resources/Vulkan/       the same for Windows, compiled from them
         Settings/               settings, presets, saved state, .blackhole files
         Simulation/             spacetime, the camera's flight, the disc, the apple, the 3-D gas
-      docs/                     architecture, command line, file format, physics sources, research logs
+      Sources/MetalOnVulkan, GPU, simd    Windows: Metal's names over Vulkan, the window, vectors
+      docs/                     architecture, Windows, command line, file format, physics sources, research logs
       scripts/regression.sh     renders a reference set with two builds and compares them byte for byte
       scripts/icons.swift       draws the two apps' icons (Icons/)
 
