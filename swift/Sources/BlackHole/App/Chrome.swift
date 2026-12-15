@@ -351,17 +351,17 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
             return i
         }
 
-        let a = menu("Black Hole")
+        let a = menu("Totally Accurate Black Hole Simulator")
 
-        add(a, "About Black Hole", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        add(a, "About Totally Accurate Black Hole Simulator", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
         a.addItem(.separator())
         add(a, "Settings…", #selector(showSettings), ",", mine: true)
         a.addItem(.separator())
-        add(a, "Hide Black Hole", #selector(NSApplication.hide(_:)), "h")
+        add(a, "Hide Totally Accurate Black Hole Simulator", #selector(NSApplication.hide(_:)), "h")
         add(a, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
         add(a, "Show All", #selector(NSApplication.unhideAllApplications(_:)))
         a.addItem(.separator())
-        add(a, "Quit Black Hole", #selector(NSApplication.terminate(_:)), "q")
+        add(a, "Quit Totally Accurate Black Hole Simulator", #selector(NSApplication.terminate(_:)), "q")
 
         let f = menu("File")
 

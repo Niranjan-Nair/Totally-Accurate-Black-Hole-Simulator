@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(savedChanged), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
         FlowGrid.budgetMs = 4   // (GPU ms a frame for the gas)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Black Hole"
+        window.title = "Totally Accurate Black Hole Simulator"
         window.center()
         window.delegate = self
         window.isReleasedWhenClosed = false

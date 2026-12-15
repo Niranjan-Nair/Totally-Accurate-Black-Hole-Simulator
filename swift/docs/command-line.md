@@ -1,6 +1,6 @@
 # The command line
 
-The app's binary (`.build/release/BlackHole`, or `Black Hole.app/Contents/MacOS/BlackHole`) also renders stills and runs checks.
+The app's binary (`.build/release/BlackHole`, or `Totally Accurate Black Hole Simulator.app/Contents/MacOS/BlackHole`) also renders stills and runs checks.
 With none of the options below it starts the app.
 
 ## What to show (`CommandLine/StartupOptions.swift`)

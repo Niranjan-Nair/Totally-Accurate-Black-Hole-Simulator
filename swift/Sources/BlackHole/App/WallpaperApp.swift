@@ -31,7 +31,7 @@ final class WallpaperApp: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(shown), name: NSWindow.didChangeOcclusionStateNotification, object: window)
 
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "circle.circle.fill", accessibilityDescription: "Black Hole Wallpaper")
+        item.button?.image = NSImage(systemSymbolName: "circle.circle.fill", accessibilityDescription: "TABHS Wallpaper")
         item.menu = NSMenu()
         reload()
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(reload), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
@@ -89,7 +89,7 @@ final class WallpaperApp: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
         menu.addItem(withTitle: stopped ? "Resume" : "Pause", action: #selector(pause), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Turn Off Black Hole Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Turn Off TABHS Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         viewport.pace = s.wallSpeed
         onBattery = s.onBattery
 

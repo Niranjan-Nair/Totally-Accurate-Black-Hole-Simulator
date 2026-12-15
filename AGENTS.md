@@ -1,4 +1,4 @@
-# Contributing to Black Hole
+# Contributing to Totally Accurate Black Hole Simulator
 
 Guidance for anyone changing this code, people and coding agents alike. Read [README.md](README.md) for what the project is and
 [swift/docs/architecture.md](swift/docs/architecture.md) for how it fits together.
@@ -63,7 +63,7 @@ exported file and printed number.
 - **A performance change** must leave the pictures identical, or show that any difference is within the model's own error;
   measure with `--bench` and `--shadebench` (see `swift/docs/command-line.md`) and with `BH_STATS=1` in the app.
 
-Run the app (`./build.sh`, then open `Black Hole.app`) for anything that changes the window, keys or live rendering. Use
+Run the app (`./build.sh`, then open `Totally Accurate Black Hole Simulator.app`) for anything that changes the window, keys or live rendering. Use
 `BH_HOME=some/folder` so test runs don't touch your saved settings.
 
 ## Things that are easy to break

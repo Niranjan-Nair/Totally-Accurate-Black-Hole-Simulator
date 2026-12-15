@@ -1,5 +1,5 @@
 // swift-tools-version:6.0
-// Black Hole: a Kerr–Newman black hole simulator for macOS (see ../README.md). KerrPhysics is the physics library; BlackHole is the
+// Totally Accurate Black Hole Simulator: a Kerr–Newman black hole simulator for macOS (see ../README.md). KerrPhysics is the physics library; BlackHole is the
 // app, the wallpaper and the command line.
 import PackageDescription
 

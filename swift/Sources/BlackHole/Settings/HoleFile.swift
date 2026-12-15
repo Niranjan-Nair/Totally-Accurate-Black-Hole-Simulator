@@ -51,7 +51,7 @@ struct HoleFile {
         do { c = try CBOR([UInt8](d)) } catch let e as CBOR.Malformed { throw Unreadable(why: "It isn't a black hole file, or is damaged: \(e.why).") }
         guard case .map(let m) = c, m["format"] == .text("blackhole"), case .map(let p)? = m["parameters"] else { throw Unreadable(why: "It isn't a black hole file.") }
         guard case .int(let v)? = m["version"], v >= 1 else { throw Unreadable(why: "It doesn't say which version of the format it is in.") }
-        guard v <= HoleFile.version else { throw Unreadable(why: "It was made by a newer version of Black Hole.") }
+        guard v <= HoleFile.version else { throw Unreadable(why: "It was made by a newer version of Totally Accurate Black Hole Simulator.") }
         if case .text(let n)? = m["name"] { name = n } else { name = "Black Hole" }
 
         // over the defaults: what the file leaves out is as the app starts with, what this version doesn't know is passed over

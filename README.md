@@ -1,4 +1,4 @@
-# Black Hole
+# Totally Accurate Black Hole Simulator
 
 A black hole simulator for macOS, ray traced in real time on the GPU. It shows a spinning, possibly charged (Kerr–Newman) black hole
 with its accretion disc, jets and the real night sky behind it, and works out what you would see and feel from anywhere around it:
@@ -25,9 +25,9 @@ the tests. Where something is approximated or left out, the code says so.
 
 Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
 
-    ./build.sh          # builds "Black Hole.app" and "Black Hole Wallpaper.app" in swift/
+    ./build.sh          # builds "Totally Accurate Black Hole Simulator.app" and "TABHS Wallpaper.app" in swift/
     swift test          # the physics tests
-    open "Black Hole.app"
+    open "Totally Accurate Black Hole Simulator.app"
 
 ## Using the app
 
@@ -43,7 +43,7 @@ Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
 | ⌘O, ⌘E | open or export a black hole (`.blackhole` file) |
 
 Every setting is in the inspector beside the picture. Views can be saved as wallpapers and shown behind the desktop icons by
-Black Hole Wallpaper, which pauses on battery and while the app is in use.
+TABHS Wallpaper, which pauses on battery and while the app is in use.
 
 ## Stills and measurements from the command line
 
@@ -74,7 +74,7 @@ Contributors (people and coding agents) should read [`AGENTS.md`](AGENTS.md) fir
 ## Credits
 
 The picture's renderer (path caching, turbulence, film look, wallpaper) comes from
-[totally-accurate-black-hole-simulator](https://github.com/Niranjan-Nair/totally-accurate-black-hole-simulator); the physics
+this project's first version; the physics
 library is a Swift port of an earlier Rust simulator by the same author, with charge added throughout. Published sources for each
 model are cited in the code next to where they are used, and collected in [`swift/docs/physics.md`](swift/docs/physics.md).
 

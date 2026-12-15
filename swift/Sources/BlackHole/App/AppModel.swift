@@ -235,7 +235,7 @@ final class AppModel: ObservableObject {
         let c = NSWorkspace.OpenConfiguration()
 
         c.activates = false
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Black Hole Wallpaper.app"), configuration: c)
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("TABHS Wallpaper.app"), configuration: c)
     }
 
     private var checked = 0.0, looked = 0.0
