@@ -67,6 +67,7 @@ spectra, the gas's statistics), are listed in [`swift/docs/command-line.md`](swi
         Simulation/             spacetime, the camera's flight, the disc, the apple, the 3-D gas
       docs/                     architecture, command line, file format, physics sources, research logs
       scripts/regression.sh     renders a reference set with two builds and compares them byte for byte
+      scripts/icons.swift       draws the two apps' icons (Icons/)
 
 [`swift/docs/architecture.md`](swift/docs/architecture.md) explains how a frame is made and where each part lives.
 Contributors (people and coding agents) should read [`AGENTS.md`](AGENTS.md) first.

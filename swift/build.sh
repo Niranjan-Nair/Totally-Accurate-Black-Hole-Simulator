@@ -12,6 +12,7 @@ cp "$BIN/BlackHole" "$APP/MacOS/"
 rm -rf "$APP/Resources/Shaders" "$APP/Resources/Shaders.metal" "$APP/Resources/Gas3D"
 cp -R Sources/BlackHole/Resources/Shaders Sources/BlackHole/Resources/Gas3D "$APP/Resources/"
 cp Sources/BlackHole/Resources/stars.bin Sources/BlackHole/Resources/milkyway.jpg "$APP/Resources/"
+cp Icons/App.icns "$APP/Resources/Icon.icns"   # drawn by scripts/icons.swift
 cat > "$APP/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -20,6 +21,7 @@ cat > "$APP/Info.plist" <<'P'
 <key>CFBundleDisplayName</key><string>Totally Accurate Black Hole Simulator</string>
 <key>CFBundleIdentifier</key><string>local.blackhole</string>
 <key>CFBundleExecutable</key><string>BlackHole</string>
+<key>CFBundleIconFile</key><string>Icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>2.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
@@ -39,6 +41,7 @@ codesign --force -s - "${APP%/Contents}" 2>/dev/null
 # the wallpaper is the same program under another name
 WALL="TABHS Wallpaper.app"
 rm -rf "$WALL"; cp -R "${APP%/Contents}" "$WALL"
+cp Icons/Wallpaper.icns "$WALL/Contents/Resources/Icon.icns"
 plutil -replace CFBundleIdentifier -string local.blackhole.wallpaper "$WALL/Contents/Info.plist"
 plutil -replace CFBundleName -string "TABHS Wallpaper" "$WALL/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "TABHS Wallpaper" "$WALL/Contents/Info.plist"
