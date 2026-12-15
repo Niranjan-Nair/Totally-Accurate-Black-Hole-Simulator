@@ -19,17 +19,17 @@ func fill(_ c: CGContext, _ path: CGPath, _ colours: [Int], from: CGPoint, to: C
     c.restoreGState()
 }
 
-/// The disc as it looks from just above its plane: a flat brim across the front, and the far side bent up over the hole.
+/// The disc as it looks from just above its plane: a flat ellipse across the front, and the far side bent up over the hole.
 func brim() -> CGPath {
     let path = CGMutablePath()
-    path.move(to: CGPoint(x: 0, y: -92))
+    path.move(to: CGPoint(x: 0, y: -78))
 
     for side in [1.0, -1.0] {   // out along the front, round the tip and up to the top; then the same backwards
         let curves: [[(Double, Double)]] = [
-            [(0, -92), (150, -92), (295, -62), (350, -22)],
-            [(350, -22), (388, 6), (374, 52), (326, 52)],
-            [(326, 52), (262, 52), (236, 78), (202, 118)],
-            [(202, 118), (158, 170), (82, 222), (0, 222)],
+            [(0, -78), (200, -78), (384, -64), (384, -38)],
+            [(384, -38), (384, -18), (336, -6), (290, 12)],
+            [(290, 12), (244, 30), (222, 72), (200, 108)],
+            [(200, 108), (160, 173), (84, 218), (0, 218)],
         ]
         let ordered = side > 0 ? curves : curves.reversed().map { $0.reversed() }
 
@@ -67,8 +67,8 @@ func hole(_ c: CGContext, at centre: CGPoint, scale: Double) {
 
     // the shadow again, above the disc's near side
     let above = CGMutablePath()
-    above.move(to: CGPoint(x: -200, y: 14))
-    above.addQuadCurve(to: CGPoint(x: 200, y: 14), control: CGPoint(x: 0, y: -66))
+    above.move(to: CGPoint(x: -200, y: -10))
+    above.addQuadCurve(to: CGPoint(x: 200, y: -10), control: CGPoint(x: 0, y: -38))
     above.addLine(to: CGPoint(x: 200, y: 200))
     above.addLine(to: CGPoint(x: -200, y: 200))
     above.closeSubpath()
@@ -86,7 +86,7 @@ func tile(_ c: CGContext, _ colours: [Int]) {
 }
 
 func app(_ c: CGContext) {
-    tile(c, [0x2A2350, 0x0B0918])
+    tile(c, [0x000000, 0x000000])
     hole(c, at: CGPoint(x: 512, y: 512), scale: 1)
 }
 
