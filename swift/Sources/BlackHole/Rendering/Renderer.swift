@@ -1,6 +1,5 @@
 // The GPU renderer: compiles the shaders, holds their textures and buffers, and encodes each stage of a frame (bake, trace, shade).
-import Metal
-import MetalKit
+import Foundation
 import simd
 import KerrPhysics
 
@@ -45,13 +44,10 @@ final class Renderer {
     private var image: MTLTexture?, fresh: MTLTexture?, back: MTLTexture?
     private var meter = 0.0
 
-    /// shaders: the folder of Metal files (Resources/Shaders), compiled as one text in the order of their names
+    /// shaders: the folder of Metal files (Resources/Shaders), compiled as one text in the order of their names; on Vulkan, of their SPIR-V
     init(shaders: URL) throws {
-        dev = MTLCreateSystemDefaultDevice()!
+        dev = systemGPU()
         queue = dev.makeCommandQueue()!
-
-        let opt = MTLCompileOptions()
-        opt.mathMode = .fast
 
         // The two noise fields come out the same every time (fixed seeds): made once, then read from the caches folder
         let clouds: (bytes: [Int8], variance: [Double])
@@ -68,17 +64,32 @@ final class Renderer {
         let fineCached = bc ? Renderer.readCache("fine-bc4-v1", fineLevels) : nil
         let fineBytes = dev.makeBuffer(length: fineCached == nil ? FineField.NX * FineField.NY * FineField.NZ : 1, options: .storageModeShared)!
         let fineVar = fineCached?.variance ?? FineField.make(into: fineBytes.contents().assumingMemoryBound(to: Int8.self))
-        let src = try Renderer.shaderSource(shaders)
 
         variance = clouds.variance
         constants = Renderer.constants(disc)
 
+        let t0 = Date()
+
+        #if VULKAN
+        var same: [String: Float] = [:]   // (scripts/vulkan-shaders.py declares them all)
+
+        for i in 0..<8 {
+            same["VAR\(i)"] = Float(variance[i])
+            same["FVAR\(i)"] = Float(fineVar[i] / fineVar[0])
+        }
+
+        lib = try dev.makeLibrary(URL: shaders, constants: same)
+        #else
+        let opt = MTLCompileOptions()
+        opt.mathMode = .fast
+
         let head = constants.keys.sorted().enumerated().map { "constant float \($1) [[function_constant(\($0))]];\n" }.joined()
             + "#define NTAB \(Disc.N)\nconstant float VARS[8] = { \(variance.map { "\($0)" }.joined(separator: ", ")) };\n"
             + "constant float FVARS[8] = { \(fineVar.map { "\($0 / fineVar[0])" }.joined(separator: ", ")) };\n"
-        let t0 = Date()
 
-        lib = try dev.makeLibrary(source: head + src, options: opt)
+        lib = try dev.makeLibrary(source: head + Renderer.shaderSource(shaders), options: opt)
+        #endif
+
         let t1 = Date()
         stage = try Renderer.specialise(lib, constants)
         if Renderer.verbose { print(String(format: "shaders: library %.0f ms, kernels %.0f ms", t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000)) }
@@ -180,8 +191,7 @@ final class Renderer {
         light = gas
 
         // the real sky: the Milky Way panorama, and the star catalogue binned on the faces of a cube
-        galaxy = try MTKTextureLoader(device: dev).newTexture(URL: resource("milkyway", "jpg"),
-                    options: [.SRGB: true, .generateMipmaps: true, .textureStorageMode: MTLStorageMode.private.rawValue, .textureUsage: MTLTextureUsage.shaderRead.rawValue])
+        galaxy = try pictureTexture(dev, queue, resource("milkyway", "jpg"))
 
         let grid = try Stars.build(url: resource("stars", "bin"), perLuminance: false)   // (ln flux: the shader multiplies by Y(gT)/Y(T))
         starCount = grid.count
@@ -377,7 +387,7 @@ final class Renderer {
     }
 
     // A cache file: its variances (8 doubles), then its bytes. Read only if it is exactly the size expected.
-    private static var cacheDir: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Black Hole") }
+    private static var cacheDir: URL { Saved.caches }
 
     static func readCache(_ name: String, _ count: Int) -> (variance: [Double], bytes: Data)? {
         guard let d = try? Data(contentsOf: cacheDir.appendingPathComponent(name + ".bin")), d.count == 64 + count else { return nil }

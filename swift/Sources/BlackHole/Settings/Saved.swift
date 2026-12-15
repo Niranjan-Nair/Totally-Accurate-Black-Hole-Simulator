@@ -14,6 +14,28 @@ struct Preferences: Codable, Equatable {
     var aberration = 1.0          // how much motion changes the view (1 = as it should be)
 }
 
+extension Preferences {
+    static let levels: [(String, Preferences)] = [
+        ("Fast", Preferences(pixels: 2, budget: 11, samples: 4, gas: 0)), ("Balanced", Preferences()), ("Best", Preferences(pixels: 6, budget: 32, samples: 9, gas: 2))]
+
+    /// Which of them the picture is made at (nil: set by hand)
+    var level: Int? {
+        get {
+            func like(_ p: Preferences) -> [Double] { [p.pixels, p.budget, p.samples, Double(p.gas)] }
+            return Preferences.levels.firstIndex { like($0.1) == like(self) }
+        }
+        set {
+            guard let n = newValue, Preferences.levels.indices.contains(n) else { return }
+
+            let l = Preferences.levels[n].1
+            pixels = l.pixels
+            budget = l.budget
+            samples = l.samples
+            gas = l.gas
+        }
+    }
+}
+
 struct Wallpaper: Codable, Equatable, Identifiable {
     var id = UUID(), name: String, at: D3, yaw: Double, pitch: Double, look = Settings()
 
@@ -72,6 +94,13 @@ struct Saved: Codable, Equatable {
     static let folder = Env.string("BH_HOME").map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Black Hole")
     static let file = folder.appendingPathComponent("settings.json"), changed = Notification.Name("local.blackhole.changed")
 
+    /// What can be made again
+    #if VULKAN
+    static let caches = folder.appendingPathComponent("Cache")
+    #else
+    static let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Black Hole")
+    #endif
+
     /// What is on disk, over the defaults, so that settings added later don't invalidate an older file.
     static func load() -> Saved {
         var fresh = Saved()
@@ -84,11 +113,13 @@ struct Saved: Codable, Equatable {
             try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent("settings (unreadable).json"))   // never lose someone's wallpapers
         }
 
+        #if !VULKAN
         // the first time: keep the view that was chosen in earlier versions
         let d = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" ? UserDefaults.standard : UserDefaults(suiteName: "local.blackhole.wallpaper")
         let n = d?.integer(forKey: "view") ?? 0
 
         fresh.current = fresh.wallpapers[fresh.wallpapers.indices.contains(n) ? n : 0].id
+        #endif
         fresh.save()
         return fresh
     }
@@ -100,14 +131,27 @@ struct Saved: Codable, Equatable {
         guard let d = try? e.encode(self) else { return }
 
         try? d.write(to: Saved.file, options: .atomic)
+        #if !VULKAN   // (the wallpaper hears of it)
         DistributedNotificationCenter.default().postNotificationName(Saved.changed, object: "\(getpid())", userInfo: nil, deliverImmediately: true)
+        #endif
     }
 }
 
 /// What is in effect right now. Only the main thread may touch these.
 var settings = Settings(), preferences = Preferences()
 
+#if VULKAN
+/// A file that ships with the app: in the folder SwiftPM makes beside the program (or, put together by hand, beside it on its own)
+func resource(_ name: String, _ ext: String? = nil) -> URL {
+    let file = ext.map { "\(name).\($0)" } ?? name, beside = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
+    let here = Bundle.main.executableURL?.deletingLastPathComponent() ?? beside
+    let places = ["BlackHole_BlackHole.resources", "BlackHole_BlackHole.bundle", "."].map { here.appendingPathComponent($0).appendingPathComponent(file) }
+
+    return places.first { FileManager.default.fileExists(atPath: $0.path) } ?? places[0]
+}
+#else
 /// A file that ships with the app: in the .app's Resources, or (run from the build folder) in SwiftPM's resource bundle
 func resource(_ name: String, _ ext: String? = nil) -> URL {
     Bundle.main.url(forResource: name, withExtension: ext) ?? Bundle.module.url(forResource: name, withExtension: ext) ?? URL(fileURLWithPath: ext.map { "\(name).\($0)" } ?? name)
 }
+#endif

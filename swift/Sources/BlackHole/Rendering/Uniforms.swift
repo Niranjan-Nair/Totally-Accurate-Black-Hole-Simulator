@@ -1,5 +1,5 @@
 // What every shader stage is given each frame. The layout must match `struct Uniforms` in 00-common.metal.
-import Metal
+import Foundation
 import simd
 
 struct Uniforms {

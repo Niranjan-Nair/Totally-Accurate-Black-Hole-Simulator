@@ -1,12 +1,10 @@
 // .blackhole files: one black hole, its disc and how it is seen, in CBOR (RFC 8949). The README says what is in them.
-import AppKit
+import Foundation
 import simd
-import UniformTypeIdentifiers
 import KerrPhysics
 
 struct HoleFile {
     static let version: Int64 = 1
-    static let type = UTType(exportedAs: "local.blackhole.file")
     var name: String, look: Settings, view: Flight?   // (no view: one made during a fall)
 
     struct Unreadable: LocalizedError {
@@ -17,17 +15,32 @@ struct HoleFile {
     /// How the program works things out, rather than what the hole is like: not in the file
     private static let ours: Set<String> = ["solver", "epicycles", "fargo"]
 
-    func data() throws -> Data {
-        var p = try JSONSerialization.jsonObject(with: JSONEncoder().encode(look)) as? [String: Any] ?? [:]
-        for k in HoleFile.ours { p[k] = nil }
+    /// A setting's value, whichever kind it is
+    private enum Plain: Decodable {
+        case bool(Bool), number(Double), list([Plain])
 
-        func value(_ x: Any) -> CBOR {
-            if let n = x as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? .bool(n.boolValue) : .double(n.doubleValue) }
+        init(from d: Decoder) throws {
+            let c = try d.singleValueContainer()
 
-            return .array((x as? [Any] ?? []).map(value))
+            if let b = try? c.decode(Bool.self) { self = .bool(b) }
+            else if let x = try? c.decode(Double.self) { self = .number(x) }
+            else { self = .list(try c.decode([Plain].self)) }
         }
 
-        var m: [String: CBOR] = ["format": .text("blackhole"), "version": .int(HoleFile.version), "name": .text(name), "parameters": .map(p.mapValues(value))]
+        var cbor: CBOR {
+            switch self {
+            case .bool(let b): return .bool(b)
+            case .number(let x): return .double(x)
+            case .list(let a): return .array(a.map(\.cbor))
+            }
+        }
+    }
+
+    func data() throws -> Data {
+        var p = try JSONDecoder().decode([String: Plain].self, from: JSONEncoder().encode(look))
+        for k in HoleFile.ours { p[k] = nil }
+
+        var m: [String: CBOR] = ["format": .text("blackhole"), "version": .int(HoleFile.version), "name": .text(name), "parameters": .map(p.mapValues(\.cbor))]
         if let v = view { m["view"] = .map(["position": .array([v.P.x, v.P.y, v.P.z].map(CBOR.double)), "yaw": .double(v.yaw), "pitch": .double(v.pitch)]) }
 
         return Data(CBOR.magic + CBOR.map(m).bytes)

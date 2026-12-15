@@ -1,5 +1,5 @@
 // The gas's 2-D flow: a magnetised fluid on a log-polar grid in the disc's plane, stepped on the GPU (shader: 01-flow.metal).
-import Metal
+import Foundation
 import simd
 import KerrPhysics
 

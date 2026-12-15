@@ -142,3 +142,41 @@ func radioFacts(_ c: Cam, _ r: Renderer) -> [Fact] {
 
     return [Fact("Flux from \(src.name)", String(format: "%.2f Jy", k * r.meanTb * 1e9 * sr / 1e-23))]
 }
+
+/// A time, in its two largest units
+private func time(_ t: Double) -> String {
+    let units: [(Double, String)] = [(31557600, "year"), (86400, "day"), (3600, "hour"), (60, "min"), (1, "s")]
+    let i = units.firstIndex { t >= $0.0 } ?? 4, u = units[i]
+    func name(_ n: Double, _ k: Int) -> String { String(format: "%.0f ", n) + units[k].1 + (k < 3 && n != 1 ? "s" : "") }
+    if i == 4 { return String(format: t < 10 ? "%.1f s" : "%.0f s", t) }
+
+    let low = units[i + 1], whole = floor(t / u.0), rest = floor((t - whole * u.0) / low.0)
+    return rest > 0 && whole < 1000 ? name(whole, i) + " " + name(rest, i + 1) : name(whole, i)
+}
+
+/// The readout over the picture: where the viewer is and what they would feel there
+func viewerFacts(_ c: Cam, _ f: Flight, _ viewport: Viewport) -> [Fact] {
+    let renderer = viewport.renderer
+    let inside = c.dist < renderer.disc.RH
+    var s = [Fact("Distance", String(format: "%.2f M  ·  ", c.dist) + span(m: c.dist))]
+
+    if f.mode == .free { s.append(Fact("Speed", length(f.beta) > 0 ? String(format: "%.0f%% of light", 100 * length(f.beta)) : "At rest")) }
+    else { s.append(Fact("Motion", f.mode == .stopped ? "End of fall: press R to return" : inside ? "Inside the event horizon" : f.sling ? "Slingshot" : "Free fall")) }
+    if c.slow > 0 { s.append(Fact("1 hour here", time(3600 * c.slow) + " far away")) }
+    if let g = tide(c, renderer.disc) { s.append(Fact("Tides", sci(g) + " g, head to foot")) }
+
+    if f.mode != .free {   // (an M is that many seconds)
+        let m = 4.925e-6 * settings.mass
+        s += [Fact("Time on board", time(f.ship * m))] + (c.slow > 0 ? [Fact("Time far away", time(f.home * m))] : [])
+    }
+
+    if let a = renderer.apples.last {   // (where it is now, in the chart's time; it is seen where it was when its light left)
+        let r = a.radius(at: renderer.appleTime), RH = renderer.disc.RH, torn = a.strain.map { renderer.appleTime >= $0.broke } ?? false
+        s.append(Fact("Apple", r.map { $0 > RH ? String(format: "%.1f M", $0) + (torn ? "  ·  torn apart" : "") : "Inside the event horizon" } ?? (a.crossed == nil ? "Gone" : "Inside the event horizon")))
+    }
+    if viewport.paused { s.append(Fact("Disc", "Paused")) }
+
+    let x = viewport.rates   // (the rate smoothed over ~20 frames; the size the rays are traced at, which follows the time budget)
+    s.append(Fact("Frame rate", String(format: "%.0f fps  ·  %d × %d px", x.fps, x.w, x.h)))
+    return s
+}

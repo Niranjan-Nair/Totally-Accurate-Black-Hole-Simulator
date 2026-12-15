@@ -174,8 +174,8 @@ struct InspectorView: View {
     // ── the hole ──
     @ViewBuilder private var hole: some View {
         Menu("Load a Black Hole") {
-            ForEach(AppModel.presets.indices, id: \.self) { g in
-                Section(AppModel.presets[g].title) { ForEach(AppModel.presets[g].items, id: \.name) { p in Button(p.name) { p.run(m) }.help(p.help) } }
+            ForEach(Preset.all.indices, id: \.self) { g in
+                Section(Preset.all[g].title) { ForEach(Preset.all[g].items, id: \.name) { p in Button(p.name) { m.load(p) }.help(p.help) } }
             }
         }.help("Real ones, with their measured mass, spin, tilt and feeding (M87* and Sgr A*: as the EHT saw them), template quasars, and Interstellar's Gargantua")
 
@@ -386,26 +386,14 @@ struct InspectorView: View {
     }
 
     // ── how hard to work ──
-    private static let levels: [(String, Preferences)] = [
-        ("Fast", Preferences(pixels: 2, budget: 11, samples: 4, gas: 0)), ("Balanced", Preferences()), ("Best", Preferences(pixels: 6, budget: 32, samples: 9, gas: 2))]
     private var level: Binding<Int> {   // (−1: set by hand)
-        func like(_ p: Preferences) -> [Double] { [p.pixels, p.budget, p.samples, Double(p.gas)] }
-        return Binding(get: { InspectorView.levels.firstIndex { like($0.1) == like(m.saved.prefs) } ?? -1 }, set: {
-            guard InspectorView.levels.indices.contains($0) else { return }
-            let l = InspectorView.levels[$0].1
-            var p = m.saved.prefs
-            p.pixels = l.pixels
-            p.budget = l.budget
-            p.samples = l.samples
-            p.gas = l.gas
-            m.saved.prefs = p
-        })
+        Binding(get: { m.saved.prefs.level ?? -1 }, set: { m.saved.prefs.level = $0 })
     }
 
     private static let detail = [("Low", 0), ("Med", 1), ("High", 2), ("Ultra", 3)]
     @ViewBuilder private var render: some View {
         group("Quality") {
-            choice("", level, InspectorView.levels.indices.map { (InspectorView.levels[$0].0, $0) }, "Sets everything under Detail at once")
+            choice("", level, Preferences.levels.indices.map { (Preferences.levels[$0].0, $0) }, "Sets everything under Detail at once")
             if level.wrappedValue < 0 { note("Custom: set by hand below.") }
         }
 

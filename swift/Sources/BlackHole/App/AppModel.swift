@@ -1,7 +1,10 @@
 // The app's state behind the window: the settings shown and saved, the inspector's tab, files, presets and saved wallpapers.
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import KerrPhysics
+
+extension HoleFile { static let type = UTType(exportedAs: "local.blackhole.file") }
 
 final class AppModel: ObservableObject {
     @Published var saved = Saved.load() { didSet { if saved != oldValue { later() } } }
@@ -71,41 +74,9 @@ final class AppModel: ObservableObject {
         if c != saved.current { saved.current = c }
     }
 
-    struct Preset { let name: String, help: String, run: (AppModel) -> Void }
-    static let presets: [(title: String, items: [Preset])] = [
-        ("As Measured", Sources.all.map { src in Preset(name: src.name, help: src.blurb) { $0.preset(src) } }
-            + [Preset(name: "3C 273", help: "The first quasar found: 2.6×10⁸ Suns (GRAVITY 2018), fed as its measured light requires, seen 12° from its axis") { $0.quasar3C273() }]),
-        ("Models", [Preset(name: "Template Quasar", help: "A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M, with magnetic flux: its jets and its disc") { $0.quasar() },
-                    Preset(name: "Gargantua (Interstellar)", help: "A real black hole with Gargantua's parameters: 10⁸ Suns, spinning near the limit, an anemic thin disc, 4500 K at its hottest, with the Doppler and gravitational shifts the film left out") { $0.gargantua() }])]
-
-    /// A real black hole, with what is measured of it (KerrPhysics Sources): the two the Event Horizon Telescope imaged, as its radio
-    /// picture from as far as their light comes from (seen, scaled, through a window a few hundred µas wide); the rest as discs
-    func preset(_ src: Sources.Source) {
-        let (l, f) = look.preset(src)
-
-        look = l
-        viewport.flight = f
-    }
-
-    /// 3C 273 (Settings.quasar3C273)
-    func quasar3C273() {
-        let (l, f) = look.quasar3C273()
-
-        look = l
-        viewport.flight = f
-    }
-
-    /// Interstellar's Gargantua (Settings.gargantua)
-    func gargantua() {
-        let (l, f) = look.gargantua()
-
-        look = l
-        viewport.flight = f
-    }
-
-    /// The template quasar (Settings.quasarTemplate)
-    func quasar() {
-        let (l, f) = look.quasarTemplate()
+    /// A black hole of the menu's, and the view of it
+    func load(_ p: Preset) {
+        let (l, f) = p.make(look)
 
         look = l
         viewport.flight = f

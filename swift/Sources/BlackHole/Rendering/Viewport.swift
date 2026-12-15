@@ -1,12 +1,11 @@
 // The live picture: decides each frame what to trace again, at what resolution and with how many samples, to stay within the GPU budget.
-import Metal
-import MetalKit
+import Foundation
 import simd
 import KerrPhysics
 
 /// The interactive view. While the camera moves, rays are traced every frame at whatever resolution fits the time budget.
 /// When it stops, a full-resolution set is traced a strip at a time and then only re-lit.
-final class Viewport: NSObject, MTKViewDelegate {
+final class Viewport: NSObject {
     private var lastLog = 0.0
     let renderer: Renderer
     var flight = Flight(), input: () -> Input = { Input() }, onFrame: (Cam, Flight, String) -> Void = { _, _, _ in }
@@ -100,9 +99,8 @@ final class Viewport: NSObject, MTKViewDelegate {
         shown = nil
         renderer.releaseCanvas()
     }
-    func mtkView(_ v: MTKView, drawableSizeWillChange s: CGSize) { restart() }
 
-    func draw(in view: MTKView) {
+    func draw(on view: Canvas) {
         let now = CACurrentMediaTime(), dt = now - clock
         clock = now
         let chart = flight.chart
@@ -114,20 +112,20 @@ final class Viewport: NSObject, MTKViewDelegate {
         renderer.bars += (wide - renderer.bars) * (1 - exp(-min(dt, 0.1) / 0.5))
         if abs(wide - renderer.bars) < 0.002 { renderer.bars = wide }
         if !paused { time += min(dt, 0.1) * settings.speed * pace }
-        guard view.window?.occlusionState.contains(.visible) == true || (wallpaper && !ready) else { return }   // don't burn battery unseen
+        guard view.seen || (wallpaper && !ready) else { return }   // don't burn battery unseen
 
-        let W = Int(view.drawableSize.width), H = Int(view.drawableSize.height)
+        let (W, H) = view.pixels
         guard W > 16, H > 16 else { return }
 
         inFlight.wait()
 
-        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let cb = renderer.queue.makeCommandBuffer() else {
+        guard let (pass, drawable) = view.next(), let cb = renderer.queue.makeCommandBuffer() else {
             inFlight.signal()
             return
         }
 
         let cam = flight.camera()
-        var u = renderer.uniforms(cam, time: time, refWidth: Double(view.bounds.width))
+        var u = renderer.uniforms(cam, time: time, refWidth: view.points)
         let fit = min(1, sqrt(pixels / Double(W * H))), FW = Int(Double(W) * fit), FH = Int(Double(H) * fit)
 
         // the wallpaper's camera holds still, so its quick live picture is only seen for a moment before the full one replaces it:
@@ -279,6 +277,6 @@ final class Viewport: NSObject, MTKViewDelegate {
     private var memory: String {
         func mb(_ b: MTLBuffer?) -> Double { Double(b?.allocatedSize ?? 0) / 1048576 }
         func cache(_ c: RayCache?) -> String { c.map { String(format: "%.0f+%.0f+%.0f", mb($0.recs), mb($0.dirs), mb($0.pool)) } ?? "-" }
-        return String(format: "   GPU memory %.0f MB (live %@, full %@)", Double(renderer.dev.currentAllocatedSize) / 1048576, cache(live), cache(full))
+        return String(format: "   GPU memory %.0f MB", Double(renderer.dev.currentAllocatedSize) / 1048576) + " (live \(cache(live)), full \(cache(full)))"
     }
 }

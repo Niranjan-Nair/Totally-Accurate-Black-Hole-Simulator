@@ -4,7 +4,6 @@
 // a hole of millions of Suns would be some 10⁻¹¹ of a pixel.
 // How it is seen is worked out on the GPU (Shaders.metal, "the apple"): each ray meets it where it was when the light left it.
 import Foundation
-import Metal
 import simd
 import KerrPhysics
 

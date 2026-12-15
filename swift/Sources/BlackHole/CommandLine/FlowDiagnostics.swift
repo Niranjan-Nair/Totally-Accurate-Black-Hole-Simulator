@@ -1,7 +1,5 @@
 // What the fluid grid holds, measured: its eddies (for the work on making them come out of the flow by themselves; docs/gas-sim-log.md)
 import Foundation
-import Metal
-import AppKit
 
 /// The flow's velocity relative to its mean orbit, and where that spins: vorticity ω' = (1/r) ∂_r(r v'_φ) − (1/r) ∂_φ v'_r, and the
 /// Okubo–Weiss parameter Q' = s_n² + s_s² − ω'² (Okubo 1970; Weiss 1991), in polar coordinates. Q' < 0: rotation beats strain, an eddy's
@@ -132,10 +130,8 @@ struct FlowField {
 
     /// A map of ω'/Ω seen from above (blue: anticyclones; red: cyclones), as a PNG; black where Q' > 0 (strain wins), dimmed
     func map(_ path: String, size: Int = 900) {
-        let rect = CGRect(x: 0, y: 0, width: size, height: size), edge = r.last!
-        let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        let buf = ctx.data!.bindMemory(to: UInt8.self, capacity: size * size * 4)
+        let edge = r.last!
+        var buf = [UInt8](repeating: 255, count: size * size * 4)
         let lr0 = log(r[0]), dl = log(r[1] / r[0])
 
         for y in 0..<size { for x in 0..<size {
@@ -151,14 +147,12 @@ struct FlowField {
                 c = w[k] < 0 ? (0.15 * s * lit, 0.45 * s * lit, s * lit) : (s * lit, 0.3 * s * lit, 0.15 * s * lit)
             }
 
-            buf[o] = UInt8(255 * c.0)
+            buf[o] = UInt8(255 * c.2)
             buf[o + 1] = UInt8(255 * c.1)
-            buf[o + 2] = UInt8(255 * c.2)
-            buf[o + 3] = 255
+            buf[o + 2] = UInt8(255 * c.0)
         } }
 
-        _ = rect
-        try? NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+        try? buf.withUnsafeMutableBytes { try savePNG($0.baseAddress!, width: size, height: size, size: [size, size], to: path) }
     }
 
     /// The mean disc by radius: Σ, Ω, κ²/Ω² (κ² = (1/r³) d(r⁴Ω²)/dr) and the vortensity ζ = κ²/(2ΩΣ). The Rossby wave instability

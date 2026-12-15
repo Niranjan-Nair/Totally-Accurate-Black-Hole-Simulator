@@ -8,7 +8,6 @@
 // down by mixed GLM cleaning (Dedner et al. 2002; Mignone & Tzeferacos 2010). Boundaries: shearing-periodic in x (a copy of the box,
 // slid along the orbit by qΩL_x t, its v_y offset by qΩL_x), periodic in y and z.
 import Foundation
-import Metal
 
 final class MHDBox {
     struct P {
@@ -33,7 +32,7 @@ final class MHDBox {
         self.n = n
         self.L = L
 
-        let lib = try dev.makeLibrary(source: MHDBox.source, options: nil)
+        let lib = try gasLibrary(dev, source: MHDBox.source)
         step = try dev.makeComputePipelineState(function: lib.makeFunction(name: "mhdStep")!)
         let bytes = n.0 * n.1 * n.2 * 32
         buf = (0..<3).map { _ in dev.makeBuffer(length: bytes, options: .storageModeShared)! }

@@ -1,7 +1,92 @@
 // The two turbulence fields the gas is made of: Gaussian random fields with turbulent spectra, made once with FFTs.
 import Foundation
+#if !VULKAN
 import Accelerate
+#endif
 import simd
+
+/// Zeroed memory mapped for one piece of work, so that it goes straight back once done (Windows' calloc does that itself for big ones)
+private func scratchMemory(_ bytes: Int) -> UnsafeMutableRawPointer {
+    #if VULKAN
+    return calloc(1, bytes)!
+    #else
+    return mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)!
+    #endif
+}
+
+private func releaseScratch(_ p: UnsafeMutableRawPointer, _ bytes: Int) {
+    #if VULKAN
+    free(p)
+    #else
+    munmap(p, bytes)
+    #endif
+}
+
+#if VULKAN
+/// A forward FFT of a power of two, for where Accelerate isn't (radix 2, decimation in time)
+private struct LineFFT {
+    let n: Int, bits: Int, turn: [SIMD2<Float>]
+
+    init(_ n: Int) {
+        self.n = n
+        bits = n.trailingZeroBitCount
+        turn = (0..<n / 2).map { (k: Int) -> SIMD2<Float> in
+            let t = 2 * Double.pi * Double(k) / Double(n)
+            return SIMD2(Float(cos(t)), Float(-sin(t)))
+        }
+    }
+
+    /// In place, along a line whose points are `step` apart. room: 2n numbers to work in
+    func run(_ re: UnsafeMutablePointer<Float>, _ im: UnsafeMutablePointer<Float>, _ step: Int, _ room: UnsafeMutablePointer<Float>) {
+        let a = room, b = room + n
+
+        for i in 0..<n {
+            let j = Int(UInt32(i).bitReversed >> UInt32(32 - bits))
+
+            a[j] = re[i * step]
+            b[j] = im[i * step]
+        }
+
+        turn.withUnsafeBufferPointer { w in
+            var half = 1
+
+            while half < n {
+                for s in stride(from: 0, to: n, by: 2 * half) {
+                    for k in 0..<half {
+                        let t = w[k * (n / (2 * half))], p = s + k, q = p + half
+                        let x = a[q] * t.x - b[q] * t.y, y = a[q] * t.y + b[q] * t.x
+
+                        a[q] = a[p] - x
+                        b[q] = b[p] - y
+                        a[p] += x
+                        b[p] += y
+                    }
+                }
+
+                half *= 2
+            }
+        }
+
+        for i in 0..<n {
+            re[i * step] = a[i]
+            im[i * step] = b[i]
+        }
+    }
+}
+
+private extension UInt32 {
+    var bitReversed: UInt32 {
+        var x = self
+
+        for (shift, mask) in [(UInt32(1), UInt32(0x55555555)), (2, 0x33333333), (4, 0x0F0F0F0F)] {
+            let high = (x >> shift) & mask, low = (x & mask) << shift
+            x = high | low
+        }
+
+        return x.byteSwapped
+    }
+}
+#endif
 
 /// whole orbit round, 8 H out and 2 H up. Made by filtering white noise in k-space, with Accelerate's FFTs.
 enum FineField {
@@ -11,21 +96,29 @@ enum FineField {
     /// mapped for the purpose (2 × 64 MB), handed straight back once done: freed the usual way, it would stay on hand for good.
     static func make(into out: UnsafeMutablePointer<Int8>) -> [Double] {
         let n = NX * NY * NZ, bytes = n * MemoryLayout<Float>.size
-        func scratch() -> UnsafeMutablePointer<Float> { mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)!.assumingMemoryBound(to: Float.self) }   // (zeroed)
-        let re = scratch(), im = scratch()
+        let re = scratchMemory(bytes).assumingMemoryBound(to: Float.self), im = scratchMemory(bytes).assumingMemoryBound(to: Float.self)
 
         defer {
-            munmap(re, bytes)
-            munmap(im, bytes)
+            releaseScratch(re, bytes)
+            releaseScratch(im, bytes)
         }
 
         fill(re, im)
         transform(re, im)
 
+        #if VULKAN
+        var ss = 0.0
+        for i in 0..<n { ss += Double(re[i] * re[i]) }
+
+        let sd = Float(1 / sqrt(ss / Double(n)))
+        for i in 0..<n { re[i] *= sd }
+        #else
         var ss: Float = 0
         vDSP_svesq(re, 1, &ss, vDSP_Length(n))
         var sd: Float = 1 / sqrt(ss / Float(n))
         vDSP_vsmul(re, 1, &sd, re, 1, vDSP_Length(n))
+        #endif
+
         for i in 0..<n { out[i] = Int8(max(-127, min(127, (re[i] * 127 / 4).rounded()))) }   // (±4σ)
 
         return variance(UnsafeBufferPointer(start: re, count: n))
@@ -67,19 +160,35 @@ enum FineField {
         let axes: [(Int, Int, Int)] = [(NX, 1, NY * NZ), (NY, NX, NX * NZ), (NZ, NX * NY, NX * NY)]
 
         for (len, step, lines) in axes {
+            #if VULKAN
+            let fft = LineFFT(len)
+            #else
             let log2n = vDSP_Length(log2(Double(len)))
+            #endif
+
             DispatchQueue.concurrentPerform(iterations: 16) { (part: Int) -> Void in
+                #if VULKAN
+                let room = UnsafeMutablePointer<Float>.allocate(capacity: 2 * len)
+                defer { room.deallocate() }
+                #else
                 let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))!
                 defer { vDSP_destroy_fftsetup(setup) }
+                #endif
+
                 var line = part
 
                 while line < lines {
                     let start: Int
                     if step == 1 { start = line * len } else if step == NX { start = (line / NX) * NX * NY + line % NX } else { start = line }
 
+                    #if VULKAN
+                    fft.run(rp + start, ip + start, step, room)
+                    #else
                     var sc = DSPSplitComplex(realp: rp + start, imagp: ip + start)
 
                     vDSP_fft_zip(setup, &sc, vDSP_Stride(step), log2n, FFTDirection(FFT_FORWARD))
+                    #endif
+
                     line += 16
                 }
             }
@@ -127,12 +236,12 @@ enum Clouds {
     /// handed straight back once done: freed the usual way, it would stay on hand for good.
     static func make() -> (bytes: [Int8], variance: [Double]) {
         let n = N, L = CORR / 0.747, count = n * n * n, size = count * MemoryLayout<Double>.size
-        func scratch() -> UnsafeMutableBufferPointer<Double> { UnsafeMutableBufferPointer(start: mmap(nil, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)!.assumingMemoryBound(to: Double.self), count: count) }   // (zeroed)
+        func scratch() -> UnsafeMutableBufferPointer<Double> { UnsafeMutableBufferPointer(start: scratchMemory(size).assumingMemoryBound(to: Double.self), count: count) }
         var re = scratch(), im = scratch(), seed: UInt64 = 0x9E3779B97F4A7C15
 
         defer {
-            munmap(re.baseAddress, size)
-            munmap(im.baseAddress, size)
+            releaseScratch(re.baseAddress!, size)
+            releaseScratch(im.baseAddress!, size)
         }
 
         func rnd() -> Double {

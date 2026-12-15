@@ -7,7 +7,6 @@
 // momentum is kept to rounding; 1 for B_r (ψ's gradient) and B_φ (∂E_z/∂r has no r in it). Sources: the radial momentum's
 // (ρv_φ² − B_φ² + P)/r and gravity. Units: G = M = c = 1.
 import Foundation
-import Metal
 
 final class MHDDisc {
     struct D {
@@ -41,7 +40,7 @@ final class MHDDisc {
         dphi = wedge / Double(n.1)
         dz = Lz / Double(n.2)
 
-        let lib = try dev.makeLibrary(source: MHDDisc.source, options: nil)
+        let lib = try gasLibrary(dev, source: MHDDisc.source)
 
         step = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discStep")!)
         shift = try dev.makeComputePipelineState(function: lib.makeFunction(name: "discShift")!)
@@ -619,7 +618,7 @@ final class MHDDisc {
                     if rate > best[a].0 { best[a] = (rate, String(format: "|v| %.1f, v_A %.1f, ρ %.2g, z/H %.1f at r %.1f", abs(v[a]) / cs, va / cs, d, (Double(k) + 0.5 - Double(n.2) / 2) * dz * omega(r) / cs, r)) }
                 }
             } } }
-            for (a, nm) in ["r", "φ", "z"].enumerated() { print(String(format: "mriticks: fastest %@ rate %.3g (%@)", nm, best[a].0, best[a].1)) }
+            for (a, nm) in ["r", "φ", "z"].enumerated() { print("mriticks: fastest \(nm) rate " + String(format: "%.3g", best[a].0) + " (\(best[a].1))") }
         }
 
         let budget = (Env.double("BH_BUDGET") ?? 4) / 1000

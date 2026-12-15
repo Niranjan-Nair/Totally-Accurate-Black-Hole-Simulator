@@ -1,5 +1,5 @@
 // Where the traced rays are kept between frames: one record a pixel, and a shared pool of the paths' pieces.
-import Metal
+import Foundation
 import simd
 
 /// What the rays met, for a picture of w × h pixels. Tracing fills it; shading turns it into an image as often as you like.

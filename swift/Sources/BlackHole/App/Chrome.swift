@@ -2,10 +2,8 @@
 import SwiftUI
 import AppKit
 
-/// What can be done from the toolbar, the Simulation menu and a key alike
-enum Action: String, CaseIterable {
-    case pause, fall, sling, apple, reset
-    var label: String { ["pause": "Pause Disc", "fall": "Fall In", "sling": "Slingshot", "apple": "Drop Apple", "reset": "Reset View"][rawValue]! }
+/// How the toolbar shows them, and their keys' codes
+extension Action {
     var symbol: String { ["pause": "pause.fill", "fall": "arrow.down.to.line", "sling": "arrow.uturn.up", "apple": "", "reset": "arrow.counterclockwise"][rawValue]! }
     var image: NSImage? { self == .apple ? Action.fruit : NSImage(systemSymbolName: symbol, accessibilityDescription: label) }
 
@@ -34,13 +32,7 @@ enum Action: String, CaseIterable {
         return i
     }()
 
-    var key: String { ["pause": "Space", "fall": "F", "sling": "G", "apple": "Q", "reset": "R"][rawValue]! }
     var code: UInt16 { ["pause": 49, "fall": 3, "sling": 5, "apple": 12, "reset": 15][rawValue]! }
-    var help: String {
-        ["pause": "Freezes the gas; you can still move around it", "fall": "Lets go: a free fall from here, through the horizon",
-         "sling": "The manoeuvre from Interstellar, as a real free fall past the hole", "reset": "Goes back to the starting view",
-         "apple": "Lets go of an apple from where you are. Its fall, and how its light reaches you, are exact. Its size is not: it is drawn vastly bigger than an apple. Tides tear it apart near holes of up to a few hundred Suns; nothing heats or slows it"][rawValue]!
-    }
 }
 
 /// The picture, with the panel beside it rather than over it
@@ -242,7 +234,7 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         let id = (s as? NSToolbarItem)?.itemIdentifier.rawValue ?? (s as? NSMenuItem)?.representedObject as? String
         if let a = id.flatMap(Action.init) { run(a) }
     }
-    @objc func load(_ m: NSMenuItem) { (m.representedObject as? AppModel.Preset)?.run(model) }
+    @objc func load(_ m: NSMenuItem) { (m.representedObject as? Preset).map(model.load) }
 
     /// every frame: the pause button says what it would do
     func follow() {
@@ -314,7 +306,7 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         let m = NSMenu(title: "Black Holes")
         m.autoenablesItems = false
 
-        for (n, group) in AppModel.presets.enumerated() {
+        for (n, group) in Preset.all.enumerated() {
             if n > 0 { m.addItem(.separator()) }
 
             m.addItem(.sectionHeader(title: group.title))

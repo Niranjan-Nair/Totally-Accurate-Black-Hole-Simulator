@@ -1,7 +1,6 @@
 // `--render out.png`: one picture, rendered offscreen and saved as a PNG, with the checks and measurements that can be asked of it.
 // The steps run in the order of `run()`; each option is documented where it is read.
-import AppKit
-import Metal
+import Foundation
 import simd
 import KerrPhysics
 
@@ -239,7 +238,9 @@ final class Still {
 
             if let x = renderer.apples.last {
                 let e = x.errors()
-                print(String(format: "apple: radius %.2f M, let go at r = %.2f M, %@; now %@   (path: %d steps, |u·u + 1| ≤ %.1e, axes ≤ %.1e)", x.size, rKS(x.path[0].x), x.crossed.map { String(format: "at the horizon after %.1f M (%.2f M of its own time)", $0 - x.born, x.path.first { rKS($0.x) < renderer.disc.RH * 1.02 }?.tau ?? 0) } ?? "never at the horizon", x.radius(at: 0).map { String(format: "r = %.2f M", $0) } ?? "past the end of its path", x.path.count, e.unit, e.axes))
+                let fate = x.crossed.map { String(format: "at the horizon after %.1f M (%.2f M of its own time)", $0 - x.born, x.path.first { rKS($0.x) < renderer.disc.RH * 1.02 }?.tau ?? 0) } ?? "never at the horizon"
+                let now = x.radius(at: 0).map { String(format: "r = %.2f M", $0) } ?? "past the end of its path"
+                print(String(format: "apple: radius %.2f M, let go at r = %.2f M, ", x.size, rKS(x.path[0].x)) + "\(fate); now \(now)" + String(format: "   (path: %d steps, |u·u + 1| ≤ %.1e, axes ≤ %.1e)", x.path.count, e.unit, e.axes))
 
                 if let s = x.strain {
                     let at = x.path.first { $0.t >= s.broke }!, horizon = x.path.firstIndex { rKS($0.x) < renderer.disc.RH * 1.02 } ?? x.path.count - 1
@@ -439,8 +440,8 @@ final class Still {
             i0 = i1 + 1
         }
 
-        print(String(format: "lightcurve: %.0f M real (%.3f real M per ring M), mean %.3f Jy, σ/μ %.3f overall; M3 (530 M windows) %@ (Sgr A* 2017: 0.03–0.05)",
-                     ts.last!, scale, mu, sd / mu, m3s.isEmpty ? "n/a" : m3s.map { String(format: "%.3f", $0) }.joined(separator: " ")))
+        print(String(format: "lightcurve: %.0f M real (%.3f real M per ring M), mean %.3f Jy, σ/μ %.3f overall; M3 (530 M windows) ", ts.last!, scale, mu, sd / mu)
+                     + (m3s.isEmpty ? "n/a" : m3s.map { String(format: "%.3f", $0) }.joined(separator: " ")) + " (Sgr A* 2017: 0.03–0.05)")
     }
 
     /// --flowstats: the fluid grid's over-density Σ/Σ₀ by radius: how much structure the flow has grown
@@ -679,8 +680,8 @@ final class Still {
         let t0 = Date(), sp = Comptonization.spectrum(flow.medium, o)
         let D = src.distance.v * Sources.parsec, area = 4 * Double.pi * D * D, kev = 1.602_176_634e-9 / Synchrotron.h, tot = sp.total
 
-        print(String(format: "SED of %@'s hot flow (n_e0 %.3g, R_high %.0f, β₀ %.3g, H/r %.2f, jet %.3g, r ≤ %.0f M): midplane τ_es %.2e  (%.1f s)",
-                     src.name, settings.ne0, settings.rHigh, settings.beta0, settings.hotH, flow.jet, flow.rMax, flow.midplaneTau, Date().timeIntervalSince(t0)))
+        print("SED of \(src.name)'s hot flow " + String(format: "(n_e0 %.3g, R_high %.0f, β₀ %.3g, H/r %.2f, jet %.3g, r ≤ %.0f M): midplane τ_es %.2e  (%.1f s)",
+                     settings.ne0, settings.rHigh, settings.beta0, settings.hotH, flow.jet, flow.rMax, flow.midplaneTau, Date().timeIntervalSince(t0)))
         print("      ν (Hz)    νL_ν total   synchrotron  bremsstr.    Compton     (1st, 2nd, 3rd, ≥4th order)                  F_ν (Jy)")
 
         for i in stride(from: 0, to: sp.nu.count, by: 2) where tot[i] > 0 {
@@ -703,8 +704,8 @@ final class Still {
             let aHL = log(sp.lnu(at: nuH) / sp.lnu(at: nuL)) / log(nuH / nuL), aK = log(sp.lnu(at: nir * d) / sp.lnu(at: nir / d)) / log(d * d)
             let iK = Int((log10(nir / Comptonization.nuRef) / Comptonization.dex).rounded()) - Comptonization.kLo
 
-            print(String(format: "κ electrons (%@; ε %.3g, r_inj %.0f): NIR index α (F_ν ∝ ν^α) %.2f across 1.65–3.8 µm, %.2f at 2.2 µm; synchrotron's share there %.2f",
-                         km.jetOnly ? "jet sheath only, Fromm et al. 2022" : "flow and sheath, Davelaar et al. 2019", km.eps, km.rInj, aHL, aK, sp.synch[iK] / max(tot[iK], 1e-300)))
+            print("κ electrons (" + (km.jetOnly ? "jet sheath only, Fromm et al. 2022" : "flow and sheath, Davelaar et al. 2019") + String(format: "; ε %.3g, r_inj %.0f): NIR index α (F_ν ∝ ν^α) %.2f across 1.65–3.8 µm, %.2f at 2.2 µm; synchrotron's share there %.2f",
+                         km.eps, km.rInj, aHL, aK, sp.synch[iK] / max(tot[iK], 1e-300)))
             print("      r or z (M)   midplane κ, w, Θ_e        sheath wall κ, w, Θ_e")
 
             for r in [2.5, 4.0, 6.0, 10.0, 20.0, 40.0] {
@@ -871,16 +872,10 @@ final class Still {
 
     /// Saves the picture, scaled down to the size asked for, and ends the program
     private func save() -> Never {
-        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        let big = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: srgb, bitmapInfo: info)!
+        let px = UnsafeMutableRawPointer.allocate(byteCount: width * height * 4, alignment: 16)
+        target.getBytes(px, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
 
-        target.getBytes(big.data!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        let out = CGContext(data: nil, width: size[0], height: size[1], bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: info)!
-
-        out.interpolationQuality = .high
-        out.draw(big.makeImage()!, in: CGRect(x: 0, y: 0, width: size[0], height: size[1]))
-
-        do { try NSBitmapImageRep(cgImage: out.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path)) }
+        do { try savePNG(px, width: width, height: height, size: size, to: path) }
         catch { fail(error.localizedDescription) }
 
         exit(0)

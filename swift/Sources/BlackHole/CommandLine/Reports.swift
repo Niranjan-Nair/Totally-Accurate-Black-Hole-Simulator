@@ -1,6 +1,5 @@
 // Reports that need no picture: each prints what it found and ends the program.
 import Foundation
-import Metal
 import KerrPhysics
 
 /// Runs the report the command line asks for, if it asks for one: it ends the program.
@@ -64,9 +63,9 @@ private func printPresets() -> Never {
     all.append(("Gargantua", Settings().gargantua().0))
 
     for (n, s) in all {
-        print(String(format: "%@: M %.3g, a %.3f, supply %.3g M☉/yr, L/L_Edd %.3g, H/R %.3f, opacity %.1f, edge %.0f M, torque %.2f, flux %.1f (on the hole %.1f)", n, s.mass, s.spin, s.supply, s.light, s.height, s.depth, s.edge, s.torque, s.flux, s.holeFlux))
+        print("\(n): " + String(format: "M %.3g, a %.3f, supply %.3g M☉/yr, L/L_Edd %.3g, H/R %.3f, opacity %.1f, edge %.0f M, torque %.2f, flux %.1f (on the hole %.1f)", s.mass, s.spin, s.supply, s.light, s.height, s.depth, s.edge, s.torque, s.flux, s.holeFlux))
         if s.supply > 0 { print(String(format: "   jets %.3g erg/s", Jet.power(supply: s.supply, a: s.spin, q: s.charge, flux: s.holeFlux))) }
-        if s.hot { print(String(format: "   radio: n_e0 %.3g, β %.1f, R_high %.0f, fed %@ Eddington", s.ne0, s.beta0, s.rHigh, s.fed.first.map { String(format: "%.2g", $0) } ?? "-")) }
+        if s.hot { print(String(format: "   radio: n_e0 %.3g, β %.1f, R_high %.0f, fed ", s.ne0, s.beta0, s.rHigh) + (s.fed.first.map { String(format: "%.2g", $0) } ?? "-") + " Eddington") }
     }
 
     exit(0)
@@ -75,41 +74,43 @@ private func printPresets() -> Never {
 /// The 3-D gas models' own checks and benchmarks (MHD3D.swift, MHDDisc.swift)
 private func runGasModelCheckIfAsked() {
     if arguments.contains("--mriturb") {
-        MHDBox.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: number("--orbits", 30))
+        MHDBox.turbulence(dev: systemGPU(), orbits: number("--orbits", 30))
         exit(0)
     }
 
     if arguments.contains("--mribench") {
-        MHDBox.bench(dev: MTLCreateSystemDefaultDevice()!)
+        MHDBox.bench(dev: systemGPU())
         exit(0)
     }
 
     if arguments.contains("--mriticks") {
-        MHDDisc.ticks(dev: MTLCreateSystemDefaultDevice()!)
+        MHDDisc.ticks(dev: systemGPU())
         exit(0)
     }
 
     if arguments.contains("--mridiscbench") {
-        MHDDisc.bench(dev: MTLCreateSystemDefaultDevice()!)
+        MHDDisc.bench(dev: systemGPU())
         exit(0)
     }
 
     if arguments.contains("--mridiscturb") {
-        MHDDisc.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: number("--orbits", 8))
+        MHDDisc.turbulence(dev: systemGPU(), orbits: number("--orbits", 8))
         exit(0)
     }
 
     if arguments.contains("--mridisc") {
-        MHDDisc.test(dev: MTLCreateSystemDefaultDevice()!)
+        MHDDisc.test(dev: systemGPU())
         exit(0)
     }
 
     if arguments.contains("--mritest") {   // (the 3-D gas's check: MHD3D.swift)
-        MHDBox.test(dev: MTLCreateSystemDefaultDevice()!)
+        MHDBox.test(dev: systemGPU())
         exit(0)
     }
 
-    if arguments.contains("--statecheck"), let dev = MTLCreateSystemDefaultDevice() {   // (the 3-D gas's saved state: written and read back the same)
+    if arguments.contains("--statecheck") {
+        let dev = systemGPU()
+   // (the 3-D gas's saved state: written and read back the same)
         let a = MHDDisc.forApp(dev: dev)!
 
         a.advance(by: (MHDDisc.warmOrbits + 0.1) * 2 * Double.pi / MHDDisc.omega(10))
