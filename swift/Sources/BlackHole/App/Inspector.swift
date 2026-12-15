@@ -1,163 +1,7 @@
-// The inspector: every setting, in six parts, beside the picture.
+// The inspector beside the picture: every setting, in six tabs (Hole, Disc, Gas, Camera, Render, Wallpaper).
 import SwiftUI
 import AppKit
 import KerrPhysics
-
-final class Control: ObservableObject {
-    @Published var saved = Saved.load() { didSet { if saved != oldValue { later() } } }
-    @Published var look = Settings() { didSet { if look != look.sane { look = look.sane } else if look != oldValue { lookChanged() } } }
-    enum Tab: String, CaseIterable { case hole = "Hole", disc = "Disc", gas = "Gas", camera = "Camera", render = "Render", wallpaper = "Wallpaper" }
-    @Published var tab = Tab(rawValue: UserDefaults.standard.string(forKey: "ui.tab") ?? "") ?? .hole { didSet { UserDefaults.standard.set(tab.rawValue, forKey: "ui.tab"); checked = 0 } }
-    @Published var inspector = UserDefaults.standard.object(forKey: "ui.inspector") as? Bool ?? true { didSet { UserDefaults.standard.set(inspector, forKey: "ui.inspector") } }
-    var readout = UserDefaults.standard.object(forKey: "ui.readout") as? Bool ?? true { didSet { UserDefaults.standard.set(readout, forKey: "ui.readout") } }
-    @Published private(set) var facts = [Fact]()   // what follows from the settings shown, or how fast they are drawn
-    var press: (UInt16) -> Void = { _ in }, focus: () -> Void = {}   // (a key of the camera's; the keyboard back to it)
-    @Published var running = false
-    @Published var flying = true   // (not falling)
-    @Published private(set) var editing: UUID?
-    private let viewport: Viewport
-    private var before: (Flight, Settings)?, pending: DispatchWorkItem?
-
-    init(_ v: Viewport) {
-        viewport = v; look = saved.look.sane; prefs = saved.prefs
-        v.show(look)
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(elsewhere(_:)), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
-    }
-    private func lookChanged() { viewport.show(look); if editing == nil { saved.look = look } }
-    private func later() {
-        if prefs != saved.prefs { let old = prefs; prefs = saved.prefs; if (old.pixels, old.gas) != (prefs.pixels, prefs.gas) { viewport.restart() } }
-        pending?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.flush() }
-        pending = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
-    }
-    func flush() { if let p = pending { p.cancel(); pending = nil; saved.save() } }
-    /// the wallpaper's own menu only ever changes which one is showing
-    @objc private func elsewhere(_ n: Notification) {
-        guard n.object as? String != "\(getpid())" else { return }
-        let c = Saved.load().current
-        if c != saved.current { saved.current = c }
-    }
-
-    struct Preset { let name: String, help: String, run: (Control) -> Void }
-    static let presets: [(title: String, items: [Preset])] = [
-        ("As Measured", Sources.all.map { src in Preset(name: src.name, help: src.blurb) { $0.preset(src) } }
-            + [Preset(name: "3C 273", help: "The first quasar found: 2.6×10⁸ Suns (GRAVITY 2018), fed as its measured light requires, seen 12° from its axis") { $0.quasar3C273() }]),
-        ("Models", [Preset(name: "Template Quasar", help: "A 10⁹-Sun hole spinning at 0.9, fed 5 Suns a year, gas out to 1000 M, with magnetic flux: its jets and its disc") { $0.quasar() },
-                    Preset(name: "Gargantua (Interstellar)", help: "A real black hole with Gargantua's parameters: 10⁸ Suns, spinning near the limit, an anemic thin disc, 4500 K at its hottest, with the Doppler and gravitational shifts the film left out") { $0.gargantua() }])]
-    /// A real black hole, with what is measured of it (KerrPhysics Sources): the two the Event Horizon Telescope imaged, as its radio
-    /// picture from as far as their light comes from (seen, scaled, through a window a few hundred µas wide); the rest as discs
-    func preset(_ src: Sources.Source) {
-        let (l, f) = look.preset(src)
-        look = l
-        viewport.flight = f
-    }
-
-    /// 3C 273 (Settings.quasar3C273)
-    func quasar3C273() {
-        let (l, f) = look.quasar3C273()
-        look = l
-        viewport.flight = f
-    }
-
-    /// Interstellar's Gargantua (Settings.gargantua)
-    func gargantua() {
-        let (l, f) = look.gargantua()
-        look = l
-        viewport.flight = f
-    }
-
-    /// The template quasar (Settings.quasarTemplate)
-    func quasar() {
-        let (l, f) = look.quasarTemplate()
-        look = l
-        viewport.flight = f
-    }
-
-    // ── files ──
-    private var title = "Black Hole"   // what the last file was called
-    func open(_ url: URL) {
-        do {
-            let f = try HoleFile(url)
-            look = f.look; title = url.deletingPathExtension().lastPathComponent
-            if let v = f.view { viewport.flight = v }
-            NSDocumentController.shared.noteNewRecentDocumentURL(url)
-        } catch { failed("“\(url.lastPathComponent)” couldn't be opened.", error) }
-    }
-    func askOpen() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [HoleFile.type]; p.message = "Choose a black hole file."
-        if p.runModal() == .OK, let u = p.url { open(u) }
-        focus()
-    }
-    func askExport() {
-        let l = look, v = viewport.flight   // (as they are when asked for, not when the name has been typed)
-        let p = NSSavePanel(); p.allowedContentTypes = [HoleFile.type]; p.canCreateDirectories = true; p.title = "Export Black Hole"; p.prompt = "Export"
-        p.nameFieldStringValue = saved.wallpapers.first { $0.id == editing }?.name ?? title
-        if p.runModal() == .OK, let u = p.url {
-            let n = u.deletingPathExtension().lastPathComponent
-            do { try HoleFile(name: n, look: l, view: v).data().write(to: u, options: .atomic); title = n; NSDocumentController.shared.noteNewRecentDocumentURL(u) }
-            catch { failed("“\(n)” couldn't be exported.", error) }
-        }
-        focus()
-    }
-    private func failed(_ what: String, _ e: Error) { let a = NSAlert(); a.messageText = what; a.informativeText = e.localizedDescription; a.runModal() }
-
-    // ── wallpapers ──
-    func add() {
-        var n = 1; while saved.wallpapers.contains(where: { $0.name == "My View \(n)" }) { n += 1 }
-        let w = Wallpaper("My View \(n)", viewport.flight, look)
-        saved.wallpapers.append(w); saved.current = w.id
-    }
-    func delete(_ w: Wallpaper) {
-        if editing == w.id { stop() }
-        saved.wallpapers.removeAll { $0.id == w.id }
-        if saved.current == w.id { saved.current = saved.wallpapers.first?.id }
-    }
-    func edit(_ w: Wallpaper) {
-        if before == nil { before = (viewport.flight, look) }
-        editing = w.id; look = w.look; viewport.show(look, from: w.flight)
-    }
-    func keep() {
-        if let i = saved.wallpapers.firstIndex(where: { $0.id == editing }) {
-            let f = viewport.flight
-            saved.wallpapers[i].at = f.P; saved.wallpapers[i].yaw = f.yaw; saved.wallpapers[i].pitch = f.pitch; saved.wallpapers[i].look = look
-        }
-        stop()
-    }
-    /// back to how the app was before editing
-    func stop() {
-        guard let (f, l) = before else { return }
-        before = nil; look = l; editing = nil; viewport.show(l, from: f)
-    }
-    func restore() { for w in Wallpaper.builtIn where !saved.wallpapers.contains(where: { $0.name == w.name }) { saved.wallpapers.append(w) } }
-
-    private static var copies: [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: "local.blackhole.wallpaper") }
-    func turn(_ on: Bool) {
-        flush(); running = on; checked = CACurrentMediaTime() + 2   // (it takes a moment to start or stop)
-        if !on { Control.copies.forEach { $0.terminate() }; return }
-        let c = NSWorkspace.OpenConfiguration(); c.activates = false
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Black Hole Wallpaper.app"), configuration: c)
-    }
-    private var checked = 0.0, looked = 0.0
-    /// every frame: what the panel shows of how things are, twice a second while it is up
-    func poll(_ c: Cam) {
-        if flying != (viewport.flight.mode == .free) { flying.toggle() }
-        let now = CACurrentMediaTime()
-        guard inspector, now - looked > 0.5 || checked == 0 else { return }
-        looked = now
-        let x = viewport.rates, f: [Fact]
-        switch tab {
-        case .hole: f = holeFacts(viewport.r.disc)
-        case .disc: f = flowFacts(viewport.r.disc)
-        case .camera: f = radioFacts(c, viewport.r)
-        case .render: f = [Fact("Frame rate", String(format: "%.0f per second", x.fps)), Fact("GPU time", String(format: "%.1f ms a frame", x.gpu)), Fact("Gas simulation", String(format: "%.1f ms a frame", x.gas)), Fact("Drawn at", "\(x.w) × \(x.h)")]
-        default: f = []
-        }
-        if f != facts { facts = f }
-        guard now - checked > 1 else { return }
-        checked = now
-        let r = !Control.copies.isEmpty; if r != running { running = r }
-    }
-}
 
 /// One setting: its name, a slider, and its value, which can be typed over
 struct ParamRow: View {
@@ -198,14 +42,14 @@ struct ParamRow: View {
     }
 }
 
-struct PanelView: View {
-    @ObservedObject var m: Control
+struct InspectorView: View {
+    @ObservedObject var m: AppModel
     @State private var doomed: UUID?
     private let d = Settings()
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 2) { ForEach(Control.Tab.allCases, id: \.self) { tabButton($0) } }.padding(.horizontal, 8).padding(.vertical, 8)
+            HStack(spacing: 2) { ForEach(AppModel.Tab.allCases, id: \.self) { tabButton($0) } }.padding(.horizontal, 8).padding(.vertical, 8)
             if let w = m.saved.wallpapers.first(where: { $0.id == m.editing }) {
                 HStack {
                     Text("Editing “\(w.name)”").lineLimit(1); Spacer()
@@ -232,12 +76,12 @@ struct PanelView: View {
     }
 
     // ── parts ──
-    private static let symbols: [Control.Tab: String] = [.hole: "circle.circle.fill", .disc: "hurricane", .gas: "wind", .camera: "camera", .render: "gauge.with.dots.needle.67percent", .wallpaper: "desktopcomputer"]
-    private func tabButton(_ t: Control.Tab) -> some View {
+    private static let symbols: [AppModel.Tab: String] = [.hole: "circle.circle.fill", .disc: "hurricane", .gas: "wind", .camera: "camera", .render: "gauge.with.dots.needle.67percent", .wallpaper: "desktopcomputer"]
+    private func tabButton(_ t: AppModel.Tab) -> some View {
         let on = m.tab == t
         return Button { m.tab = t } label: {
             VStack(spacing: 3) {
-                Image(systemName: PanelView.symbols[t]!).font(.system(size: 15)).frame(height: 18)
+                Image(systemName: InspectorView.symbols[t]!).font(.system(size: 15)).frame(height: 18)
                 Text(t.rawValue).font(.system(size: 10, weight: on ? .medium : .regular)).lineLimit(1).fixedSize()
             }.foregroundColor(on ? .accentColor : .secondary).frame(maxWidth: .infinity).padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(on ? 0.09 : 0))).contentShape(Rectangle())
@@ -260,7 +104,7 @@ struct PanelView: View {
     private func row(_ name: String, _ k: WritableKeyPath<Settings, Double>, _ range: ClosedRange<Double>, log: Bool = false, scale: Double = 1, _ help: String, _ show: @escaping (Double) -> String) -> some View {
         ParamRow(name: name, help: help, value: Binding(get: { m.look[keyPath: k] }, set: { m.look[keyPath: k] = $0 }), range: range, usual: d[keyPath: k], log: log, scale: scale, show: show, done: m.focus)
     }
-    private func pref(_ name: String, _ on: WritableKeyPath<Saved, Prefs>, _ k: WritableKeyPath<Prefs, Double>, _ range: ClosedRange<Double>, scale: Double = 1, _ help: String, _ show: @escaping (Double) -> String) -> some View {
+    private func pref(_ name: String, _ on: WritableKeyPath<Saved, Preferences>, _ k: WritableKeyPath<Preferences, Double>, _ range: ClosedRange<Double>, scale: Double = 1, _ help: String, _ show: @escaping (Double) -> String) -> some View {
         let p = on.appending(path: k)
         return ParamRow(name: name, help: help, value: Binding(get: { m.saved[keyPath: p] }, set: { m.saved[keyPath: p] = $0 }), range: range, usual: Saved()[keyPath: p], scale: scale, show: show, done: m.focus)
     }
@@ -287,8 +131,8 @@ struct PanelView: View {
     // ── the hole ──
     @ViewBuilder private var hole: some View {
         Menu("Load a Black Hole") {
-            ForEach(Control.presets.indices, id: \.self) { g in
-                Section(Control.presets[g].title) { ForEach(Control.presets[g].items, id: \.name) { p in Button(p.name) { p.run(m) }.help(p.help) } }
+            ForEach(AppModel.presets.indices, id: \.self) { g in
+                Section(AppModel.presets[g].title) { ForEach(AppModel.presets[g].items, id: \.name) { p in Button(p.name) { p.run(m) }.help(p.help) } }
             }
         }.help("Real ones, with their measured mass, spin, tilt and feeding (M87* and Sgr A*: as the EHT saw them), template quasars, and Interstellar's Gargantua")
         HStack(spacing: 8) {
@@ -304,7 +148,7 @@ struct PanelView: View {
     }
 
     // ── what surrounds it ──
-    private var thin: Bool { m.look.supply > 0 && Accretion.state(supply: cfg.supply, mSun: cfg.mass, a: cfg.spin, q: cfg.charge, j: cfg.torque, rOut: cfg.edge).thinDisc }
+    private var thin: Bool { m.look.supply > 0 && Accretion.state(supply: settings.supply, mSun: settings.mass, a: settings.spin, q: settings.charge, j: settings.torque, rOut: settings.edge).thinDisc }
     @ViewBuilder private var disc: some View {
         let fed = m.look.supply > 0, hot = m.look.hot
         group("Accretion", { $0.supply = $1.supply; $0.flux = $1.flux; $0.light = $1.light }) {
@@ -394,7 +238,7 @@ struct PanelView: View {
             row("Field of view", \.fov, (hot ? 0.5 : 15)...120, "Degrees across", f(m.look.fov < 10 ? "%.1f°" : "%.0f°"))
             row("Roll", \.roll, -Double.pi / 2...Double.pi / 2, scale: 180 / .pi, "Tilts the camera sideways") { String(format: "%.0f°", $0 * 180 / .pi) }
         }
-        let p = m.saved.prefs, q = Prefs()
+        let p = m.saved.prefs, q = Preferences()
         group("Movement", changed: p.fly != q.fly || p.turn != q.turn || p.aberration != q.aberration, reset: { m.saved.prefs.fly = q.fly; m.saved.prefs.turn = q.turn; m.saved.prefs.aberration = q.aberration }) {
             pref("Flying speed", \.prefs, \.fly, 1...20, "How fast W A S D fly. Shift flies faster still", f("%.0f"))
             pref("Turning speed", \.prefs, \.turn, 0.3...3, "How fast the arrow keys turn the camera", f("%.1f"))
@@ -414,27 +258,27 @@ struct PanelView: View {
     }
 
     // ── how hard to work ──
-    private static let levels: [(String, Prefs)] = [
-        ("Fast", Prefs(pixels: 2, budget: 11, samples: 4, gas: 0)), ("Balanced", Prefs()), ("Best", Prefs(pixels: 6, budget: 32, samples: 9, gas: 2))]
+    private static let levels: [(String, Preferences)] = [
+        ("Fast", Preferences(pixels: 2, budget: 11, samples: 4, gas: 0)), ("Balanced", Preferences()), ("Best", Preferences(pixels: 6, budget: 32, samples: 9, gas: 2))]
     private var level: Binding<Int> {   // (−1: set by hand)
-        func like(_ p: Prefs) -> [Double] { [p.pixels, p.budget, p.samples, Double(p.gas)] }
-        return Binding(get: { PanelView.levels.firstIndex { like($0.1) == like(m.saved.prefs) } ?? -1 }, set: {
-            guard PanelView.levels.indices.contains($0) else { return }
-            let l = PanelView.levels[$0].1; var p = m.saved.prefs
+        func like(_ p: Preferences) -> [Double] { [p.pixels, p.budget, p.samples, Double(p.gas)] }
+        return Binding(get: { InspectorView.levels.firstIndex { like($0.1) == like(m.saved.prefs) } ?? -1 }, set: {
+            guard InspectorView.levels.indices.contains($0) else { return }
+            let l = InspectorView.levels[$0].1; var p = m.saved.prefs
             p.pixels = l.pixels; p.budget = l.budget; p.samples = l.samples; p.gas = l.gas; m.saved.prefs = p
         })
     }
     private static let detail = [("Low", 0), ("Med", 1), ("High", 2), ("Ultra", 3)]
     @ViewBuilder private var render: some View {
         group("Quality") {
-            choice("", level, PanelView.levels.indices.map { (PanelView.levels[$0].0, $0) }, "Sets everything under Detail at once")
+            choice("", level, InspectorView.levels.indices.map { (InspectorView.levels[$0].0, $0) }, "Sets everything under Detail at once")
             if level.wrappedValue < 0 { note("Custom: set by hand below.") }
         }
         group("Detail") {
             pref("Resolution limit", \.prefs, \.pixels, 0.5...8, "Most megapixels in the picture; beyond that it is scaled up to the window", f("%.1f MP"))
             pref("GPU time a frame", \.prefs, \.budget, 6...60, "More is sharper but less smooth. Below 12 ms it can run at 60 frames per second", f("%.0f ms"))
             pref("Samples a ray", \.prefs, \.samples, 3...20, "The fewest samples of the gas along each ray. More is smoother", f("%.0f"))
-            choice("Cloud detail", $m.saved.prefs.gas, PanelView.detail, "How finely the gas is mapped")
+            choice("Cloud detail", $m.saved.prefs.gas, InspectorView.detail, "How finely the gas is mapped")
         }
         group("Display") { choice("Frame rate limit", $m.saved.prefs.fps, [("30", 30), ("60", 60)], "Frames per second") }
         facts("Performance")
@@ -469,7 +313,7 @@ struct PanelView: View {
             ParamRow(name: "Disc speed", help: "Next to the speed it has in the app", value: $m.saved.wallSpeed, range: 0...1, usual: s.wallSpeed, scale: 100, show: percent, done: m.focus)
             ParamRow(name: "Frame rate", help: "Frames per second. Fewer use less power", value: Binding(get: { Double(m.saved.wall.fps) }, set: { m.saved.wall.fps = Int($0.rounded()) }), range: 5...30, usual: Double(s.wall.fps), show: f("%.0f fps"), done: m.focus)
             pref("Resolution limit", \.wall, \.pixels, 0.5...6, "Most megapixels in the picture", f("%.1f MP"))
-            choice("Cloud detail", $m.saved.wall.gas, PanelView.detail, "How finely the gas is mapped")
+            choice("Cloud detail", $m.saved.wall.gas, InspectorView.detail, "How finely the gas is mapped")
             toggle("Run on battery", $m.saved.onBattery, "Off: it holds still while the Mac is on battery")
         }
     }

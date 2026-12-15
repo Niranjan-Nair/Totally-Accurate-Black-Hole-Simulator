@@ -20,7 +20,7 @@ struct Apple {
 
     /// Let go just in front of the viewer, and a little below the middle of the view; at rest next to them
     init?(_ f: Flight, at now: Double) {
-        let c = f.camera(moved: 1), RH = Kerr.horizon(a: cfg.spin, q: cfg.charge)
+        let c = f.camera(moved: 1), RH = Kerr.horizon(a: settings.spin, q: settings.charge)
         size = min(max(0.08 * abs(c.dist - RH), 0.03), 0.4)
         let ahead = c.dir(c.vF), up = c.dir(c.vU), right = c.dir(c.vR), off = 5 * size * (ahead - 0.22 * up)
         let rz = double3x3(D3(cos(c.az), sin(c.az), 0), D3(-sin(c.az), cos(c.az), 0), D3(0, 0, 1))   // (by hand, the camera's frame is turned by az)
@@ -65,13 +65,13 @@ struct Apple {
         return -D4(k - w.x, w.y - k * g.K.x, w.z - k * g.K.y, w.w - k * g.K.z)
     }
     private mutating func fall(_ RH: Double) {
-        let r0 = rKS(path[0].x), stop = max(1 - sqrt(max(0, 1 - cfg.spin * cfg.spin - cfg.charge * cfg.charge)) + 0.1, 0.25)
+        let r0 = rKS(path[0].x), stop = max(1 - sqrt(max(0, 1 - settings.spin * settings.spin - settings.charge * settings.charge)) + 0.1, 0.25)
         let last = path[0].t + max(2000, 8 * pow(r0, 1.5))   // (in case it goes into orbit, or away)
         var m = path[0]
         if r0 < RH { crossed = m.t }
         typealias D = (t: Double, x: D3, p: D3, e: (D4, D4, D4))
         func rate(_ m: Moment) -> D {
-            let u = Apple.velocity(m.x, m.p, pt), g = geoDeriv(m.x, m.p, pt)
+            let u = Apple.velocity(m.x, m.p, pt), g = geodesicRates(m.x, m.p, pt)
             return (u.x, g.v, g.a, (Apple.carry(m.x, u, m.e.0), Apple.carry(m.x, u, m.e.1), Apple.carry(m.x, u, m.e.2)))
         }
         func go(_ m: Moment, _ d: D, _ h: Double) -> Moment {
@@ -134,7 +134,7 @@ struct Apple {
     }
     func info(now: Double, back: Double) -> Info {
         Info(when: SIMD4(Float(-back), Float(back / Double(Apple.entries - 1)), Float(max(born - now, -back)), Float(ends - now)),
-             what: SIMD4(Float(size), Float(Apple.spin), Float(5500 * cfg.band), Float(top)), axis: SIMD4<Float>(simd_normalize(SIMD4(0.30, 0.90, 0.25, 0)) as SIMD4<Float>))
+             what: SIMD4(Float(size), Float(Apple.spin), Float(5500 * settings.band), Float(top)), axis: SIMD4<Float>(simd_normalize(SIMD4(0.30, 0.90, 0.25, 0)) as SIMD4<Float>))
     }
     /// How far the path strays from what it should be: |u·u + 1| and the axes' worst mismatch, over the whole of it (--applecheck)
     func errors() -> (unit: Double, axes: Double) {

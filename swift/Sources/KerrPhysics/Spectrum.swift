@@ -11,10 +11,6 @@ import Foundation
 /// gives both the Doppler/gravitational colour shift and the full beaming of the
 /// visible-band brightness (not just the bolometric g⁴).
 public enum Spectrum {
-    public static let tMin: Double = 300.0
-    public static let tMax: Double = 1.0e6
-    public static let lutN: Int = 1024
-
     static func lobe(_ l: Double, _ mu: Double, _ s1: Double, _ s2: Double) -> Double {
         let t = (l - mu) / (l < mu ? s1 : s2)
         return exp(-0.5 * t * t)
@@ -69,8 +65,6 @@ public enum Spectrum {
         public var x1: Double
         public var lnT: [Double]
         public init(x0: Double, x1: Double, lnT: [Double]) { self.x0 = x0; self.x1 = x1; self.lnT = lnT }
-        /// `lnT` as single precision, for upload as the `uCT` uniform array.
-        public var lnTFloat: [Float] { lnT.map { Float($0) } }
     }
 
     public static func colourTemperatureTable() -> ColourTemperatureTable {
@@ -103,18 +97,6 @@ public enum Spectrum {
 
     public static func lnLuminance(_ t: Double) -> Double {
         blackbody(t).lnY
-    }
-
-    /// RGBA table over log-spaced temperature: rgb = chromaticity, a = ln luminance.
-    public static func blackbodyLUT() -> [Float] {
-        var out = [Float]()
-        out.reserveCapacity(lutN * 4)
-        for i in 0..<lutN {
-            let t = tMin * pow(tMax / tMin, Double(i) / Double(lutN - 1))
-            let (c, lnY) = blackbody(t)
-            out.append(contentsOf: [Float(c[0]), Float(c[1]), Float(c[2]), Float(lnY)])
-        }
-        return out
     }
 
     /// Effective temperature from B-V colour index (Ballesteros 2012, EPL 97, 34008).

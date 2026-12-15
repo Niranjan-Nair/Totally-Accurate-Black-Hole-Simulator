@@ -691,10 +691,4 @@ extension Observer {
         }
         return -V3(om(2, 1), om(0, 2), om(1, 0))
     }
-
-    /// Parallel transport of gyroscope axes (or any vectors) along a free-fall step `dx`
-    /// (coordinate differences (dt, dx, dy, dz)) in the physical ingoing chart.
-    public static func transportGyroscopes(_ x: V3, dx: V4, axes: inout [V4], a: Double, q: Double = 0) {
-        Kerr.transportManyS(x, dx: dx, vs: &axes, a: a, q: q, sig: 1.0)
-    }
 }

@@ -1,3 +1,4 @@
+// A still of the wallpaper set as the desktop picture, so the desktop shows the black hole while the wallpaper isn't running.
 import AppKit
 
 /// The desktop picture: a still of the chosen wallpaper, so that a black hole still shows with the wallpaper paused or off

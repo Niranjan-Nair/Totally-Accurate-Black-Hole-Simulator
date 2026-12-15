@@ -199,15 +199,6 @@ public enum Kerr {
         return 0.5 * (lo + hi)
     }
 
-    /// Radius inside which a backwards ray heading inwards is taken as captured: no
-    /// null geodesic has a radial turning point between the horizon and the prograde
-    /// equatorial photon orbit. Just inside that orbit, but never at or below the
-    /// horizon (at a ≳ 0.9955, 0.985 r_ph would fall inside r_h).
-    public static func captureRadius(a: Double, q: Double = 0) -> Double {
-        let (rh, rph) = (horizon(a: a, q: q), photonOrbit(a: abs(a), q: q, prograde: true))
-        return max(0.985 * rph, rh + 0.5 * (rph - rh))
-    }
-
     /// Bardeen's critical curve (1973): the edge of the shadow on the sky of a distant
     /// observer at inclination `thetaO` from the spin axis, as `n` points (α, β) in units
     /// of M, α perpendicular to the projected spin axis and β along it. Each point comes

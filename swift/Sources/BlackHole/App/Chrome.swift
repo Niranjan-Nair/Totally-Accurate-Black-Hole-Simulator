@@ -35,17 +35,17 @@ enum Action: String, CaseIterable {
 /// The picture, with the panel beside it rather than over it
 final class RootView: NSView {
     static let width = 336.0
-    let view: NSView, side: NSView, control: Control
-    init(_ v: NSView, _ c: Control) {
-        view = v; control = c
-        let h = NSHostingView(rootView: PanelView(m: c)); h.sizingOptions = []; side = h
+    let view: NSView, side: NSView, model: AppModel
+    init(_ v: NSView, _ c: AppModel) {
+        view = v; model = c
+        let h = NSHostingView(rootView: InspectorView(m: c)); h.sizingOptions = []; side = h
         super.init(frame: v.frame)
         addSubview(v); addSubview(h); arrange()
     }
     required init?(coder: NSCoder) { fatalError() }
     override func resizeSubviews(withOldSize s: NSSize) { arrange() }
     func arrange() {
-        let w = control.inspector ? RootView.width : 0
+        let w = model.inspector ? RootView.width : 0
         side.isHidden = w == 0
         side.frame = NSRect(x: bounds.maxX - RootView.width, y: 0, width: RootView.width, height: bounds.height)
         view.frame = NSRect(x: 0, y: 0, width: bounds.width - w, height: bounds.height)
@@ -114,11 +114,11 @@ struct Shortcuts: View {
 
 /// The toolbar and the menus, and the keys that do the same
 final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation {
-    private let control: Control, viewport: Viewport, window: NSWindow, root: RootView
+    private let model: AppModel, viewport: Viewport, window: NSWindow, root: RootView
     private var list: NSView?, pauseItem: NSToolbarItem?, wasPaused = false
 
-    init(_ c: Control, _ v: Viewport, _ w: NSWindow, _ r: RootView) {
-        control = c; viewport = v; window = w; root = r
+    init(_ c: AppModel, _ v: Viewport, _ w: NSWindow, _ r: RootView) {
+        model = c; viewport = v; window = w; root = r
         super.init()
         let t = NSToolbar(identifier: "Main"); t.delegate = self; t.displayMode = .iconAndLabel; t.allowsUserCustomization = false
         w.toolbar = t; w.toolbarStyle = .unified; w.titleVisibility = .hidden
@@ -129,8 +129,8 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
     func run(_ a: Action) {
         switch a {
         case .pause: viewport.paused.toggle()
-        case .apple: if !cfg.hot { viewport.dropApple() }
-        default: control.press(a.code)   // (the camera takes these with its own keys, at the next frame)
+        case .apple: if !settings.hot { viewport.dropApple() }
+        default: model.press(a.code)   // (the camera takes these with its own keys, at the next frame)
         }
     }
     func key(_ code: UInt16) {
@@ -144,23 +144,23 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         default: break   // (F, G, R and the flying keys: SpaceView.input)
         }
     }
-    @objc func inspector() { control.inspector.toggle(); root.arrange(); control.focus() }
-    @objc func readout() { control.readout.toggle() }
-    @objc func settings() { if !control.inspector { inspector() } }
+    @objc func inspector() { model.inspector.toggle(); root.arrange(); model.focus() }
+    @objc func readout() { model.readout.toggle() }
+    @objc func showSettings() { if !model.inspector { inspector() } }
     @objc func shortcuts() {
-        if let l = list { l.removeFromSuperview(); list = nil; control.focus(); return }
+        if let l = list { l.removeFromSuperview(); list = nil; model.focus(); return }
         let h = NSHostingView(rootView: Shortcuts { [unowned self] in shortcuts() }); h.translatesAutoresizingMaskIntoConstraints = false
         root.view.addSubview(h); list = h
         NSLayoutConstraint.activate([h.centerXAnchor.constraint(equalTo: root.view.centerXAnchor), h.centerYAnchor.constraint(equalTo: root.view.centerYAnchor)])
     }
-    @objc func open() { control.askOpen() }
-    @objc func export() { control.askExport() }
-    @objc func save() { control.add(); control.tab = .wallpaper; settings() }
+    @objc func open() { model.askOpen() }
+    @objc func export() { model.askExport() }
+    @objc func save() { model.add(); model.tab = .wallpaper; showSettings() }
     @objc func act(_ s: Any) {
         let id = (s as? NSToolbarItem)?.itemIdentifier.rawValue ?? (s as? NSMenuItem)?.representedObject as? String
         if let a = id.flatMap(Action.init) { run(a) }
     }
-    @objc func load(_ m: NSMenuItem) { (m.representedObject as? Control.Preset)?.run(control) }
+    @objc func load(_ m: NSMenuItem) { (m.representedObject as? AppModel.Preset)?.run(model) }
     /// every frame: the pause button says what it would do
     func follow() {
         guard viewport.paused != wasPaused, let p = pauseItem else { return }
@@ -171,13 +171,13 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
 
     // ── what is available ──
     private func can(_ s: Selector?, _ id: String?) -> Bool {
-        if s == #selector(save) { return viewport.flight.mode == .free && control.editing == nil }
-        return id == Action.apple.rawValue ? !cfg.hot : true
+        if s == #selector(save) { return viewport.flight.mode == .free && model.editing == nil }
+        return id == Action.apple.rawValue ? !settings.hot : true
     }
     func validateToolbarItem(_ i: NSToolbarItem) -> Bool { can(i.action, i.itemIdentifier.rawValue) }
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
-        if i.action == #selector(inspector) { i.title = control.inspector ? "Hide Inspector" : "Show Inspector" }
-        if i.action == #selector(readout) { i.title = control.readout ? "Hide Readout" : "Show Readout" }
+        if i.action == #selector(inspector) { i.title = model.inspector ? "Hide Inspector" : "Show Inspector" }
+        if i.action == #selector(readout) { i.title = model.readout ? "Hide Readout" : "Show Readout" }
         if i.representedObject as? String == Action.pause.rawValue { i.title = viewport.paused ? "Resume Disc" : Action.pause.label }
         return can(i.action, i.representedObject as? String)
     }
@@ -210,7 +210,7 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
     // ── the menus ──
     private func presetMenu() -> NSMenu {
         let m = NSMenu(title: "Black Holes"); m.autoenablesItems = false
-        for (n, group) in Control.presets.enumerated() {
+        for (n, group) in AppModel.presets.enumerated() {
             if n > 0 { m.addItem(.separator()) }
             m.addItem(.sectionHeader(title: group.title))
             for p in group.items { let i = m.addItem(withTitle: p.name, action: #selector(load), keyEquivalent: ""); i.target = self; i.representedObject = p; i.toolTip = p.help }
@@ -228,7 +228,7 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         }
         let a = menu("Black Hole")
         add(a, "About Black Hole", #selector(NSApplication.orderFrontStandardAboutPanel(_:))); a.addItem(.separator())
-        add(a, "Settings…", #selector(settings), ",", mine: true); a.addItem(.separator())
+        add(a, "Settings…", #selector(showSettings), ",", mine: true); a.addItem(.separator())
         add(a, "Hide Black Hole", #selector(NSApplication.hide(_:)), "h"); add(a, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
         add(a, "Show All", #selector(NSApplication.unhideAllApplications(_:))); a.addItem(.separator())
         add(a, "Quit Black Hole", #selector(NSApplication.terminate(_:)), "q")

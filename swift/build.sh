@@ -9,7 +9,9 @@ APP="Black Hole.app/Contents"
 mkdir -p "$APP/MacOS" "$APP/Resources"
 rm -f "$APP/MacOS/BlackHole"   # a running copy keeps its own file
 cp "$BIN/BlackHole" "$APP/MacOS/"
-cp Sources/BlackHole/Resources/Shaders.metal Sources/BlackHole/Resources/stars.bin Sources/BlackHole/Resources/milkyway.jpg "$APP/Resources/"
+rm -rf "$APP/Resources/Shaders" "$APP/Resources/Shaders.metal"
+cp -R Sources/BlackHole/Resources/Shaders "$APP/Resources/"
+cp Sources/BlackHole/Resources/stars.bin Sources/BlackHole/Resources/milkyway.jpg "$APP/Resources/"
 cat > "$APP/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
