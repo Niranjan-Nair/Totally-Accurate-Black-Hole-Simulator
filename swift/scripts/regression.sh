@@ -19,7 +19,7 @@ PKG=${PWD#$REPO/}   # this package's folder within the repository
 
 echo "Building $BASE…"
 git worktree add --detach "$WORK/base" "$BASE" >/dev/null
-trap 'git worktree remove --force "$WORK/base" >/dev/null 2>&1 || true' EXIT
+trap 'git worktree remove --force "$WORK/base" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 (cd "$WORK/base/$PKG" && swift build -c release --product BlackHole >/dev/null)
 echo "Building the working tree…"
 swift build -c release --product BlackHole >/dev/null
