@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds "Black Hole.app" and "Black Hole Wallpaper.app" in this folder, from the Swift package (swift build), with the shader, the
+# Builds "Black Hole.app" and "Black Hole Wallpaper.app" in this folder, from the Swift package (swift build), with the shaders, the
 # star catalogue and the Milky Way in each app's Resources. Needs only Xcode or its command line tools. `swift test` runs the physics tests.
 set -e
 cd "$(dirname "$0")"
@@ -9,8 +9,8 @@ APP="Black Hole.app/Contents"
 mkdir -p "$APP/MacOS" "$APP/Resources"
 rm -f "$APP/MacOS/BlackHole"   # a running copy keeps its own file
 cp "$BIN/BlackHole" "$APP/MacOS/"
-rm -rf "$APP/Resources/Shaders" "$APP/Resources/Shaders.metal"
-cp -R Sources/BlackHole/Resources/Shaders "$APP/Resources/"
+rm -rf "$APP/Resources/Shaders" "$APP/Resources/Shaders.metal" "$APP/Resources/Gas3D"
+cp -R Sources/BlackHole/Resources/Shaders Sources/BlackHole/Resources/Gas3D "$APP/Resources/"
 cp Sources/BlackHole/Resources/stars.bin Sources/BlackHole/Resources/milkyway.jpg "$APP/Resources/"
 cat > "$APP/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>

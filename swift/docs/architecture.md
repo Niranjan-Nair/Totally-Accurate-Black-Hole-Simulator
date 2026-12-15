@@ -16,6 +16,7 @@ The package has two modules and one test target:
 | `Simulation/` | spacetime on the CPU (`Spacetime.swift`), the camera's `Flight`, the `Disc`'s temperature tables, the apple, the 3-D gas | Settings |
 | `Rendering/` | `Renderer` (GPU stages), `RayCache`, `FlowGrid` (the 2-D gas), `Viewport` (the live picture), noise fields | Simulation, Settings |
 | `Resources/Shaders/` | the Metal code, in thirteen files joined in name order | |
+| `Resources/Gas3D/` | the 3-D gas models' Metal code, each compiled on its own | |
 | `App/` | the window, toolbar, inspector, readouts, desktop still and the wallpaper app | everything above |
 | `CommandLine/` | stills, reports and measurements | everything above |
 | `main.swift` | reads the command line, then runs a report, a still, the app or the wallpaper | |
