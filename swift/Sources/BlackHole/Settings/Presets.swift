@@ -3,6 +3,39 @@ import Foundation
 import KerrPhysics
 
 extension Settings {
+    /// What the app shows the first time it is opened, and what the panel's Reset buttons go back to: 5×10⁷ Suns turning slowly, so
+    /// its shadow is round, with a thin, solid, uneven disc, seen nearly edge on (Flight.opening). The command line, the presets and
+    /// .blackhole files start from the plain defaults instead, so those stay as they were.
+    static let opening: Settings = {
+        var l = Settings()
+
+        l.mass = 5e7
+        l.spin = 0.25
+        l.light = 1e-6
+        l.edge = 20
+        l.height = 0.01
+        l.profile = true
+        l.depth = 40
+        l.contrast = 0.4
+        l.swell = 0.25
+        l.ragged = 1
+        l.shadows = 1
+        l.speed = 4.3
+        l.plunge = true
+        l.flare = 1
+        l.glare = 0.1
+        l.roll = 0.1
+        l.fov = 80
+
+        // the radio view, if it is turned on: M87*'s plasma
+        l.hotMass = 6.5e9
+        l.ne0 = 5.45e5
+        l.beta0 = 1
+        l.rHigh = 160
+        l.tbRef = 8e9
+        return l.sane
+    }()
+
     /// One of the real black holes, as measured: its mass, spin and tilt, and its own measured feeding (so the gas supply is turned off:
     /// left on, it would set the brightness and the hot flow's density in place of the measurements), and the camera it is seen from.
     func preset(_ src: Sources.Source) -> (Settings, Flight) {

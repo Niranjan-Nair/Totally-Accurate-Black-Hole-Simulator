@@ -32,6 +32,8 @@ final class AppModel: ObservableObject {
         viewport = v
         look = saved.look.sane
         preferences = saved.prefs
+        if let view = saved.view { v.flight = view.flight }
+
         v.show(look)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(elsewhere(_:)), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
     }
@@ -61,6 +63,15 @@ final class AppModel: ObservableObject {
             pending = nil
             saved.save()
         }
+    }
+
+    /// Keeps the view for the next launch, with everything else. While a wallpaper is being edited, that is the view from before; a
+    /// fall can't be taken up again, so after one the camera starts from the opening view
+    func quit() {
+        let f = before?.0 ?? viewport.flight
+
+        saved.view = f.mode == .free ? Viewpoint(f) : nil
+        flush()
     }
 
     /// the wallpaper's own menu only ever changes which one is showing

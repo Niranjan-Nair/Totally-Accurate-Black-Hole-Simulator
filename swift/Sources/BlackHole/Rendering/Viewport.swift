@@ -9,7 +9,7 @@ import KerrPhysics
 final class Viewport: NSObject, MTKViewDelegate {
     private var lastLog = 0.0
     let renderer: Renderer
-    var flight = Flight(), input: () -> Input = { Input() }, onFrame: (Cam, Flight, String) -> Void = { _, _, _ in }
+    var flight = Flight.opening, input: () -> Input = { Input() }, onFrame: (Cam, Flight, String) -> Void = { _, _, _ in }
     var paused = false
     let wallpaper: Bool
     var rates: (fps: Double, gpu: Double, gas: Double, w: Int, h: Int) = (0, 0, 0, 0, 0)   // how fast it is drawn, for the panel
@@ -53,7 +53,7 @@ final class Viewport: NSObject, MTKViewDelegate {
             if v.hole != D2(settings.spin, settings.charge) {   // a different spacetime: a fall can't carry on in it, and the horizon may have come closer
                 v.hole = D2(settings.spin, settings.charge)
                 v.renderer.clearApples()
-                if v.flight.mode != .free { v.flight = Flight() }
+                if v.flight.mode != .free { v.flight = .opening }
             }
 
             let l = length(v.flight.P), least = v.renderer.disc.RH + 0.6

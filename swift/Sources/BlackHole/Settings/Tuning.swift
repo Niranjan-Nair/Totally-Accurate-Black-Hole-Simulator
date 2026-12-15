@@ -1,7 +1,7 @@
 // Settings fixed when the app is built: edit these and rebuild. Everything else can be changed in the app (Settings.swift).
 
 enum Tuning {
-    static let startDistance = 22.0   // where the camera starts, M
+    static let startDistance = 22.0   // where the camera starts on the command line, M (in the app: Flight.opening)
     static let startTilt = 0.2        // its height above the disc's plane there, radians
     static let cruiseSpeed = 0.5, sprintSpeed = 0.9   // top speeds (the second with Shift), as fractions of the speed of light
     static let easeTime = 0.35        // seconds to get up to speed, or stop

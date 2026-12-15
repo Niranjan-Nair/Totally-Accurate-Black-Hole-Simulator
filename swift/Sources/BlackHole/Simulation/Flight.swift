@@ -35,6 +35,16 @@ struct Flight: Equatable {
         yaw = .pi
         pitch = -tilt
     }
+
+    init(at place: D3, yaw: Double, pitch: Double) {
+        P = place
+        self.yaw = yaw
+        self.pitch = pitch
+    }
+
+    /// Where the app's camera starts the first time, and where R takes it back to
+    static let opening = Flight(dist: 50, tilt: 0.025)
+
     private static func look(_ yaw: Double, _ pitch: Double) -> D3 { D3(cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch)) }
     private static func rotZ(_ a: Double) -> double3x3 { double3x3(D3(cos(a), sin(a), 0), D3(-sin(a), cos(a), 0), D3(0, 0, 1)) }
     private static func v4(_ t: Double, _ v: D3) -> D4 { D4(t, v.x, v.y, v.z) }
@@ -233,7 +243,7 @@ struct Flight: Equatable {
 
     mutating func step(_ dtIn: Double, _ k: Input, _ disc: Disc) {
         if k.reset {
-            self = Flight()
+            self = .opening
             return
         }
 

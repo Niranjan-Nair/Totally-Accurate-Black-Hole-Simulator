@@ -14,6 +14,19 @@ struct Preferences: Codable, Equatable {
     var aberration = 1.0          // how much motion changes the view (1 = as it should be)
 }
 
+/// Where a camera that isn't falling is, and which way it looks.
+struct Viewpoint: Codable, Equatable {
+    var at: D3, yaw: Double, pitch: Double
+
+    init(_ f: Flight) {
+        at = f.P
+        yaw = f.yaw
+        pitch = f.pitch
+    }
+
+    var flight: Flight { Flight(at: at, yaw: yaw, pitch: pitch) }
+}
+
 struct Wallpaper: Codable, Equatable, Identifiable {
     var id = UUID(), name: String, at: D3, yaw: Double, pitch: Double, look = Settings()
 
@@ -25,32 +38,29 @@ struct Wallpaper: Codable, Equatable, Identifiable {
         self.look = look
     }
 
-    var flight: Flight {
-        var f = Flight()
-
-        f.P = at
-        f.yaw = yaw
-        f.pitch = pitch
-        return f
-    }
+    var flight: Flight { Flight(at: at, yaw: yaw, pitch: pitch) }
 
     /// distance in M, height above the disc plane, and how far the camera looks to the left of the hole, in radians
     static var builtIn: [Wallpaper] {
         let v: [(String, Double, Double, Double)] = [
             ("Classic", 32, 0.06, 0), ("Angled", 40, 0.45, 0), ("From Above", 52, 1.2, 0), ("From Below", 30, -0.22, 0),
-            ("Close-Up", 13, 0.3, 0.1), ("Off to the Left", 24, 0.3, -0.35), ("Distant", 60, 0.1, 0), ("App Default", Tuning.startDistance, Tuning.startTilt, 0)]
+            ("Close-Up", 13, 0.3, 0.1), ("Off to the Left", 24, 0.3, -0.35), ("Distant", 60, 0.1, 0)]
 
         // (it would flicker at a wallpaper's frame rate)
         var look = Settings()
 
         look.grain35 = 0
 
+        var opening = Settings.opening
+
+        opening.grain35 = 0
+
         return v.map {
             var f = Flight(dist: $0.1, tilt: $0.2)
 
             f.yaw += $0.3
             return Wallpaper($0.0, f, look)
-        }
+        } + [Wallpaper("App Default", .opening, opening)]
     }
 }
 
@@ -61,7 +71,8 @@ func over(_ a: Any, _ b: Any) -> Any {
 }
 
 struct Saved: Codable, Equatable {
-    var look = Settings(), prefs = Preferences()
+    var look = Settings.opening, prefs = Preferences()
+    var view: Viewpoint?          // the app's camera when it was last closed (none: the opening view)
     var wallpapers = Wallpaper.builtIn, current: UUID?
     var wall = Preferences(pixels: 2, budget: 16, fps: 12), wallSpeed = 0.25   // the wallpaper leaves most of the GPU free, and its disc runs slower
     var onBattery = false         // keep the wallpaper moving on battery
