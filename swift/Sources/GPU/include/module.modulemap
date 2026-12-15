@@ -1,0 +1,5 @@
+module GPU {
+    header "gpu.h"
+    header "ui.h"
+    export *
+}
