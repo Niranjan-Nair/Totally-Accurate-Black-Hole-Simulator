@@ -39,7 +39,9 @@ if vulkan {
                           "vendor/vulkan/LICENSE.md", "vendor/vulkan/Apache-2.0.txt", "vendor/vulkan/MIT.txt"],
                 cSettings: [.define(windows ? "_GLFW_WIN32" : "_GLFW_COCOA"), .define("_CRT_SECURE_NO_WARNINGS"), .headerSearchPath("vendor"), .headerSearchPath("vendor/glfw/include"),
                             .unsafeFlags(windows ? ["-w"] : ["-w", "-fno-objc-arc"])],
-                cxxSettings: [.define("IMGUI_IMPL_VULKAN_NO_PROTOTYPES"), .define("_CRT_SECURE_NO_WARNINGS"), .headerSearchPath("vendor"), .headerSearchPath("vendor/glfw/include"),
+                // (Visual Studio 2026's C++ library asks for a newer Clang than the one Swift 6.4 has, unless told not to)
+                cxxSettings: [.define("IMGUI_IMPL_VULKAN_NO_PROTOTYPES"), .define("_CRT_SECURE_NO_WARNINGS"), .define("_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"),
+                              .headerSearchPath("vendor"), .headerSearchPath("vendor/glfw/include"),
                               .headerSearchPath("vendor/imgui"), .headerSearchPath("vendor/vma"), .headerSearchPath("vendor/stb"), .unsafeFlags(["-Wno-nullability-completeness"])],
                 linkerSettings: windows ? ["user32", "gdi32", "shell32", "comdlg32", "dwmapi", "winmm", "ole32", "imm32"].map { .linkedLibrary($0) }
                     : ["Cocoa", "IOKit", "QuartzCore"].map { .linkedFramework($0) }),
