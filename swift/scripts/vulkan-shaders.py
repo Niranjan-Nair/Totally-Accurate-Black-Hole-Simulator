@@ -49,7 +49,8 @@ PATCHES = [
     ("05-corona", "threadgroup float *L = Ls[tid.y];", "\n#define L Ls[tid.y]"),
     ("07-ray-paths", "return { float3(s.a[0]", "Path made = { float3(s.a[0]"),
     ("07-ray-paths", "float(s.ta), float(s.tb) };", "float(s.ta), float(s.tb) };\n    return made;"),
-    # Pieces holds a pointer to either of two kinds of memory: here, two types that answer the same questions
+    # Pieces holds a pointer to one of several kinds of memory: here, a type for each, which answer the same questions. The buffer's pieces
+    # as they are read, and as the tracer has just written them; a run in hand, and the apples' longer one
     ("07-ray-paths", """    thread const Point *hand;
     int nh;
     device const Point *pool;
@@ -59,13 +60,25 @@ PATCHES = [
     int count(int run) { return int(more[run] & 15u); }
     Point point(int2 k) { return pool[(more[k.x] >> 4) + uint(k.y)]; }
 };
+struct Written : IPieces {
+    uint more[RUNS];
+    RWStructuredBuffer<Point> pool;
+    int count(int run) { return int(more[run] & 15u); }
+    Point point(int2 k) { return pool[(more[k.x] >> 4) + uint(k.y)]; }
+};
 struct Held : IPieces {
     Point hand[HELD];
     int nh;
     int count(int run) { return run == 0 ? nh : 0; }
     Point point(int2 k) { return hand[k.y]; }
+};
+struct HeldMany : IPieces {
+    Point hand[MANY];
+    int nh;
+    int count(int run) { return run == 0 ? nh : 0; }
+    Point point(int2 k) { return hand[k.y]; }
 };"""),
-    ("07-ray-paths", "struct Pieces {", "static const int HELD = CHUNK + 1;\ninterface IPieces { int count(int run); Point point(int2 k); };\nstruct Pieces : IPieces {"),
+    ("07-ray-paths", "struct Pieces {", "static const int HELD = CHUNK, MANY = 2 * CHUNK * RUNS;\ninterface IPieces { int count(int run); Point point(int2 k); };\nstruct Pieces : IPieces {"),
     ("07-ray-paths", """static inline Pieces just(thread const Point *p, int n) {
     Pieces q;
 
@@ -79,6 +92,18 @@ struct Held : IPieces {
     q.hand = p;
     q.nh = n;
     return q;
+}
+static HeldMany just(Point p[MANY], int n) {
+    HeldMany q;
+    q.hand = p;
+    q.nh = n;
+    return q;
+}
+static Written of(Rec rec, RWStructuredBuffer<Point> pool) {
+    Written q;
+    q.pool = pool;
+    for (int c = 0; c < RUNS; c++) q.more[c] = rec.more[c];
+    return q;
 }"""),
     ("07-ray-paths", """static inline Pieces of(thread const Rec &rec, device const Point *pool) {
     Pieces q;
@@ -89,6 +114,7 @@ struct Held : IPieces {
     for (int c = 0; c < RUNS; c++) q.more[c] = rec.more[c];
     return q;
 }""", ""),
+    ("11-apple", "Point hand[2 * CHUNK * RUNS];", "Point hand[MANY];"),
     ("07-ray-paths", "    q.hand = nullptr;\n    q.nh = 0;\n", ""),
     ("07-ray-paths", "int m = ps.hand ? (k.x == 0 ? ps.nh : 0) : int(ps.more[k.x] & 15u);", "int m = ps.count(k.x);"),
     ("07-ray-paths", "Point a = ps.hand ? ps.hand[k.y] : ps.pool[(ps.more[k.x] >> 4) + uint(k.y)];", "Point a = ps.point(k);"),
