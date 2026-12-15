@@ -31,7 +31,7 @@ static std::mutex queueLock, poolLock;
 static bool bc4 = false;
 
 struct GpuBuffer { VkBuffer buffer; VmaAllocation memory; void *mapped; size_t length; };
-struct GpuTexture { VkImage image; VmaAllocation memory; VkImageView sampled, written; VkFormat format; int width, height, depth, mips; bool volume; };
+struct GpuTexture { VkImage image; VmaAllocation memory; VkImageView sampled, written; VkFormat format; int width, height, depth, mips; bool volume; std::vector<GpuTexture *> levels; };   // levels: each on its own, for gpu_volume_levels
 struct Binding { uint32_t at; char kind; bool volume; };   // kind: u, s, t or w
 struct GpuPipeline { VkPipeline pipeline; VkPipelineLayout layout; VkDescriptorSetLayout set; std::vector<Binding> bindings; VkShaderStageFlags stages; };
 struct GpuCommands {
@@ -259,13 +259,13 @@ GpuBuffer *gpu_buffer(size_t length, bool shared) {
 void *gpu_buffer_contents(GpuBuffer *b) { return b->mapped; }
 void gpu_buffer_free(GpuBuffer *b) { if (!b) return; vmaDestroyBuffer(allocator, b->buffer, b->memory); delete b; }
 
-static VkImageView view(VkImage image, VkFormat format, bool volume, int mips, VkImageUsageFlags usage) {
+static VkImageView view(VkImage image, VkFormat format, bool volume, int mips, VkImageUsageFlags usage, int first = 0) {
     VkImageViewUsageCreateInfo u = { VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO, nullptr, usage };
     VkImageViewCreateInfo vi = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, &u };
     vi.image = image;
     vi.viewType = volume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
     vi.format = format;
-    vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(mips), 0, 1 };
+    vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(first), uint32_t(mips), 0, 1 };
     VkImageView v;
     check(vkCreateImageView(gpu.device, &vi, nullptr, &v), "an image view");
     return v;
@@ -297,6 +297,14 @@ GpuTexture *gpu_texture(GpuFormat format, int width, int height, int depth, int 
     t->sampled = view(t->image, t->format, t->volume, mips, VK_IMAGE_USAGE_SAMPLED_BIT);
     if (writable || target) t->written = view(t->image, t->format, t->volume, 1, ii.usage & (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT));
 
+    if (t->volume && writable && mips > 1) for (int m = 0; m < mips; m++) {
+        auto l = new GpuTexture{};
+        l->image = t->image; l->format = t->format; l->volume = true; l->mips = 1;
+        l->sampled = view(t->image, t->format, true, 1, VK_IMAGE_USAGE_SAMPLED_BIT, m);
+        l->written = view(t->image, t->format, true, 1, VK_IMAGE_USAGE_STORAGE_BIT, m);
+        t->levels.push_back(l);
+    }
+
     // into the layout it stays in, at once, so that commands can be recorded on any thread
     auto c = gpu_commands();
     gpu_image_barrier(c->buffer, t->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
@@ -311,6 +319,7 @@ void gpu_texture_free(GpuTexture *t) {
     if (!t) return;
     vkDestroyImageView(gpu.device, t->sampled, nullptr);
     if (t->written) vkDestroyImageView(gpu.device, t->written, nullptr);
+    for (auto l : t->levels) { vkDestroyImageView(gpu.device, l->sampled, nullptr); vkDestroyImageView(gpu.device, l->written, nullptr); delete l; }
     vmaDestroyImage(allocator, t->image, t->memory);
     delete t;
 }
@@ -538,7 +547,7 @@ void gpu_copy_texture(GpuCommands *c, GpuTexture *from, GpuTexture *to) {
     gpu_barrier(c->buffer);
 }
 
-void gpu_mipmaps(GpuCommands *c, GpuTexture *t) {   // (each the last, averaged 2 by 2 by 2)
+void gpu_mipmaps(GpuCommands *c, GpuTexture *t) {   // (a picture's: each the last, averaged 2 by 2)
     auto half = [](int n, int level) { return int32_t(std::max(n >> level, 1)); };
     for (int m = 1; m < t->mips; m++) {
         VkImageBlit b = {};
@@ -548,6 +557,17 @@ void gpu_mipmaps(GpuCommands *c, GpuTexture *t) {   // (each the last, averaged 
         b.dstOffsets[1] = { half(t->width, m), half(t->height, m), half(t->depth, m) };
         vkCmdBlitImage(c->buffer, t->image, VK_IMAGE_LAYOUT_GENERAL, t->image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
         gpu_barrier(c->buffer);
+    }
+}
+
+void gpu_volume_levels(GpuCommands *c, GpuTexture *t, GpuPipeline *halve) {
+    auto groups = [](int n, int m, int size) { return uint32_t((std::max(n >> m, 1) + size - 1) / size); };
+    for (int m = 1; m < int(t->levels.size()); m++) {
+        GpuBound b = {};
+        b.textures[0] = t->levels[m - 1];
+        b.textures[1] = t->levels[m];
+        const uint32_t n[3] = { groups(t->width, m, 8), groups(t->height, m, 8), groups(t->depth, m, 4) }, threads[3] = { n[0] * 8, n[1] * 8, n[2] * 4 };
+        gpu_dispatch(c, halve, &b, n, threads);
     }
 }
 

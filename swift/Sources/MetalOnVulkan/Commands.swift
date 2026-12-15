@@ -157,7 +157,12 @@ public final class MTLBlitCommandEncoder {
 
     public func generateMipmaps(for t: MTLTexture) {
         commands.hold(t)
-        gpu_mipmaps(commands.gpu, t.gpu)
+
+        if t.volume {
+            let halve = commands.device.halveVolume!   // (a volume the shaders write; others are filled by replaceVolume)
+            precondition(t.writable)
+            gpu_volume_levels(commands.gpu, t.gpu, halve.variants[0].gpu)
+        } else { gpu_mipmaps(commands.gpu, t.gpu) }
     }
 
     public func endEncoding() {}

@@ -147,6 +147,9 @@ final class Renderer {
         if let c = fineCached { fine = Renderer.uploadBC4(dev, queue, c.bytes) } else {
         let fine8 = dev.makeTexture(descriptor: fd)!   // (private: laid out in tiles, so that nearby texels in 3D are near in memory)
 
+        #if VULKAN
+        fine8.replaceVolume(withBytes: fineBytes.contents())
+        #else
         do {
             let cb = queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
 
@@ -157,6 +160,7 @@ final class Renderer {
             cb.commit()
             cb.waitUntilCompleted()
         }
+        #endif
 
         if bc {
             let (t, data) = Renderer.bc4(dev, queue, fine8)
@@ -168,7 +172,11 @@ final class Renderer {
         }
         }
 
+        #if VULKAN
+        noise.replaceVolume(withBytes: clouds.bytes)
+        #else
         noise.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: clouds.bytes, bytesPerRow: n, bytesPerImage: n * n)
+        #endif
 
         // (each ring's mean Σ, |B| and inflow, read back for the corona; and its mean v_r, v_φ)
         flow = FlowGrid(dev)
@@ -217,7 +225,9 @@ final class Renderer {
         let cb = queue.makeCommandBuffer()!
         let b = cb.makeBlitCommandEncoder()!
 
+        #if !VULKAN
         b.generateMipmaps(for: noise)
+        #endif
         b.generateMipmaps(for: flowNoise)
         b.endEncoding()
 

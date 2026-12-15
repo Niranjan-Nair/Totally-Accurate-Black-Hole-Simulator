@@ -337,6 +337,10 @@ def build():
             jobs.append((unit, key, entry))
             manifest.append(" ".join([key, entry, "x".join(map(str, group))] + [f"{b}:{k}" for b, k in bound]))
 
+    (work / "volume.slang").write_text(prelude + (ROOT / "Vulkan/volume.slang").read_text())
+    jobs.append(("volume", "halveVolume", "halveVolume"))
+    manifest.append("halveVolume halveVolume 8x8x4 16:t3 17:w3")
+
     def compile(job):
         unit, key, entry = job
         r = subprocess.run([SLANGC, work / f"{unit}.slang", f"-DK_{key}", "-entry", entry, "-target", "spirv", "-profile", "spirv_1_5", "-fvk-use-scalar-layout", "-fvk-use-entrypoint-name",

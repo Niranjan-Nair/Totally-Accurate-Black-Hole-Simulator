@@ -113,7 +113,7 @@ public final class MTLBuffer {
 public final class MTLTexture {
     let gpu: OpaquePointer
     public let width: Int, height: Int, depth: Int, mipmapLevelCount: Int, pixelFormat: MTLPixelFormat
-    private let volume: Bool
+    let volume: Bool, writable: Bool
 
     init(_ d: MTLTextureDescriptor) {
         width = d.width
@@ -122,6 +122,7 @@ public final class MTLTexture {
         mipmapLevelCount = d.mipmapLevelCount
         pixelFormat = d.pixelFormat
         volume = d.textureType == .type3D
+        writable = d.usage.contains(.shaderWrite)
         gpu = gpu_texture(d.pixelFormat.gpu, Int32(width), Int32(height), volume ? Int32(depth) : 0, Int32(mipmapLevelCount), d.usage.contains(.shaderWrite), d.usage.contains(.renderTarget))
     }
     deinit { gpu_texture_free(gpu) }
@@ -142,6 +143,49 @@ public final class MTLTexture {
         atOnce {
             gpu_copy_to_texture($0, staging.gpu, 0, Int32(bytesPerRow / pixelFormat.bytes), Int32(bytesPerImage / bytesPerRow), gpu, Int32(mipmapLevel),
                                 Int32(r.size.width), Int32(r.size.height), Int32(r.size.depth))
+        }
+    }
+
+    /// Fills every level of a volume of signed bytes (its sides powers of two) from its finest, each the last one averaged 2 × 2 × 2.
+    /// Not left to the GPU's image scaling, as for pictures: MoltenVK's takes one slice for the whole depth
+    public func replaceVolume(withBytes bytes: UnsafeRawPointer) {
+        precondition(volume && pixelFormat == .r8Snorm)
+
+        func fill(_ level: Int, _ from: UnsafeRawPointer, _ w: Int, _ h: Int, _ d: Int) {
+            replace(region: MTLRegionMake3D(0, 0, 0, w, h, d), mipmapLevel: level, slice: 0, withBytes: from, bytesPerRow: w, bytesPerImage: w * h)
+        }
+
+        fill(0, bytes, width, height, depth)
+
+        var (w, h, d) = (width, height, depth)
+        var last = [Int8](UnsafeRawBufferPointer(start: bytes, count: w * h * d).bindMemory(to: Int8.self))
+
+        for level in 1..<mipmapLevelCount {
+            let (hw, hh, hd) = (max(w / 2, 1), max(h / 2, 1), max(d / 2, 1)), (sx, sy, sz) = (w / hw, h / hh, d / hd), n = Float(sx * sy * sz)
+            var next = [Int8](repeating: 0, count: hw * hh * hd)
+
+            last.withUnsafeBufferPointer { f in
+                for z in 0..<hd {
+                    for y in 0..<hh {
+                        for x in 0..<hw {
+                            var sum = 0
+
+                            for k in 0..<sz {
+                                for j in 0..<sy {
+                                    let row = ((z * sz + k) * h + y * sy + j) * w + x * sx
+                                    for i in 0..<sx { sum += Int(f[row + i]) }
+                                }
+                            }
+
+                            next[(z * hh + y) * hw + x] = Int8((Float(sum) / n).rounded())
+                        }
+                    }
+                }
+            }
+
+            fill(level, next, hw, hh, hd)
+            last = next
+            (w, h, d) = (hw, hh, hd)
         }
     }
 
@@ -167,6 +211,8 @@ public final class MTLTexture {
 }
 
 public final class MTLDevice {
+    var halveVolume: MTLComputePipelineState?   // (from the first library made)
+
     public var name: String { String(cString: gpu_name()) }
     public var supportsBCTextureCompression: Bool { gpu_has_bc4() }
     public var currentAllocatedSize: Int { Int(gpu_allocated()) }

@@ -53,7 +53,8 @@ void gpu_copy_buffer(GpuCommands *, GpuBuffer *from, size_t fromOffset, GpuBuffe
 void gpu_copy_to_texture(GpuCommands *, GpuBuffer *, size_t offset, int rowTexels, int imageRows, GpuTexture *, int mip, int width, int height, int depth);
 void gpu_copy_from_texture(GpuCommands *, GpuTexture *, int mip, int width, int height, int depth, GpuBuffer *, size_t offset);
 void gpu_copy_texture(GpuCommands *, GpuTexture *from, GpuTexture *to);
-void gpu_mipmaps(GpuCommands *, GpuTexture *);
+void gpu_mipmaps(GpuCommands *, GpuTexture *);                              // a picture's
+void gpu_volume_levels(GpuCommands *, GpuTexture *, GpuPipeline *halve);    // a writable volume's, by the kernel halveVolume
 /// target NULL: the window's picture
 void gpu_present_pass(GpuCommands *, GpuPipeline *, const GpuBound *, GpuTexture *target);
 

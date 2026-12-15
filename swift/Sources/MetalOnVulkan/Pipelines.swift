@@ -106,7 +106,12 @@ public final class MTLRenderPipelineState {
 
 extension MTLDevice {
     /// constants: those that are the same for every function made from it
-    public func makeLibrary(URL: URL, constants: [String: Float] = [:]) throws -> MTLLibrary { try MTLLibrary(self, URL, constants) }
+    public func makeLibrary(URL: URL, constants: [String: Float] = [:]) throws -> MTLLibrary {
+        let lib = try MTLLibrary(self, URL, constants)
+        if halveVolume == nil { halveVolume = try makeComputePipelineState(function: lib.makeFunction(name: "halveVolume", constantValues: MTLFunctionConstantValues())) }
+
+        return lib
+    }
     public func makeComputePipelineState(function: MTLFunction) throws -> MTLComputePipelineState { try MTLComputePipelineState(function) }
     public func makeRenderPipelineState(descriptor: MTLRenderPipelineDescriptor) throws -> MTLRenderPipelineState { try MTLRenderPipelineState(descriptor) }
 }

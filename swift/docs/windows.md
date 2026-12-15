@@ -52,4 +52,6 @@ on [MoltenVK](https://github.com/KhronosGroup/MoltenVK) (`BH_VULKAN_LIB=path/to/
 
 - The fine turbulence's field is made with the app's own FFT rather than Accelerate's, so it can differ in its last bit.
 - Stills are scaled down by averaging the pixels each covers (`--ss`), not with Core Graphics' filter.
+- The smaller levels of the volumes (the noise, the gas map) are averaged by the app (`Vulkan/volume.slang`, `replaceVolume`), not by
+  scaling the image: MoltenVK takes one slice for the whole depth there.
 - GPU drivers round differently: pictures aren't the same byte for byte from one card to another.
