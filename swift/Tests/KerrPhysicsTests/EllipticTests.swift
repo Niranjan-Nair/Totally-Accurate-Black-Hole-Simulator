@@ -65,7 +65,8 @@ final class EllipticTests: XCTestCase {
         for (a, q) in [(0.0, 0.5), (0.7, 0.5), (-0.6, 0.3), (0.3, 0.9)] {
             for lam in [-12.0, -8.0, 7.0, 10.0, 50.0] {
                 guard let roots = E.equatorialRoots(a: a, q: q, lam: lam) else {
-                    XCTFail("a \(a) q \(q) λ \(lam): no roots"); continue
+                    XCTFail("a \(a) q \(q) λ \(lam): no roots")
+                    continue
                 }
 
                 for r in roots {

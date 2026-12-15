@@ -20,13 +20,17 @@ final class Renderer {
     private var gas, light: MTLTexture, far = false
     let flow: FlowGrid, flowNoise: MTLTexture, flowRows: MTLBuffer   // the gas dynamics, the noise that stirs it, each ring's mean
     lazy var blank2D: MTLTexture = {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 1, height: 1, mipmapped: false); d.storageMode = .private
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 1, height: 1, mipmapped: false)
+
+        d.storageMode = .private
         return dev.makeTexture(descriptor: d)!
     }()
 
     var deepOrBlank: MTLTexture { settings.deep ? deepMap ?? blank2D : blank2D }
     lazy var blank4: MTLTexture = {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false); d.storageMode = .private
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+
+        d.storageMode = .private
         return dev.makeTexture(descriptor: d)!
     }()
 
@@ -46,13 +50,18 @@ final class Renderer {
         dev = MTLCreateSystemDefaultDevice()!
         queue = dev.makeCommandQueue()!
 
-        let opt = MTLCompileOptions(); opt.mathMode = .fast
+        let opt = MTLCompileOptions()
+        opt.mathMode = .fast
 
         // The two noise fields come out the same every time (fixed seeds): made once, then read from the caches folder
         let clouds: (bytes: [Int8], variance: [Double])
 
-        if let c = Renderer.readCache("clouds-v1", Clouds.N * Clouds.N * Clouds.N) { clouds = (c.bytes.withUnsafeBytes { Array($0.bindMemory(to: Int8.self)) }, c.variance) }
-        else { clouds = Clouds.make(); Renderer.writeCache("clouds-v1", clouds.variance, clouds.bytes.withUnsafeBytes { Data($0) }) }
+        if let c = Renderer.readCache("clouds-v1", Clouds.N * Clouds.N * Clouds.N) {
+            clouds = (c.bytes.withUnsafeBytes { Array($0.bindMemory(to: Int8.self)) }, c.variance)
+        } else {
+            clouds = Clouds.make()
+            Renderer.writeCache("clouds-v1", clouds.variance, clouds.bytes.withUnsafeBytes { Data($0) })
+        }
 
         let bc = Renderer.compressFine && dev.supportsBCTextureCompression
         let fineLevels = (0..<8).reduce(0) { n, l in n + ((FineField.NX >> l) + 3) / 4 * (((FineField.NY >> l) + 3) / 4) * max(FineField.NZ >> l, 1) * 8 }
@@ -72,16 +81,19 @@ final class Renderer {
         lib = try dev.makeLibrary(source: head + src, options: opt)
         let t1 = Date()
         stage = try Renderer.specialise(lib, constants)
-
         if Renderer.verbose { print(String(format: "shaders: library %.0f ms, kernels %.0f ms", t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000)) }
 
         let all = MTLFunctionConstantValues()
 
-        for (n, x) in constants { var f = Float(x); all.setConstantValue(&f, type: .float, withName: n) }
+        for (n, x) in constants {
+            var f = Float(x)
+            all.setConstantValue(&f, type: .float, withName: n)
+        }
 
         let d = MTLRenderPipelineDescriptor()
 
-        d.vertexFunction = try lib.makeFunction(name: "fullscreen", constantValues: all); d.fragmentFunction = try lib.makeFunction(name: "present", constantValues: all)
+        d.vertexFunction = try lib.makeFunction(name: "fullscreen", constantValues: all)
+        d.fragmentFunction = try lib.makeFunction(name: "present", constantValues: all)
         d.colorAttachments[0].pixelFormat = .bgra8Unorm
         presentPSO = try dev.makeRenderPipelineState(descriptor: d)
 
@@ -94,19 +106,32 @@ final class Renderer {
 
         let hd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Renderer.mapW, height: Renderer.mapH, mipmapped: false)
 
-        hd.usage = [.shaderRead, .shaderWrite]; hd.storageMode = .private
-        halo = dev.makeTexture(descriptor: hd)!; small = dev.makeTexture(descriptor: hd)!
+        hd.usage = [.shaderRead, .shaderWrite]
+        hd.storageMode = .private
+        halo = dev.makeTexture(descriptor: hd)!
+        small = dev.makeTexture(descriptor: hd)!
         (hd.width, hd.height) = (64, 72)
-        bright = dev.makeTexture(descriptor: hd)!; smear = dev.makeTexture(descriptor: hd)!
+        bright = dev.makeTexture(descriptor: hd)!
+        smear = dev.makeTexture(descriptor: hd)!
 
         let nd = MTLTextureDescriptor(), n = Clouds.N
 
-        nd.textureType = .type3D; nd.pixelFormat = .r8Snorm; (nd.width, nd.height, nd.depth) = (n, n, n); nd.mipmapLevelCount = 8
-        nd.storageMode = .shared; nd.usage = .shaderRead
+        nd.textureType = .type3D
+        nd.pixelFormat = .r8Snorm
+        (nd.width, nd.height, nd.depth) = (n, n, n)
+        nd.mipmapLevelCount = 8
+        nd.storageMode = .shared
+        nd.usage = .shaderRead
         noise = dev.makeTexture(descriptor: nd)!
 
-        let fd = MTLTextureDescriptor(); fd.textureType = .type3D; fd.pixelFormat = .r8Snorm
-        (fd.width, fd.height, fd.depth) = (FineField.NX, FineField.NY, FineField.NZ); fd.mipmapLevelCount = 8; fd.storageMode = .private; fd.usage = .shaderRead
+        let fd = MTLTextureDescriptor()
+
+        fd.textureType = .type3D
+        fd.pixelFormat = .r8Snorm
+        (fd.width, fd.height, fd.depth) = (FineField.NX, FineField.NY, FineField.NZ)
+        fd.mipmapLevelCount = 8
+        fd.storageMode = .private
+        fd.usage = .shaderRead
 
         if let c = fineCached { fine = Renderer.uploadBC4(dev, queue, c.bytes) } else {
         let fine8 = dev.makeTexture(descriptor: fd)!   // (private: laid out in tiles, so that nearby texels in 3D are near in memory)
@@ -116,28 +141,43 @@ final class Renderer {
 
             b.copy(from: fineBytes, sourceOffset: 0, sourceBytesPerRow: FineField.NX, sourceBytesPerImage: FineField.NX * FineField.NY,
                    sourceSize: MTLSizeMake(FineField.NX, FineField.NY, FineField.NZ), to: fine8, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOriginMake(0, 0, 0))
-            b.generateMipmaps(for: fine8); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            b.generateMipmaps(for: fine8)
+            b.endEncoding()
+            cb.commit()
+            cb.waitUntilCompleted()
         }
 
-        if bc { let (t, data) = Renderer.bc4(dev, queue, fine8); fine = t; Renderer.writeCache("fine-bc4-v1", fineVar, data) } else { fine = fine8 }
+        if bc {
+            let (t, data) = Renderer.bc4(dev, queue, fine8)
+
+            fine = t
+            Renderer.writeCache("fine-bc4-v1", fineVar, data)
+        } else {
+            fine = fine8
+        }
         }
 
         noise.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: clouds.bytes, bytesPerRow: n, bytesPerImage: n * n)
 
-        flow = FlowGrid(dev); flowRows = dev.makeBuffer(length: FlowGrid.H * 20, options: .storageModeShared)!   // (each ring's mean Σ, |B| and inflow, read back for the corona; and its mean v_r, v_φ)
+        // (each ring's mean Σ, |B| and inflow, read back for the corona; and its mean v_r, v_φ)
+        flow = FlowGrid(dev)
+        flowRows = dev.makeBuffer(length: FlowGrid.H * 20, options: .storageModeShared)!
 
         let nd2 = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm, width: 512, height: 512, mipmapped: true)
 
-        nd2.usage = .shaderRead; nd2.storageMode = .shared
+        nd2.usage = .shaderRead
+        nd2.storageMode = .shared
         flowNoise = dev.makeTexture(descriptor: nd2)!
         flowNoise.replace(region: MTLRegionMake2D(0, 0, 512, 512), mipmapLevel: 0, withBytes: Noise.fbmTexture(size: 512), bytesPerRow: 1024)
 
         // (the swelling and the ragged rim; and the 2-D flow's motions, as fine as its grid: see bakeSwell)
         let wd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 384, height: 768, mipmapped: false)
 
-        wd.storageMode = .private; wd.usage = [.shaderRead, .shaderWrite]
+        wd.storageMode = .private
+        wd.usage = [.shaderRead, .shaderWrite]
         swell = dev.makeTexture(descriptor: wd)!
-        gas = Renderer.gasTexture(dev, Renderer.gasMaps[1]); light = gas
+        gas = Renderer.gasTexture(dev, Renderer.gasMaps[1])
+        light = gas
 
         // the real sky: the Milky Way panorama, and the star catalogue binned on the faces of a cube
         galaxy = try MTKTextureLoader(device: dev).newTexture(URL: resource("milkyway", "jpg"),
@@ -147,21 +187,29 @@ final class Renderer {
         starCount = grid.count
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: grid.width, height: grid.height, mipmapped: false)
 
-        td.usage = .shaderRead; td.storageMode = .shared
+        td.usage = .shaderRead
+        td.storageMode = .shared
         stars = dev.makeTexture(descriptor: td)!
         stars.replace(region: MTLRegionMake2D(0, 0, grid.width, grid.height), mipmapLevel: 0, withBytes: grid.texels, bytesPerRow: grid.width * 16)
 
         let ctab = Spectrum.colourTemperatureTable(), rot = Renderer.skyRotation()
         var sp = [Float](repeating: 0, count: 80)
-
         for i in 0..<3 { for j in 0..<3 { sp[i * 4 + j] = Float(rot[i][j]) } }
         for i in 0..<64 { sp[12 + i] = Float(ctab.lnT[i]) }
 
-        sp[76] = Float(ctab.x0); sp[77] = Float(ctab.x1); sp[78] = 1.6e-7; sp[79] = 0.075   // gains as the Rust renderer's
+        // gains as the Rust renderer's
+        sp[76] = Float(ctab.x0)
+        sp[77] = Float(ctab.x1)
+        sp[78] = 1.6e-7
+        sp[79] = 0.075
         skyParams = dev.makeBuffer(bytes: sp, length: sp.count * 4)!
 
         let cb = queue.makeCommandBuffer()!
-        let b = cb.makeBlitCommandEncoder()!; b.generateMipmaps(for: noise); b.generateMipmaps(for: flowNoise); b.endEncoding()
+        let b = cb.makeBlitCommandEncoder()!
+
+        b.generateMipmaps(for: noise)
+        b.generateMipmaps(for: flowNoise)
+        b.endEncoding()
 
         cb.commit()
     }
@@ -170,7 +218,6 @@ final class Renderer {
     static func shaderSource(_ folder: URL) throws -> String {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "metal" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-
         guard !files.isEmpty else { throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: folder.path]) }
 
         return try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
@@ -179,14 +226,24 @@ final class Renderer {
     /// Simulation axes to equatorial (ICRS) ones, as rows: the galactic centre a little to the side of the hole in the opening view, the
     /// Milky Way across the frame on a diagonal (render.rs sky_rotation)
     static func skyRotation() -> [[Double]] {
-        func dir(_ ra: Double, _ dec: Double) -> D3 { let (r, d) = (ra * .pi / 180, dec * .pi / 180); return D3(cos(d) * cos(r), cos(d) * sin(r), sin(d)) }
+        func dir(_ ra: Double, _ dec: Double) -> D3 {
+            let (r, d) = (ra * .pi / 180, dec * .pi / 180)
+            return D3(cos(d) * cos(r), cos(d) * sin(r), sin(d))
+        }
 
         let c1 = dir(266.405, -28.936), c2 = dir(192.859, 27.128), c3 = cross(c1, c2)   // galactic centre, north galactic pole
         let b1 = normalize(D3(0.42, 1.0, -0.10)), hint = D3(-0.45, 0, 0.9), b2 = normalize(hint - dot(hint, b1) * b1), b3 = cross(b1, b2)
         let b = [b1, b2, b3], c = [c1, c2, c3]
         var m = [[Double]](repeating: [0, 0, 0], count: 3)
 
-        for i in 0..<3 { for j in 0..<3 { for k in 0..<3 { let x: Double = c[k][i] * b[k][j]; m[i][j] += x } } }
+        for i in 0..<3 {
+            for j in 0..<3 {
+                for k in 0..<3 {
+                    let x: Double = c[k][i] * b[k][j]
+                    m[i][j] += x
+                }
+            }
+        }
 
         return m
     }
@@ -198,14 +255,20 @@ final class Renderer {
     private static func specialise(_ lib: MTLLibrary, _ c: [String: Double], _ kernels: [String] = Renderer.kernels) throws -> [String: MTLComputePipelineState] {
         let v = MTLFunctionConstantValues()
 
-        for (n, x) in c { var f = Float(x); v.setConstantValue(&f, type: .float, withName: n) }
-
-        var out: [String: MTLComputePipelineState] = [:], failed: Error?; let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: kernels.count) { i in
-            do { let p = try lib.device.makeComputePipelineState(function: lib.makeFunction(name: kernels[i], constantValues: v)); lock.withLock { out[kernels[i]] = p } }
-            catch { lock.withLock { failed = error } }
+        for (n, x) in c {
+            var f = Float(x)
+            v.setConstantValue(&f, type: .float, withName: n)
         }
 
+        var out: [String: MTLComputePipelineState] = [:], failed: Error?
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: kernels.count) { i in
+            do {
+                let p = try lib.device.makeComputePipelineState(function: lib.makeFunction(name: kernels[i], constantValues: v))
+                lock.withLock { out[kernels[i]] = p }
+            }
+            catch { lock.withLock { failed = error } }
+        }
         if let e = failed { throw e }
         if Env.isSet("BH_PSO") { for (k, p) in out.sorted(by: { $0.key < $1.key }) { print(k, p.maxTotalThreadsPerThreadgroup, p.threadExecutionWidth, p.staticThreadgroupMemoryLength) } }
 
@@ -239,7 +302,9 @@ final class Renderer {
 
                 b.copy(from: src, sourceSlice: 0, sourceLevel: level, sourceOrigin: MTLOriginMake(0, 0, 0), sourceSize: MTLSizeMake(w, h, z),
                        to: raw, destinationOffset: 0, destinationBytesPerRow: w, destinationBytesPerImage: w * h)
-                b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+                b.endEncoding()
+                cb.commit()
+                cb.waitUntilCompleted()
             }
 
             let bw = (w + 3) / 4, bh = (h + 3) / 4, blocks = dev.makeBuffer(length: bw * bh * z * 8, options: .storageModeShared)!
@@ -250,7 +315,13 @@ final class Renderer {
                 for by in 0..<bh { for bx in 0..<bw {
                     var hi = Int8.min, lo = Int8.max
 
-                    for t in 0..<16 { let x = min(bx * 4 + t % 4, w - 1), y = min(by * 4 + t / 4, h - 1), e = max(px[(k * h + y) * w + x], -127); v[t] = e; hi = max(hi, e); lo = min(lo, e) }
+                    for t in 0..<16 {
+                        let x = min(bx * 4 + t % 4, w - 1), y = min(by * 4 + t / 4, h - 1), e = max(px[(k * h + y) * w + x], -127)
+
+                        v[t] = e
+                        hi = max(hi, e)
+                        lo = min(lo, e)
+                    }
 
                     var word = UInt64(UInt8(bitPattern: hi)) | UInt64(UInt8(bitPattern: lo)) << 8
 
@@ -277,8 +348,14 @@ final class Renderer {
 
     /// The fine field's BC4 texture, from its levels' blocks one after another
     static func uploadBC4(_ dev: MTLDevice, _ queue: MTLCommandQueue, _ data: Data) -> MTLTexture {
-        let d = MTLTextureDescriptor(); d.textureType = .type3D; d.pixelFormat = .bc4_rSnorm
-        (d.width, d.height, d.depth) = (FineField.NX, FineField.NY, FineField.NZ); d.mipmapLevelCount = 8; d.storageMode = .private; d.usage = .shaderRead
+        let d = MTLTextureDescriptor()
+
+        d.textureType = .type3D
+        d.pixelFormat = .bc4_rSnorm
+        (d.width, d.height, d.depth) = (FineField.NX, FineField.NY, FineField.NZ)
+        d.mipmapLevelCount = 8
+        d.storageMode = .private
+        d.usage = .shaderRead
 
         let out = dev.makeTexture(descriptor: d)!
         let buf = data.withUnsafeBytes { dev.makeBuffer(bytes: $0.baseAddress!, length: data.count, options: .storageModeShared)! }
@@ -293,7 +370,9 @@ final class Renderer {
             off += bw * bh * z * 8
         }
 
-        b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        b.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
         return out
     }
 
@@ -310,7 +389,9 @@ final class Renderer {
     static func writeCache(_ name: String, _ variance: [Double], _ bytes: Data) {
         guard variance.count == 8 else { return }
 
-        var d = variance.withUnsafeBytes { Data($0) }; d.append(bytes)
+        var d = variance.withUnsafeBytes { Data($0) }
+
+        d.append(bytes)
 
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         try? d.write(to: cacheDir.appendingPathComponent(name + ".bin"), options: .atomic)
@@ -322,26 +403,38 @@ final class Renderer {
     private var wanted: (Settings, () -> Void)?, building = false
 
     /// Puts new settings into effect, at once if nothing needs compiling. If they change faster than that, only the latest count.
-    func apply(_ s: Settings, done: @escaping () -> Void) { wanted = (s.sane, done); build() }
+    func apply(_ s: Settings, done: @escaping () -> Void) {
+        wanted = (s.sane, done)
+        build()
+    }
 
     private func build() {
         guard !building, let (s, done) = wanted else { return }
 
         wanted = nil
 
-        let old = settings; settings = s
+        let old = settings
+        settings = s
         let d = Disc(), c = Renderer.constants(d), rt = d.radialTable, ct = d.colourTable(tint: settings.tint), sl = d.colourTable(tint: 0)
 
         func tables() {
-            radial = dev.makeBuffer(bytes: rt, length: rt.count * 4)!; colour = dev.makeBuffer(bytes: ct, length: ct.count * 16)!; starlight = dev.makeBuffer(bytes: sl, length: sl.count * 16)!
+            radial = dev.makeBuffer(bytes: rt, length: rt.count * 4)!
+            colour = dev.makeBuffer(bytes: ct, length: ct.count * 16)!
+            starlight = dev.makeBuffer(bytes: sl, length: sl.count * 16)!
             applesLit = false
         }
 
-        if c == constants { tables(); done(); return }
+        if c == constants {
+            tables()
+            done()
+            return
+        }
 
         let fruit = stage["apples"] != nil
 
-        settings = old; building = true   // (the camera and the stages must agree about spacetime: the old one, until the new ones are ready)
+        // (the camera and the stages must agree about spacetime: the old one, until the new ones are ready)
+        settings = old
+        building = true
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let st = try? Renderer.specialise(lib, c, Renderer.kernels + (fruit ? Renderer.appleKernels : []))
             DispatchQueue.main.async { [self] in
@@ -349,7 +442,10 @@ final class Renderer {
                 if let st {
                     if old.spin != s.spin || old.charge != s.charge || old.edge != s.edge || old.height != s.height || old.plunge != s.plunge { flow.dirty = true }
 
-                    stage = st; constants = c; disc = d; settings = s
+                    stage = st
+                    constants = c
+                    disc = d
+                    settings = s
                     tables()
                     done()
                 }
@@ -362,8 +458,12 @@ final class Renderer {
     private static func gasTexture(_ dev: MTLDevice, _ size: (Int, Int, Int), mips: Int = 6, format: MTLPixelFormat = .rg16Float) -> MTLTexture {   // (rg: density, and where markers are)
         let d = MTLTextureDescriptor()
 
-        d.textureType = .type3D; d.pixelFormat = format; (d.width, d.height, d.depth) = size; d.mipmapLevelCount = mips
-        d.storageMode = .private; d.usage = [.shaderRead, .shaderWrite]
+        d.textureType = .type3D
+        d.pixelFormat = format
+        (d.width, d.height, d.depth) = size
+        d.mipmapLevelCount = mips
+        d.storageMode = .private
+        d.usage = [.shaderRead, .shaderWrite]
         return dev.makeTexture(descriptor: d)!
     }
 
@@ -386,7 +486,10 @@ final class Renderer {
                 let L = (Double(N * N + m * m + n * n)).squareRoot()
                 let s = abs(L / length - 1) + 0.05 * hypot(Double(m) / Double(N) - target.0, Double(n) / Double(N) - target.1)
 
-                if s < score { score = s; best = (N, m, n) }
+                if s < score {
+                    score = s
+                    best = (N, m, n)
+                }
             } }
         }
 
@@ -418,7 +521,6 @@ final class Renderer {
         for (name, w) in [("B", Renderer.winding(4.1341 * 0.05 / settings.height)), ("S", Renderer.winding(9 * 0.05 / settings.height))] {
             for (i, x) in w.enumerated() { k[name + ["TX", "TY", "TZ", "RX", "RY", "RZ", "VX", "VY", "VZ"][i]] = x }
         }
-
         if Env.isSet("BH_CONST") { print(k.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) }   // (to see what the shader was told)
 
         return k
@@ -440,7 +542,9 @@ final class Renderer {
 
         var fp = flow.params(disc)
 
-        e.setComputePipelineState(stage["flowMeans"]!); e.setTexture(flow.now, index: 0); e.setBuffer(flowRows, offset: 0, index: 0)
+        e.setComputePipelineState(stage["flowMeans"]!)
+        e.setTexture(flow.now, index: 0)
+        e.setBuffer(flowRows, offset: 0, index: 0)
         e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 1)
         e.dispatchThreads(MTLSize(width: FlowGrid.H, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
         e.endEncoding()
@@ -451,10 +555,10 @@ final class Renderer {
         guard flow.time > (inflow.last?.t ?? -1) + 0.25 else { return }
 
         let p = flowRows.contents().bindMemory(to: Float.self, capacity: FlowGrid.H * 3), v = Double(p[2 * FlowGrid.H + 2])
-
         guard v.isFinite else { return }
 
-        inflow.append((flow.time, v)); if inflow.count > 8192 { inflow.removeFirst(inflow.count - 8192) }
+        inflow.append((flow.time, v))
+        if inflow.count > 8192 { inflow.removeFirst(inflow.count - 8192) }
     }
 
     /// The inflow at `back` M before the flow's present, next to its mean over the last 600 M (1 without enough of it)
@@ -463,7 +567,12 @@ final class Renderer {
 
         var sum = 0.0, n = 0
 
-        for e in inflow.reversed() { if e.t <= now - 600 { break }; sum += e.mdot; n += 1 }
+        for e in inflow.reversed() {
+            if e.t <= now - 600 { break }
+
+            sum += e.mdot
+            n += 1
+        }
 
         return n > 0 ? sum / Double(n) : 0
     }
@@ -478,7 +587,10 @@ final class Renderer {
 
         var lo = 0, hi = inflow.count - 1
 
-        while lo < hi { let m = (lo + hi + 1) / 2; if inflow[m].t <= t { lo = m } else { hi = m - 1 } }
+        while lo < hi {
+            let m = (lo + hi + 1) / 2
+            if inflow[m].t <= t { lo = m } else { hi = m - 1 }
+        }
 
         let k = lo
         let a = inflow[k], b = inflow[min(k + 1, inflow.count - 1)], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
@@ -489,10 +601,16 @@ final class Renderer {
     func uniforms(_ c: Cam, time: Double, refWidth: Double) -> Uniforms {
         func f(_ v: D4) -> SIMD4<Float> { SIMD4<Float>(v) }
         var u = Uniforms()
-        u.C = f(D4(c.C, 0)); u.K = f(D4(c.K, c.f)); u.U0 = f(-c.uo); u.E0 = f(c.dir(c.vF))
+
+        u.C = f(D4(c.C, 0))
+        u.K = f(D4(c.K, c.f))
+        u.U0 = f(-c.uo)
+        u.E0 = f(c.dir(c.vF))
+
         let R = c.us * c.dir(c.vR), U = c.us * c.dir(c.vU), cr = cos(settings.roll), sr = sin(settings.roll)
 
-        u.E1 = f(cr * R + sr * U); u.E2 = f(cr * U - sr * R)
+        u.E1 = f(cr * R + sr * U)
+        u.E2 = f(cr * U - sr * R)
         u.view = f(D4(c.us, sin(c.az), cos(c.az), c.az))
 
         func generations(_ life: Double, _ from: Double) -> [Float] {   // life and age at birth in radians of orbit
@@ -501,7 +619,11 @@ final class Renderer {
             for j in 0..<8 { for k in 0..<2 {
                 let om = circularOrbit(max(exp(Double(j) * Renderer.zone), disc.RIN)).x, t = time * om / life + 0.5 * Double(k) + 0.618 * Double(j), g = floor(t)
 
-                func h(_ a: Double) -> Double { let x = sin(g * 12.9898 + Double(j * 2 + k) * 78.233 + a) * 43758.5453; return x - floor(x) }
+                func h(_ a: Double) -> Double {
+                    let x = sin(g * 12.9898 + Double(j * 2 + k) * 78.233 + a) * 43758.5453
+                    return x - floor(x)
+                }
+
                 gen += [Float(h(0)), Float(h(4)), Float(sin(.pi * (t - g))), Float((from + life * (t - g)) / om)]
             } }
 
@@ -526,7 +648,10 @@ final class Renderer {
                 for k in 0..<64 {
                     var sum = 0.0
 
-                    for j in 0..<8 { let back: Double = (Double(k) + (Double(j) - 3.5) / 8) * sp; sum += inflowAt(back, mean: mean) }
+                    for j in 0..<8 {
+                        let back: Double = (Double(k) + (Double(j) - 3.5) / 8) * sp
+                        sum += inflowAt(back, mean: mean)
+                    }
 
                     v[k] = Float(sum / 8)
                 }
@@ -548,17 +673,14 @@ final class Renderer {
     /// The disc's density at this moment. Goes before everything that looks at the gas.
     func bake(_ cb: MTLCommandBuffer, _ u: Uniforms) {
         let away = length(D4(u.C)) / settings.edge   // (C's last component is 0)
-
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
 
         let size = Renderer.gasMaps[min(preferences.gas + (far ? 1 : 0), Renderer.gasMaps.count - 1)]
         let fmt: MTLPixelFormat = settings.fieldLines && settings.magnet > 0 ? .rg16Float : .r16Float   // (the second channel only for markers: every ray reads this map)
-
         if gas.width != size.0 || gas.pixelFormat != fmt { gas = Renderer.gasTexture(dev, size, format: fmt) }
 
         var level: UInt32 = gas.width > 1024 ? 2 : gas.width > 512 ? 1 : 0   // the light needs no more detail than that
         let lw = gas.width >> level
-
         if light.width != lw { light = Renderer.gasTexture(dev, (lw, gas.height >> level, gas.depth >> level), mips: 1, format: .r16Float) }
 
         // nothing to do if the gas hasn't moved: the disc is frozen, and neither the map nor the settings have changed
@@ -573,16 +695,25 @@ final class Renderer {
 
         if settings.deep {
             // (the radio view's hot flow takes the thick ring, the thin disc the thin one: switching makes the other afresh)
-            if deep == nil || !(deep!.t.isFinite) || deep!.thick != settings.hot { deep = MHDDisc.forApp(dev: dev, thick: settings.hot); deep?.loadState(); deepMap = nil }
+            if deep == nil || !(deep!.t.isFinite) || deep!.thick != settings.hot {
+                deep = MHDDisc.forApp(dev: dev, thick: settings.hot)
+                deep?.loadState()
+                deepMap = nil
+            }
 
             if let deep {
                 if deepMap == nil {
                     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: deep.n.0, height: deep.n.1 * 4, mipmapped: false)
 
-                    d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; deepMap = dev.makeTexture(descriptor: d)
-                    d.pixelFormat = .rgba16Float; d.width = 2 * deep.n.0; deepField = dev.makeTexture(descriptor: d)   // (lower half, upper half)
-                }
+                    d.usage = [.shaderRead, .shaderWrite]
+                    d.storageMode = .private
+                    deepMap = dev.makeTexture(descriptor: d)
 
+                    // (lower half, upper half)
+                    d.pixelFormat = .rgba16Float
+                    d.width = 2 * deep.n.0
+                    deepField = dev.makeTexture(descriptor: d)
+                }
                 if deep.warm { deep.saveState() }   // (once, past the warm-up: the next start begins from here)
 
                 deepMoved = deep.tick(budget: deep.warm ? 0.004 : 0.008, map: deepMap, fieldMap: deepField)   // (twice while the turbulence grows: ~25 s rather than ~50)
@@ -593,43 +724,64 @@ final class Renderer {
 
         same += withUnsafeBytes(of: &u.gen) { g in withUnsafeBytes(of: &u.fine) { f in Array(g) + Array(f) } }
         same += withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
-
         if same == baked.0 && baked.1 === stage["bakeGas"] { return }
 
         // A big map, made every other frame: the gas turns with its orbit between, which the rays allow for (u.stale); what else changes
         // in a frame, the clumps' slow growth and decay, is a fraction of a per cent of their lives
         let shape = withUnsafeBytes(of: (gas.width, gas.height, gas.depth, settings)) { Array($0) }
 
-        if Renderer.reuse && gas.width >= 1024 && !reused && shape == bakedShape && abs(u.film.w - mapTime) < 2 { reused = true; return }
+        if Renderer.reuse && gas.width >= 1024 && !reused && shape == bakedShape && abs(u.film.w - mapTime) < 2 {
+            reused = true
+            return
+        }
 
-        reused = false; bakedShape = shape; mapTime = u.film.w
+        reused = false
+        bakedShape = shape
+        mapTime = u.film.w
         baked = (same, stage["bakeGas"])
 
         let e = cb.makeComputeCommandEncoder()!
-        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0); e.setTexture(noise, index: 0)
+
+        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+        e.setTexture(noise, index: 0)
+
         var cells = SIMD3(UInt32(gas.width), UInt32(gas.height), UInt32(gas.depth))
 
-        e.setComputePipelineState(stage["bakeRings"]!); e.setBuffer(rings, offset: 0, index: 1); e.setBytes(&cells, length: 16, index: 2)
+        e.setComputePipelineState(stage["bakeRings"]!)
+        e.setBuffer(rings, offset: 0, index: 1)
+        e.setBytes(&cells, length: 16, index: 2)
         e.dispatchThreads(MTLSize(width: gas.width, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
 
         var fp = flow.params(disc)
 
-        e.setComputePipelineState(stage["flowMeans"]!); e.setTexture(flow.now, index: 0); e.setBuffer(flowRows, offset: 0, index: 0)
+        e.setComputePipelineState(stage["flowMeans"]!)
+        e.setTexture(flow.now, index: 0)
+        e.setBuffer(flowRows, offset: 0, index: 0)
         e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 1)
         e.dispatchThreads(MTLSize(width: FlowGrid.H, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
         e.setBuffer(rings, offset: 0, index: 1)
-        e.setTexture(noise, index: 0); e.setBuffer(flowRows, offset: 0, index: 4)
+        e.setTexture(noise, index: 0)
+        e.setBuffer(flowRows, offset: 0, index: 4)
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)   // (flowMeans had its rings there)
-        e.setComputePipelineState(stage["bakeSwell"]!); e.setTexture(swell, index: 1); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
+        e.setComputePipelineState(stage["bakeSwell"]!)
+        e.setTexture(swell, index: 1)
+        e.setTexture(flow.now, index: 3)
+        e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
         e.dispatchThreads(MTLSize(width: swell.width, height: swell.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))   // (after the rings' means: it reads them)
-        e.setComputePipelineState(stage["bakeGas"]!); e.setTexture(swell, index: 2); e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
+        e.setComputePipelineState(stage["bakeGas"]!)
+        e.setTexture(swell, index: 2)
+        e.setTexture(flow.now, index: 3)
+        e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 3)
         e.setTexture(settings.deep ? deepMap ?? swell : swell, index: 5)   // (unread without DEEP)
         e.setTexture(gas, index: 1)
 
         if gas.pixelFormat == .rg16Float {   // the field lines, flat: made first, for bakeGas to copy into each height
             if markMap?.width != gas.width || markMap?.height != gas.height {
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: gas.width, height: gas.height, mipmapped: false)
-                d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private; markMap = dev.makeTexture(descriptor: d)
+
+                d.usage = [.shaderRead, .shaderWrite]
+                d.storageMode = .private
+                markMap = dev.makeTexture(descriptor: d)
             }
 
             e.setTexture(markMap, index: 4)
@@ -638,15 +790,27 @@ final class Renderer {
             e.setComputePipelineState(stage["bakeGas"]!)
         } else { e.setTexture(markMap ?? gas, index: 4) }   // (unread)
 
-        if Renderer.columns { e.setComputePipelineState(stage["bakeGasCol"]!); e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1)) }
+        if Renderer.columns {
+            e.setComputePipelineState(stage["bakeGasCol"]!)
+            e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        }
         else { e.dispatchThreads(MTLSize(width: gas.width, height: gas.height, depth: gas.depth), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 4)) }
 
         e.endEncoding()
 
-        let b = cb.makeBlitCommandEncoder()!; b.generateMipmaps(for: gas); b.endEncoding()
+        let b = cb.makeBlitCommandEncoder()!
+
+        b.generateMipmaps(for: gas)
+        b.endEncoding()
+
         let l = cb.makeComputeCommandEncoder()!
 
-        l.setComputePipelineState(stage["bakeLight"]!); l.setBytes(&level, length: 4, index: 1); l.setTexture(gas, index: 0); l.setTexture(light, index: 1); l.setTexture(swell, index: 2)
+        l.setComputePipelineState(stage["bakeLight"]!)
+        l.setBytes(&level, length: 4, index: 1)
+        l.setTexture(gas, index: 0)
+        l.setTexture(light, index: 1)
+        l.setTexture(swell, index: 2)
+
         let n = light.depth / 2, rows = min(8, max(1, 64 / n))   // (a thread a height, a few rows of them a group: see bakeLight)
 
         l.dispatchThreadgroups(MTLSize(width: (light.height + rows - 1) / rows, height: 2, depth: 1), threadsPerThreadgroup: MTLSize(width: n, height: rows, depth: 1))
@@ -655,33 +819,52 @@ final class Renderer {
 
     /// Returns where, once the GPU is done, the number of overflow pieces the rays so far asked for will be (room or not).
     @discardableResult func trace(_ cb: MTLCommandBuffer, _ u: Uniforms, into c: RayCache, rows: Range<Int>) -> MTLBuffer {
-        var u = u; u.size = SIMD4(UInt32(c.w), UInt32(c.h), UInt32(rows.lowerBound), 0)
+        var u = u
+        u.size = SIMD4(UInt32(c.w), UInt32(c.h), UInt32(rows.lowerBound), 0)
 
-        if rows.lowerBound == 0 { let b = cb.makeBlitCommandEncoder()!; b.fill(buffer: c.used, range: 0..<4, value: 0); b.endEncoding() }
+        if rows.lowerBound == 0 {
+            let b = cb.makeBlitCommandEncoder()!
+
+            b.fill(buffer: c.used, range: 0..<4, value: 0)
+            b.endEncoding()
+        }
 
         var room = c.room
         let e = cb.makeComputeCommandEncoder()!
 
         e.setComputePipelineState(stage[settings.hot ? "traceHot" : "traceRays"]!)
-        e.setTexture(deepOrBlank, index: 6); e.setTexture(deepFieldOrBlank, index: 7)   // (the 3-D gas's maps: read only with DEEP)
+
+        // (the 3-D gas's maps: read only with DEEP)
+        e.setTexture(deepOrBlank, index: 6)
+        e.setTexture(deepFieldOrBlank, index: 7)
         e.setTexture(swell, index: 8)   // (the disc's own thickness: swellAt)
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
-
         if c.dirs == nil { c.dirs = dev.makeBuffer(length: c.capacity * 16, options: .storageModePrivate)! }
 
-        e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)
-        e.setBuffer(radial, offset: 0, index: 3); e.setBuffer(colour, offset: 0, index: 4)
-        e.setBuffer(c.pool, offset: 0, index: 5); e.setBuffer(c.used, offset: 0, index: 6); e.setBytes(&room, length: 4, index: 7)
-        e.setTexture(gas, index: 0); e.setTexture(noise, index: 1); e.setTexture(light, index: 2)
+        e.setBuffer(c.recs, offset: 0, index: 1)
+        e.setBuffer(c.dirs, offset: 0, index: 2)
+        e.setBuffer(radial, offset: 0, index: 3)
+        e.setBuffer(colour, offset: 0, index: 4)
+        e.setBuffer(c.pool, offset: 0, index: 5)
+        e.setBuffer(c.used, offset: 0, index: 6)
+        e.setBytes(&room, length: 4, index: 7)
+        e.setTexture(gas, index: 0)
+        e.setTexture(noise, index: 1)
+        e.setTexture(light, index: 2)
 
         var fp = flow.params(disc)
 
-        e.setTexture(flow.now, index: 3); e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 8); e.setBuffer(flowRows, offset: 0, index: 9)
+        e.setTexture(flow.now, index: 3)
+        e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 8)
+        e.setBuffer(flowRows, offset: 0, index: 9)
         e.dispatchThreads(MTLSize(width: c.w, height: rows.count, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
         e.endEncoding()
 
         let wanted = dev.makeBuffer(length: 4, options: .storageModeShared)!
-        let b = cb.makeBlitCommandEncoder()!; b.copy(from: c.used, sourceOffset: 0, to: wanted, destinationOffset: 0, size: 4); b.endEncoding()
+        let b = cb.makeBlitCommandEncoder()!
+
+        b.copy(from: c.used, sourceOffset: 0, to: wanted, destinationOffset: 0, size: 4)
+        b.endEncoding()
 
         return wanted
     }
@@ -691,12 +874,18 @@ final class Renderer {
         if image?.width != canvas.0 || image?.height != canvas.1 {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: canvas.0, height: canvas.1, mipmapped: false)
 
-            d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
-            hdr = dev.makeTexture(descriptor: d); fresh = dev.makeTexture(descriptor: d); back = dev.makeTexture(descriptor: d)
+            d.usage = [.shaderRead, .shaderWrite]
+            d.storageMode = .private
+            hdr = dev.makeTexture(descriptor: d)
+            fresh = dev.makeTexture(descriptor: d)
+            back = dev.makeTexture(descriptor: d)
             image = fresh   // (the finished picture goes where the gas's light was: that has been used up by then, and is made anew next frame)
         }
 
-        var u = u; u.size = SIMD4(UInt32(c.w), UInt32(c.h), 0, 0); u.film.y = Float(c.w) / u.film.y
+        var u = u
+
+        u.size = SIMD4(UInt32(c.w), UInt32(c.h), 0, 0)
+        u.film.y = Float(c.w) / u.film.y
         u.pace = SIMD4(UInt32(samples * 16), 0, 0, 0)   // (in sixteenths)
 
         let sums = dev.makeBuffer(length: Renderer.mapW * Renderer.mapH * 8, options: .storageModeShared)!
@@ -704,16 +893,19 @@ final class Renderer {
 
         func run(_ p: MTLComputePipelineState, _ w: Int, _ h: Int, _ t: [MTLTexture?]) {
             e.setComputePipelineState(p)
-
             for (i, x) in t.enumerated() { e.setTexture(x, index: i) }
 
             e.dispatchThreads(MTLSize(width: w, height: h, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
         }
 
         e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
-        e.setBuffer(c.recs, offset: 0, index: 1); e.setBuffer(c.dirs, offset: 0, index: 2)
-        e.setBuffer(radial, offset: 0, index: 3); e.setBuffer(colour, offset: 0, index: 4)
-        e.setBuffer(c.pool, offset: 0, index: 5); e.setTexture(deepOrBlank, index: 6); e.setTexture(swell, index: 8)
+        e.setBuffer(c.recs, offset: 0, index: 1)
+        e.setBuffer(c.dirs, offset: 0, index: 2)
+        e.setBuffer(radial, offset: 0, index: 3)
+        e.setBuffer(colour, offset: 0, index: 4)
+        e.setBuffer(c.pool, offset: 0, index: 5)
+        e.setTexture(deepOrBlank, index: 6)
+        e.setTexture(swell, index: 8)
         run(stage["shade"]!, c.w, c.h, [gas, fresh, fine, light])
 
         if newSky {
@@ -723,10 +915,10 @@ final class Renderer {
         }
 
         run(stage["resolve"]!, c.w, c.h, [fresh, back, hdr])
-
         if !apples.isEmpty && !settings.hot { drawApples(e, u, c, run) }
 
-        e.setBuffer(sums, offset: 0, index: 0); e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+        e.setBuffer(sums, offset: 0, index: 0)
+        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
         run(stage["reduce"]!, Renderer.mapW, Renderer.mapH, [hdr, small])
         run(stage["haloMap"]!, Renderer.mapW, Renderer.mapH, [small, halo])
 
@@ -741,7 +933,9 @@ final class Renderer {
         let r = cb.makeRenderCommandEncoder(descriptor: pass)!
         var used = SIMD2<Float>(Float(c.w), Float(c.h))
 
-        r.setRenderPipelineState(presentPSO); r.setFragmentTexture(image, index: 0); r.setFragmentBytes(&used, length: 8, index: 0)
+        r.setRenderPipelineState(presentPSO)
+        r.setFragmentTexture(image, index: 0)
+        r.setFragmentBytes(&used, length: 8, index: 0)
         frame += 1
 
         var film = SIMD4(Float(settings.grain35), Float(frame % 4096 * 3), Float(bars), Float(c.w) / Float(c.h))
@@ -767,49 +961,78 @@ final class Renderer {
             guard let a = Apple(f(), at: appleTime) else { return }
             if apples.count >= Apple.most { apples.removeFirst() }
 
-            apples.append(a); applesLit = false
+            apples.append(a)
+            applesLit = false
         }
 
-        if stage["apples"] != nil { go(); return }
+        if stage["apples"] != nil {
+            go()
+            return
+        }
         guard !ripening else { return }
 
         ripening = true
         let l = lib, c = constants
 
         func make() -> [String: MTLComputePipelineState]? {
-            do { return try Renderer.specialise(l, c, Renderer.appleKernels) } catch { fputs("No apple: \(error)\n", stderr); return nil }
+            do {
+                return try Renderer.specialise(l, c, Renderer.appleKernels)
+            } catch {
+                fputs("No apple: \(error)\n", stderr)
+                return nil
+            }
         }
 
         func ready(_ st: [String: MTLComputePipelineState]?) {
             ripening = false
-
             guard let st else { return }
-            if c == constants { stage.merge(st) { $1 }; go() } else { drop(f) }   // (the settings changed meanwhile: again, for the new ones)
+
+            if c == constants {   // (the settings changed meanwhile: again, for the new ones)
+                stage.merge(st) { $1 }
+                go()
+            } else {
+                drop(f)
+            }
         }
 
-        if wait { ready(make()) } else { DispatchQueue.global(qos: .userInitiated).async { let st = make(); DispatchQueue.main.async { ready(st) } } }
+        if wait {
+            ready(make())
+        } else {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let st = make()
+                DispatchQueue.main.async { ready(st) }
+            }
+        }
     }
 
     private var ripening = false
 
-    func clearApples() { apples = []; appleLit = nil; appleTiles = nil }
+    func clearApples() {
+        apples = []
+        appleLit = nil
+        appleTiles = nil
+    }
 
     private func drawApples(_ e: MTLComputeCommandEncoder, _ u: Uniforms, _ c: RayCache, _ run: (MTLComputePipelineState, Int, Int, [MTLTexture?]) -> Void) {
         let from = Double(length(SIMD3(u.C.x, u.C.y, u.C.z)))
         apples.removeAll { $0.gone(at: appleTime, from: from) }
 
-        guard !apples.isEmpty else { clearApples(); return }
+        guard !apples.isEmpty else {
+            clearApples()
+            return
+        }
         guard stage["apples"] != nil else { return }
 
         let one = MemoryLayout<Apple.Entry>.stride
 
         if !applesLit || appleLit == nil {
             let m = apples.flatMap { $0.moments() }
-
             if appleLit == nil { appleLit = dev.makeBuffer(length: Apple.most * Apple.knots * 6 * 16, options: .storageModePrivate) }
 
-            e.setBuffer(dev.makeBuffer(bytes: m, length: m.count * one, options: .storageModeShared), offset: 0, index: 0); e.setBuffer(appleLit, offset: 0, index: 1)
-            e.setBuffer(colour, offset: 0, index: 4); e.setComputePipelineState(stage["appleLight"]!)
+            e.setBuffer(dev.makeBuffer(bytes: m, length: m.count * one, options: .storageModeShared), offset: 0, index: 0)
+            e.setBuffer(appleLit, offset: 0, index: 1)
+            e.setBuffer(colour, offset: 0, index: 4)
+            e.setComputePipelineState(stage["appleLight"]!)
             e.dispatchThreads(MTLSize(width: m.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
             applesLit = true
         }
@@ -819,19 +1042,22 @@ final class Renderer {
 
         for a in apples {
             let back = min(max(appleTime - a.born, 1e-3), 2.5 * (from + a.top) + 150)
-            table += a.table(now: appleTime, back: back, az: Double(u.view.w)); info.append(a.info(now: appleTime, back: back))
+
+            table += a.table(now: appleTime, back: back, az: Double(u.view.w))
+            info.append(a.info(now: appleTime, back: back))
         }
 
         let tw = (c.w + 7) / 8, th = (c.h + 7) / 8
-
         if (appleTiles?.length ?? 0) < tw * th { appleTiles = dev.makeBuffer(length: tw * th, options: Renderer.allTiles ? .storageModeShared : .storageModePrivate) }
 
-        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0); e.setBuffer(c.recs, offset: 0, index: 1)
-        e.setBuffer(colour, offset: 0, index: 4); e.setBuffer(appleTiles, offset: 0, index: 7)
+        e.setBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+        e.setBuffer(c.recs, offset: 0, index: 1)
+        e.setBuffer(colour, offset: 0, index: 4)
+        e.setBuffer(appleTiles, offset: 0, index: 7)
         e.setBytes(info, length: info.count * MemoryLayout<Apple.Info>.stride, index: 8)
         e.setBuffer(dev.makeBuffer(bytes: table, length: table.count * one, options: .storageModeShared), offset: 0, index: 9)
-        e.setBuffer(appleLit, offset: 0, index: 10); e.setBytes(&n, length: 4, index: 11)
-
+        e.setBuffer(appleLit, offset: 0, index: 10)
+        e.setBytes(&n, length: 4, index: 11)
         if Renderer.allTiles { memset(appleTiles!.contents(), 1, tw * th) } else { run(stage["appleTiles"]!, tw, th, []) }
 
         run(stage["apples"]!, c.w, c.h, [gas, hdr, fine, light, back])
@@ -839,8 +1065,13 @@ final class Renderer {
 
     /// Lets go of the picture's textures and the gas map (made again, at the size wanted, by the next frame)
     func releaseCanvas() {
-        image = nil; hdr = nil; fresh = nil; back = nil
-        gas = Renderer.gasTexture(dev, (8, 8, 8), mips: 1); light = gas; baked = ([], nil)
+        image = nil
+        hdr = nil
+        fresh = nil
+        back = nil
+        gas = Renderer.gasTexture(dev, (8, 8, 8), mips: 1)
+        light = gas
+        baked = ([], nil)
     }
 
     /// brightness-weighted mean brightness of the gas, raised by how much of the frame it lights up
@@ -850,15 +1081,16 @@ final class Renderer {
 
     func noteRadio(_ b: MTLBuffer) {
         let n = Renderer.mapW * Renderer.mapH, p = b.contents().bindMemory(to: SIMD2<Float>.self, capacity: n)
-        var s = 0.0; for i in 0..<n { s += Double(p[i].x) }
-
+        var s = 0.0
+        for i in 0..<n { s += Double(p[i].x) }
         if s.isFinite { meanTb = s / Double(n) }
         if let h = hdr { radioAspect = Double(h.height) / Double(h.width) }
     }
 
     func reading(_ b: MTLBuffer) -> Double {
         let n = Renderer.mapW * Renderer.mapH, p = b.contents().bindMemory(to: SIMD2<Float>.self, capacity: n)
-        var s = D2(); for i in 0..<n { s += D2(p[i]) }
+        var s = D2()
+        for i in 0..<n { s += D2(p[i]) }
 
         s /= Double(n)
         return s.y > 1e-7 ? s.x / s.y + 4 * s.y : 0

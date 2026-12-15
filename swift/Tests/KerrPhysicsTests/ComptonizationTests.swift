@@ -38,7 +38,12 @@ final class ComptonizationTests: XCTestCase {
             let n = 100_000
             var s = 0.0, s2 = 0.0
 
-            for _ in 0..<n { let x = CO.sampleGamma(theta: th, &g); s += x; s2 += x * x }
+            for _ in 0..<n {
+                let x = CO.sampleGamma(theta: th, &g)
+
+                s += x
+                s2 += x * x
+            }
 
             let mean = s / Double(n), err = ((s2 / Double(n) - mean * mean) / Double(n)).squareRoot()
             XCTAssertEqual(mean, CO.meanGamma(theta: th), accuracy: 4 * err + 1e-9, "Θ \(th)")
@@ -58,7 +63,12 @@ final class ComptonizationTests: XCTestCase {
             let n = 100_000, eps = 1e-10
             var s = 0.0, s2 = 0.0
 
-            for _ in 0..<n { let r = CO.scatter(eps: eps, k: k, theta: th, &g).eps / eps - 1; s += r; s2 += r * r }
+            for _ in 0..<n {
+                let r = CO.scatter(eps: eps, k: k, theta: th, &g).eps / eps - 1
+
+                s += r
+                s2 += r * r
+            }
 
             let mean = s / Double(n), err = ((s2 / Double(n) - mean * mean) / Double(n)).squareRoot()
 
@@ -69,7 +79,6 @@ final class ComptonizationTests: XCTestCase {
         // cold electrons: ⟨Δε/ε⟩ = 4Θ − ε to first order (Rybicki & Lightman 7.36)
         let eps = 0.01, th = 1e-3, n = 100_000
         var s = 0.0
-
         for _ in 0..<n { s += CO.scatter(eps: eps, k: k, theta: th, &g).eps / eps - 1 }
 
         XCTAssertEqual(s / Double(n), 4 * th - eps, accuracy: 0.1 * eps)
@@ -84,12 +93,18 @@ final class ComptonizationTests: XCTestCase {
         let th = 1e-4, t = th * CO.mec2 / 1.380_649e-16
         let gaunt = CO.bremsCooling(n: n, theta: th) / (1.4e-27 * t.squareRoot() * n * n)   // (e–e is negligible this cold)
 
-        XCTAssertGreaterThan(gaunt, 1.1); XCTAssertLessThan(gaunt, 1.5)
+        XCTAssertGreaterThan(gaunt, 1.1)
+        XCTAssertLessThan(gaunt, 1.5)
 
         let th2 = 3.0, kt = th2 * CO.mec2 / 6.626_070_15e-27
         var s = 0.0, x = 1e-6 * kt
 
-        while x < 60 * kt { let dx = 1e-3 * x; s += CO.bremsEmissivity(n: n, theta: th2, nu: x * 1.0005) * dx; x += dx }
+        while x < 60 * kt {
+            let dx = 1e-3 * x
+
+            s += CO.bremsEmissivity(n: n, theta: th2, nu: x * 1.0005) * dx
+            x += dx
+        }
 
         XCTAssertEqual(s / CO.bremsCooling(n: n, theta: th2), 1, accuracy: 2e-3)
     }
@@ -110,7 +125,10 @@ final class ComptonizationTests: XCTestCase {
 
         for (r, z) in [(6.0, 0.0), (10.0, 3.0), (30.0, -12.0), (50.0, 30.0)] {
             let c = f.cell(SIMD3(sqrt(r * r - z * z), 0, z)), p = ref.plasma(r: r, z: z)
-            XCTAssertEqual(c.n0 / p.n, 1, accuracy: 1e-9); XCTAssertEqual(c.th0 / p.thetaE, 1, accuracy: 1e-9); XCTAssertEqual(c.b0 / p.b, 1, accuracy: 1e-9)
+
+            XCTAssertEqual(c.n0 / p.n, 1, accuracy: 1e-9)
+            XCTAssertEqual(c.th0 / p.thetaE, 1, accuracy: 1e-9)
+            XCTAssertEqual(c.b0 / p.b, 1, accuracy: 1e-9)
         }
 
         XCTAssertEqual(f.cell(SIMD3(70, 0, 0)).n0, 0)   // (nothing beyond HOTRMAX)
@@ -125,11 +143,13 @@ final class ComptonizationTests: XCTestCase {
         let tau = 0.01, th = 0.02, R = 1e12, n = tau / (CO.sigmaT * R), eps0 = 1e-8
         var m = CO.Medium(rIn: 0, rOut: 1, lengthCm: R) { x in (x * x).sum() <= 1 ? CO.Cell(n: n, theta: th, b: 0) : CO.Cell() }
 
-        m.synchrotron = false; m.bremsstrahlung = false; m.stepFrac = 0.05; m.minStep = 0.01
+        m.synchrotron = false
+        m.bremsstrahlung = false
+        m.stepFrac = 0.05
+        m.minStep = 0.01
 
         let sp = CO.pointSource(m, x0: .zero, eps: eps0, photons: 1e40, chains: 20_000, seed: 3)
         let w = pow(10, 0.05) - pow(10, -0.05)
-
         func energy(_ a: [Double]) -> Double { zip(a, sp.nu).reduce(0) { $0 + $1.0 * $1.1 * w } }
         XCTAssertEqual(energy(sp.synch) / sp.emitted, exp(-tau), accuracy: 1e-4)
 
@@ -146,17 +166,25 @@ final class ComptonizationTests: XCTestCase {
 
             repeat { mu = 2 * g.next() - 1 } while 2 * g.next() > 1 + mu * mu
             let a = abs(k.x) < 0.9 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
-            var e1 = a - (a * k).sum() * k; e1 /= (e1 * e1).sum().squareRoot()
+            var e1 = a - (a * k).sum() * k
+
+            e1 /= (e1 * e1).sum().squareRoot()
             let e2 = SIMD3<Double>(k.y * e1.z - k.z * e1.y, k.z * e1.x - k.x * e1.z, k.x * e1.y - k.y * e1.x), ph = 2 * Double.pi * g.next()
 
             return mu * k + (1 - mu * mu).squareRoot() * (cos(ph) * e1 + sin(ph) * e2)
         }
 
-        func chord(_ x: SIMD3<Double>, _ d: SIMD3<Double>) -> Double { let b = (x * d).sum(); return -b + (b * b - (x * x).sum() + 1).squareRoot() }
+        func chord(_ x: SIMD3<Double>, _ d: SIMD3<Double>) -> Double {
+            let b = (x * d).sum()
+            return -b + (b * b - (x * x).sum() + 1).squareRoot()
+        }
 
         for _ in 0..<400_000 {
             let x1 = SIMD3<Double>(0, 0, g.next()), d1 = thomson(SIMD3(0, 0, 1)), l1 = chord(x1, d1), x2 = x1 + g.next() * l1 * d1
-            let w1 = -expm1(-tau * l1); num += w1 * -expm1(-tau * chord(x2, thomson(d1))); den += w1
+            let w1 = -expm1(-tau * l1)
+
+            num += w1 * -expm1(-tau * chord(x2, thomson(d1)))
+            den += w1
         }
 
         let p = num / den
@@ -183,7 +211,9 @@ final class ComptonizationTests: XCTestCase {
         let th = 10.0, b = 30.0, ne = 1e5, R = 1e15
         var m = CO.Medium(rIn: 0, rOut: 1, lengthCm: R) { x in (x * x).sum() <= 1 ? CO.Cell(n: ne, theta: th, b: b) : CO.Cell() }
 
-        m.bremsstrahlung = false; m.minStep = 0.01
+        m.bremsstrahlung = false
+        m.minStep = 0.01
+
         var o = CO.Options()
         (o.nR, o.nTh, o.nDir, o.packets, o.nMu, o.nB, o.nPsi) = (1, 1, 1, 1, 4, 32, 8)
 
@@ -195,13 +225,17 @@ final class ComptonizationTests: XCTestCase {
             let tau = CO.synchAlpha(n: ne, b: b, theta: th, nu: f) * R
 
             if tau > 300 {
-                XCTAssertEqual(sp.synch[i] / (4 * .pi * .pi * R * R * 2 * f * f * kb * T / (c * c)), 1, accuracy: 0.03, "ν \(f)"); thick += 1
+                XCTAssertEqual(sp.synch[i] / (4 * .pi * .pi * R * R * 2 * f * f * kb * T / (c * c)), 1, accuracy: 0.03, "ν \(f)")
+                thick += 1
             } else if tau < 1e-3 && tau > 0 {
                 let j = CO.synchAlpha(n: ne, b: b, theta: th, nu: f) * 2 * f * f * kb * T / (c * c)
-                XCTAssertEqual(sp.synch[i] / (4.0 / 3 * .pi * pow(R, 3) * 4 * .pi * j), 1, accuracy: 0.03, "ν \(f)"); thin += 1
+
+                XCTAssertEqual(sp.synch[i] / (4.0 / 3 * .pi * pow(R, 3) * 4 * .pi * j), 1, accuracy: 0.03, "ν \(f)")
+                thin += 1
             }
         }
 
-        XCTAssertGreaterThan(thick, 0); XCTAssertGreaterThan(thin, 0)
+        XCTAssertGreaterThan(thick, 0)
+        XCTAssertGreaterThan(thin, 0)
     }
 }

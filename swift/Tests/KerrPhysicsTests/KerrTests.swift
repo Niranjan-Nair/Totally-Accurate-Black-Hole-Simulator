@@ -10,7 +10,6 @@ private typealias KV4 = Kerr.V4
 private func kerrIntegrate(_ lo: Double, _ hi: Double, _ n: Int, _ f: (Double) -> Double) -> Double {
     let (x0, x1) = (lo.squareRoot(), hi.squareRoot())
     let h = (x1 - x0) / Double(n)
-
     func g(_ x: Double) -> Double { f(x * x) * 2.0 * x }
     var s = g(x0) + g(x1)
 
@@ -65,7 +64,6 @@ private func kerrShoot(_ x0: KV3, _ dir: KV3, _ a: Double, _ q: Double = 0) -> (
 
     for _ in 0..<200_000 {
         let r = KK.ksR(x, a: a)
-
         if r < rh * 0.999 { return (.captured, worstH) }
         if r > 1.5 * KK.ksR(x0, a: a) { return (.escaped, worstH) }
 
@@ -87,7 +85,6 @@ private func kerrTriad(_ g: KK.M4, _ u: KV4) -> [KV4] {
 
         v[i + 1] = 1.0
         v += KK.dot(g, v, u) * u
-
         for prev in e { v -= KK.dot(g, v, prev) * prev }
 
         e.append(v / KK.dot(g, v, v).squareRoot())
@@ -247,7 +244,6 @@ final class KerrTests: XCTestCase {
         func ortho(_ w0: KV4, _ prev: [KV4]) -> KV4 {
             var w = w0
             w += KK.dot(g, w, u) * u
-
             for e in prev { w -= KK.dot(g, w, e) * e }
 
             return w / KK.dot(g, w, w).squareRoot()
@@ -258,7 +254,6 @@ final class KerrTests: XCTestCase {
         let turn = atan2(KK.dot(g, v, eTan), KK.dot(g, v, eRad)) * 180.0 / Double.pi
         let want = -360.0 * (1.0 - 3.0 / r).squareRoot() // the gyroscope lags the radius vector
         var lag = (turn - want).truncatingRemainder(dividingBy: 360.0)
-
         if lag < 0 { lag += 360.0 }
 
         lag = min(lag, 360.0 - lag)
@@ -307,7 +302,6 @@ final class KerrTests: XCTestCase {
     func testKerrEquatorialCriticalImpactParameters() {
         // ξ = -(r³ - 3r² + a² r + a²) / (a (r - 1)) on the circular photon orbits (Bardeen 1973).
         let a = 0.9
-
         func xi(_ r: Double) -> Double { -(r * r * r - 3.0 * r * r + a * a * r + a * a) / (a * (r - 1.0)) }
 
         let pro = xi(KK.photonOrbit(a: a, prograde: true)) // ≈ +2.845
@@ -367,7 +361,6 @@ final class KerrTests: XCTestCase {
         for _ in 0..<60_000 {
             let r = KK.ksR(x, a: a)
             rmin = min(rmin, r)
-
             if r > 60.0 || r < KK.horizon(a: a, q: q) { break }
 
             kerrRK4(&x, &p, pt, a, q, 0.004 * r)
@@ -479,7 +472,6 @@ final class KerrTests: XCTestCase {
         while r < 20.0 {
             let f = KK.pageThorneFlux(r, a: 0.0)
             XCTAssert(f >= 0.0)
-
             if f > best.1 { best = (r, f) }
 
             r += 0.005
@@ -527,7 +519,6 @@ final class KerrTests: XCTestCase {
             XCTAssertEqual(rp, 1.0 + (max(0, 1.0 - a * a - q * q)).squareRoot(), accuracy: 1e-15)
             XCTAssertEqual(rp + rm, 2.0, accuracy: 1e-14)
             XCTAssertEqual(rp * rm, a * a + q * q, accuracy: 1e-14)
-
             for r in [rp, rm] { XCTAssertEqual(r * r - 2.0 * r + a * a + q * q, 0.0, accuracy: 1e-14) }
 
             // The horizon is a null surface: g^{μν} ∂_μ r ∂_ν r = Δ/Σ = 0 there.
@@ -563,7 +554,6 @@ final class KerrTests: XCTestCase {
 
             let b = r * r / (r * r - 2.0 * r + q * q).squareRoot()
             let circle = KK.criticalCurve(a: 0.0, q: q, thetaO: 1.0, n: 64)
-
             for p in circle { XCTAssertEqual((p * p).sum().squareRoot(), b, accuracy: 1e-12) }
 
             // (a² + q² must stay ≤ 1; n large so the sampled top of the curve is its maximum.)
@@ -652,7 +642,6 @@ final class KerrTests: XCTestCase {
             for r in [KK.isco(a: a, q: q), 8.0, 30.0] {
                 let om = KK.keplerOmega(r, a: a, q: q)
                 let h = 1e-5 * r
-
                 func d(_ f: (Double) -> Double) -> Double { (f(r + h) - f(r - h)) / (2.0 * h) }
                 let cond = d(gtt) + 2.0 * om * d(gtp) + om * om * d(gpp)
                 XCTAssert(abs(cond) < 1e-9, "a \(a) q \(q) r \(r): \(cond)")
@@ -698,7 +687,6 @@ final class KerrTests: XCTestCase {
 
         // Equatorial view: α spans −ξ at the two equatorial photon orbits.
         let c = KK.criticalCurve(a: a, q: q, thetaO: Double.pi / 2, n: 2000)
-
         func xi(_ r: Double) -> Double { (r * r * (3.0 - r) - a * a * (r + 1.0) - 2.0 * q * q * r) / (a * (r - 1.0)) }
         let (lo, hi) = (c.map { $0.x }.min()!, c.map { $0.x }.max()!)
 
@@ -738,7 +726,10 @@ final class KerrTests: XCTestCase {
             for i in 0..<3 {
                 var (xp, xm, pp, pm) = (x, x, p, p)
 
-                xp[i] += h; xm[i] -= h; pp[i] += h; pm[i] -= h
+                xp[i] += h
+                xm[i] -= h
+                pp[i] += h
+                pm[i] -= h
                 XCTAssertEqual(dx[i], (ham(x, pp) - ham(x, pm)) / (2.0 * h), accuracy: 1e-8)
                 XCTAssertEqual(dp[i], -(ham(xp, p) - ham(xm, p)) / (2.0 * h), accuracy: 1e-8)
             }

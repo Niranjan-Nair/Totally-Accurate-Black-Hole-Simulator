@@ -1,6 +1,8 @@
 // ─────────────────────────── disc and colour ───────────────────────────
 static inline float3 bb(float T, constant float4 *tab) {
-    float u = clamp((log(T) - BLO) / (BHI - BLO), 0.0, 0.9999) * float(NTAB - 1); int i = int(u);
+    float u = clamp((log(T) - BLO) / (BHI - BLO), 0.0, 0.9999) * float(NTAB - 1);
+    int i = int(u);
+
     return exp(mix(tab[i].xyz, tab[i + 1].xyz, u - float(i)));
 }
 
@@ -8,7 +10,10 @@ static inline float3 bb(float T, constant float4 *tab) {
 // with it (a diluted blackbody f⁻⁴ B(f T) carries the flux of B(T)). Page–Thorne with the inner edge's torque and the light that
 // returns to the disc outside the ISCO; inside it, the plunging gas cooling as it expands.
 static inline float2 diskT(float r, constant float *tab) {
-    float u = sqrt(saturate((r - RH) / (ROUT - RH))) * float(NTAB - 1); int i = min(int(u), NTAB - 2); float f = u - float(i);
+    float u = sqrt(saturate((r - RH) / (ROUT - RH))) * float(NTAB - 1);
+    int i = min(int(u), NTAB - 2);
+    float f = u - float(i);
+
     return float2(mix(tab[2 * i], tab[2 * i + 2], f), mix(tab[2 * i + 1], tab[2 * i + 3], f));
 }
 
@@ -38,19 +43,29 @@ static inline float above(float z, float e) {   // the share of the column above
     return e * t * (0.4361836 + t * (-0.1201676 + t * 0.937298)) + 0.01064 / 2.528;
 }
 
-static inline float layer(float z) { z = abs(z); return layer(z, fall(z)); }
+static inline float layer(float z) {
+    z = abs(z);
+    return layer(z, fall(z));
+}
 
 // A disc thick enough to reach up over the hole (slim, fed past Eddington's rate) leaves the axis empty: its simulations find a funnel,
 // all but empty of gas, within ~30–40° of it (Sądowski et al. 2015; Sądowski & Narayan 2016). (A thin disc never gets near it.)
 static inline float funnel(float3 x, float r) { return smoothstep(0.866, 0.766, abs(x.z) / max(r, 1e-3)); }
-static inline float above(float z) { z = abs(z); return above(z, fall(z)); }
+static inline float above(float z) {
+    z = abs(z);
+    return above(z, fall(z));
+}
 static inline float below(float z) { return z > 0.0 ? 1.0 - above(z) : above(z); }
 
 // Density relative to its mean. Clumps as measured in global MRI simulations (Beckwith, Armitage & Simon 2011, table 1:
 // 3 H long, 0.38 H wide, 1 H tall, trailing by 9°). They start out as blobs, and the orbital shear draws them out to that
 // shape on average over their lives. Each zone of radius lives at its own orbital pace.
 // All of that but the sampling is the same the whole way round, so it is worked out once for each ring of the map.
-struct Ring { float4 at[8]; float amount[8]; float mean; };   // at: where in the noise (φ, r, ζ), and how blurred; big clumps and small eddies by turns
+struct Ring {   // at: where in the noise (φ, r, ζ), and how blurred; big clumps and small eddies by turns
+    float4 at[8];
+    float amount[8];
+    float mean;
+};
 
 // Read along their own directions in the noise (Renderer.winding): round the orbit, a whole step a turn, the turn's (in periods);
 // outwards and up, unit length. Big clumps in the even slots, small eddies in the odd.
@@ -61,17 +76,21 @@ static inline float3 outOf(int i) { return i & 1 ? float3(SRX, SRY, SRZ) : float
 static inline float3 wave(int i) { return turnOf(i) / (2.0 * M_PI_F); }
 static inline float3 rise(int i) { return i & 1 ? 0.125 * float3(SRX, SRY, SRZ) + float3(SVX, SVY, SVZ) / 3.2 : float3(BVX, BVY, BVZ) / 16.0; }
 kernel void bakeRings(constant Uniforms &u [[buffer(0)]], device Ring *rings [[buffer(1)]], constant uint3 &size [[buffer(2)]], uint id [[thread_position_in_grid]]) {
-    Ring c; float lr = 0.1 + (float(id) + 0.5) / float(size.x) * (log(ROUT) - 0.1), r = exp(lr), q = lr / ZONE, om = kep(max(r, RIN)).x, v = 0.0;
+    Ring c;
+    float lr = 0.1 + (float(id) + 0.5) / float(size.x) * (log(ROUT) - 0.1), r = exp(lr), q = lr / ZONE, om = kep(max(r, RIN)).x, v = 0.0;
     float3 vox = float3((log(ROUT) - 0.1) / float(size.x) / HR, 2.0 * M_PI_F / float(size.y) / HR, 8.0 / float(size.z));   // the size of a cell, in H: (radially, along the orbit, vertically)
-    int j = clamp(int(q), 0, 6); float f = saturate(2.0 * (q - float(j)) - 0.5) * 0.5 * M_PI_F;
+    int j = clamp(int(q), 0, 6);
+    float f = saturate(2.0 * (q - float(j)) - 0.5) * 0.5 * M_PI_F;
     float base = log2(max(vox.x * 8.0 / 0.6, 1e-3));   // 8 texels to a clump
 
     // Small eddies are flat: 1 H long, 0.25 H wide and 0.13 H tall, and last a tenth of an orbit (Beckwith et al., table 1 and § 6.2)
     float tiny = log2(max(max3(vox.x / 0.031, vox.y / 0.109, vox.z / 0.025), 1.0));
 
     for (int k = 0; k < 4; k++) {
-        int at = (j + (k >> 1)) * 2 + (k & 1); float zone = k < 2 ? cos(f) : sin(f);
-        float4 g = u.gen[at]; float w = g.z * zone;
+        int at = (j + (k >> 1)) * 2 + (k & 1);
+        float zone = k < 2 ? cos(f) : sin(f);
+        float4 g = u.gen[at];
+        float w = g.z * zone;
         float thin = 1.5 * om * g.w * length(turnOf(0)) / (2.0 * M_PI_F) * 9.6 * HR, lod = base + 0.5 * log2(1.0 + thin * thin);   // sheared clumps get thinner with age
         float turned = fmod(om * g.w, 2.0 * M_PI_F);   // (a whole turn round is a whole step through the noise)
 
@@ -79,15 +98,16 @@ kernel void bakeRings(constant Uniforms &u [[buffer(0)]], device Ring *rings [[b
         c.amount[2 * k] = w > 0.04 ? w * 4.0 * sqrt(BIG) : 0.0;
 
         int l = clamp(int(lod), 0, 6);   // what can't be resolved must not change the mean
-
         if (w > 0.04) v += w * w * BIG * mix(VARS[l], VARS[l + 1], saturate(lod - float(l)));
-        g = u.fine[at]; w = g.z * zone; l = clamp(int(tiny), 0, 6);
+        g = u.fine[at];
+        w = g.z * zone;
+        l = clamp(int(tiny), 0, 6);
+
         bool on = w > 0.04 && tiny < 4.5;
 
         turned = fmod(om * g.w, 2.0 * M_PI_F);
         c.at[2 * k + 1] = float4(float3(g.x, g.y, g.x * 7.0 + g.y * 3.0) - turned * wave(1) + lr / HR / 4.0 * outOf(1), tiny);
         c.amount[2 * k + 1] = on ? w * 4.0 * sqrt(SMALL) : 0.0;
-
         if (on) v += w * w * SMALL * mix(VARS[l], VARS[l + 1], saturate(tiny - float(l)));
     }
 
@@ -123,7 +143,10 @@ template <typename R> static float clumpSum(float phi, float zeta, R c, texture3
 }
 
 // The gas's density everywhere, for this moment: (ln r, φ, ζ). Worked out once a frame, so that rays can sample it cheaply.
-static inline float rim(float r) { float o = saturate((ROUT - r) / 5.0); return o * o * (3.0 - 2.0 * o); }   // thins out towards the outer edge
+static inline float rim(float r) {   // thins out towards the outer edge
+    float o = saturate((ROUT - r) / 5.0);
+    return o * o * (3.0 - 2.0 * o);
+}
 
 // Structure far bigger than the clumps, which lasts for about an orbit: the disc swells and thins, and its rim is ragged.
 // … and, in its other two channels, how the 2-D flow's gas moves next to its ring's mean orbit, over that orbit's speed: (δv_φ, δv_r) / ⟨v_φ⟩.
@@ -137,8 +160,10 @@ kernel void bakeSwell(constant Uniforms &u [[buffer(0)]], texture3d<float> noise
     constexpr sampler smp(filter::linear, mip_filter::linear, address::repeat);
 
     float2 t = (float2(id) + 0.5) / float2(out.get_width(), out.get_height());
-    float lr = 0.1 + t.x * (log(ROUT) - 0.1), phi = t.y * 2.0 * M_PI_F, q = lr / ZONE; float2 s = 0.0;
-    int j = clamp(int(q), 0, 6); float f = saturate(2.0 * (q - float(j)) - 0.5) * 0.5 * M_PI_F;
+    float lr = 0.1 + t.x * (log(ROUT) - 0.1), phi = t.y * 2.0 * M_PI_F, q = lr / ZONE;
+    float2 s = 0.0;
+    int j = clamp(int(q), 0, 6);
+    float f = saturate(2.0 * (q - float(j)) - 0.5) * 0.5 * M_PI_F;
 
     for (int k = 0; k < 4; k++) {
         float4 g = u.gen[(j + (k >> 1)) * 2 + (k & 1)];
@@ -154,11 +179,12 @@ kernel void bakeSwell(constant Uniforms &u [[buffer(0)]], texture3d<float> noise
     if (FLOW > 0.0 && r > RIN && vr < 0.95) {
         constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
 
-        float v = clamp(vr, 0.002, 0.998), y = v * H - 0.5; int j = clamp(int(floor(y)), 0, int(H) - 2), N = int(H); float k = saturate(y - float(j));
+        float v = clamp(vr, 0.002, 0.998), y = v * H - 0.5;
+        int j = clamp(int(floor(y)), 0, int(H) - 2), N = int(H);
+        float k = saturate(y - float(j));
         float mr = mix(rowMean[3 * N + j], rowMean[3 * N + j + 1], k), mp = mix(rowMean[4 * N + j], rowMean[4 * N + j + 1], k);
         float4 c = flow.sample(fs, float2(phi / (2.0 * M_PI_F), v));   // (Σ, Σ v_r, Σ r v_φ)
         float sig = max(c.x, 1e-4), rf = fl.rmin * exp(v * H * fl.dl);
-
         if (mp > 1e-4) dv = float2(c.z / (sig * rf) - mp, c.y / sig - mr) / mp * (FLOW * (1.0 - smoothstep(0.85, 0.95, vr)) * HR / max(HR, 0.05));
     }
 
@@ -231,7 +257,6 @@ kernel void bakeMarks(texture2d<float> flow [[texture(3)]], constant Flow &fl [[
 // (the wave-killing zones) fade out. Returns (the factor, how much of the 2-D flow's factor stays)
 static inline float2 deepFactor(float r, float phi, float isco, texture2d<float> deep) {
     float R = 6.0 * r / isco, w = smoothstep(6.6, 7.6, R) * (1.0 - smoothstep(16.0, 17.0, R));
-
     if (w <= 0.0) return float2(1.0, 1.0);
     constexpr sampler ds(filter::linear, s_address::clamp_to_edge, t_address::repeat);
     float f = deep.sample(ds, float2((R - 6.0) / 12.0, phi / (2.0 * M_PI_F))).x;
@@ -244,7 +269,10 @@ kernel void bakeGas(constant Ring *rings [[buffer(1)]], texture3d<float> noise [
     float3 dim = float3(out.get_width(), out.get_height(), out.get_depth()), t = (float3(id) + 0.5) / dim;
     float lr = RLO + t.x * RSPAN, r = exp(lr), phi = t.y * 2.0 * M_PI_F;
 
-    if (abs(8.0 * t.z - 4.0) > 3.75) { out.write(float4(1.0), id); return; }   // (no gas there)
+    if (abs(8.0 * t.z - 4.0) > 3.75) {   // (no gas there)
+        out.write(float4(1.0), id);
+        return;
+    }
 
     constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
 
@@ -308,12 +336,16 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
     // the big clumps change with height 5× more slowly than the small eddies (1/16 against 1/3.2 of the noise per H): looked up every
     // BIGSTEP heights and interpolated between, which is the bulk of the lookups saved
     const uint BIGSTEP = 4;
-    float zk = 8.0 / dim.z, bigA = 0.0, bigB = 0.0; uint knot = ~0u;
+    float zk = 8.0 / dim.z, bigA = 0.0, bigB = 0.0;
+    uint knot = ~0u;
 
     for (uint k = 0; k < uint(dim.z); k++) {
         float z = 8.0 * (float(k) + 0.5) / dim.z - 4.0;
 
-        if (abs(z) > 3.75) { out.write(float4(1.0), uint3(id, k)); continue; }
+        if (abs(z) > 3.75) {
+            out.write(float4(1.0), uint3(id, k));
+            continue;
+        }
 
         uint kn = k / BIGSTEP * BIGSTEP;
 
@@ -321,7 +353,8 @@ kernel void bakeGasCol(constant Ring *rings [[buffer(1)]], texture3d<float> nois
             float za = 8.0 * (float(kn) + 0.5) / dim.z - 4.0;
 
             bigA = knot == kn - BIGSTEP ? bigB : clumpSum(phi, za, ring, noise, 0);
-            bigB = clumpSum(phi, za + float(BIGSTEP) * zk, ring, noise, 0); knot = kn;
+            bigB = clumpSum(phi, za + float(BIGSTEP) * zk, ring, noise, 0);
+            knot = kn;
         }
 
         float big = mix(bigA, bigB, float(k - kn) / float(BIGSTEP));

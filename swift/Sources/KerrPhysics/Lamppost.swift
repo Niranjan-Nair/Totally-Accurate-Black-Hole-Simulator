@@ -40,16 +40,22 @@ public struct Lamppost: Sendable {
         var legs = [V4](repeating: .zero, count: 3)
 
         for i in 0..<3 {
-            var v = V4.zero; v[i + 1] = 1
-            v += Kerr.dot(g, v, u) * u
+            var v = V4.zero
 
+            v[i + 1] = 1
+            v += Kerr.dot(g, v, u) * u
             for p in legs.prefix(i) { v -= Kerr.dot(g, v, p) * p }
 
             legs[i] = v * (1 / Kerr.dot(g, v, v).squareRoot())
         }
 
         // Axisymmetric: one azimuth suffices; isotropic in the source's frame is uniform in μ = cos(angle to the axis)
-        struct Fate { var kind = 3; var ring = -1; var e = 0.0 }
+        struct Fate {
+            var kind = 3
+            var ring = -1
+            var e = 0.0
+        }
+
         var fates = [Fate](repeating: Fate(), count: nMu)
         fates.withUnsafeMutableBufferPointer { out in
             DispatchQueue.concurrentPerform(iterations: nMu) { j in
@@ -61,8 +67,16 @@ public struct Lamppost: Sendable {
                 for _ in 0..<4000 {
                     let r = Kerr.ksR(x, a: a)
 
-                    if r < rh * 1.01 { f.kind = 1; break }
-                    if r > 3 * rOut + 40 { f.kind = 2; f.e = -pt; break }   // (E at infinity = −p_t; the source's photon has energy 1)
+                    if r < rh * 1.01 {
+                        f.kind = 1
+                        break
+                    }
+
+                    if r > 3 * rOut + 40 {   // (E at infinity = −p_t; the source's photon has energy 1)
+                        f.kind = 2
+                        f.e = -pt
+                        break
+                    }
 
                     let st = min(max(0.02 * (r - 0.9 * rh), 0.002), max(2.0, 0.05 * r))
                     let (a1, b1, _) = Kerr.geodesicRHS(x, p, pt: pt, a: a, q: q)
@@ -71,7 +85,10 @@ public struct Lamppost: Sendable {
                     let (a4, b4, _) = Kerr.geodesicRHS(x + st * a3, p + st * b3, pt: pt, a: a, q: q)
                     let xn = x + st / 6 * (a1 + 2 * a2 + 2 * a3 + a4), pn = p + st / 6 * (b1 + 2 * b2 + 2 * b3 + b4)
 
-                    if !(xn.x.isFinite && xn.z.isFinite && pn.x.isFinite && pn.z.isFinite) { f.kind = 1; break }
+                    if !(xn.x.isFinite && xn.z.isFinite && pn.x.isFinite && pn.z.isFinite) {
+                        f.kind = 1
+                        break
+                    }
 
                     if x.z * xn.z < 0 || xn.z == 0 {
                         let t = x.z / (x.z - xn.z), hit = V3(x.x + t * (xn.x - x.x), x.y + t * (xn.y - x.y), 0)
@@ -80,14 +97,16 @@ public struct Lamppost: Sendable {
                         if rc >= rI && rc < rOut {
                             let pm = p + t * (pn - p), ua = Returning.orbitU(hit, rc, a: a, q: q)
 
-                            f.kind = 0; f.ring = min(Int(log(rc / rI) / dl), rings - 1)
+                            f.kind = 0
+                            f.ring = min(Int(log(rc / rI) / dl), rings - 1)
                             f.e = -(pt * ua[0] + pm.x * ua[1] + pm.y * ua[2] + pm.z * ua[3])
                             break
                         }
                         // (inside the ISCO the thin disc has no surface: through; beyond rOut: on, and gone)
                     }
 
-                    x = xn; p = pn
+                    x = xn
+                    p = pn
                 }
 
                 out[j] = f
@@ -99,7 +118,6 @@ public struct Lamppost: Sendable {
 
         for f in fates {
             n[f.kind] += w
-
             if f.kind == 0 { dep[f.ring] += w * f.e }
             if f.kind == 2 { eEsc += w * f.e }
         }
@@ -107,6 +125,7 @@ public struct Lamppost: Sendable {
         // (photons still circling at the step limit, kind 3, are counted as lost into the hole)
         (toDisc, toHole, escaped, escapedEnergy) = (n[0], n[1] + n[3], n[2], eEsc)
         reflectionFraction = n[2] > 0 ? n[0] / n[2] : .infinity
-        self.edges = edges; deposit = dep
+        self.edges = edges
+        deposit = dep
     }
 }

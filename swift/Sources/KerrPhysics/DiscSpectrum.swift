@@ -39,13 +39,11 @@ extension Accretion {
     /// that thin-disc fits to quasars use (e.g. Laor & Netzer 1989).
     public static func discLnu(_ nu: Double, supply: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0, rOut: Double? = nil) -> Double {
         let s = state(supply: supply, mSun: m, a: a, q: q, j: j)
-
         guard s.thinDisc else { return 0 }
 
         let rg = G * m * mSun / (c * c)
         let r1 = rOut ?? min(selfGravityRadius(supply: supply, mSun: m, a: a, q: q), 1e6)
         let r0 = s.truncation
-
         guard r1 > r0 else { return 0 }
 
         // in ln r: n rings, each a black body (2hν³/c²) / (e^{hν/kT} − 1), π of it from each face
@@ -54,11 +52,9 @@ extension Accretion {
 
         for i in 0..<n {
             let r = r0 * exp((Double(i) + 0.5) * dl), F = surfaceFlux(r, s: s, supply: supply, mSun: m, a: a, q: q, j: j)
-
             guard F > 0 else { continue }
 
             let T = pow(F / sigmaSB, 0.25), x = hP * nu / (kB * T)
-
             guard x < 700 else { continue }
 
             let B = 2 * hP * nu * nu * nu / (c * c) / expm1(x), R = r * rg
@@ -72,7 +68,6 @@ extension Accretion {
     /// (Oke & Gunn 1983). At 4400 Å this is the B band, where optical surveys long drew their line between bright and faint nuclei.
     public static func absoluteMagnitude(lambdaAngstrom: Double = 4400, supply: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0) -> Double {
         let Lnu = discLnu(c / (lambdaAngstrom * 1e-8), supply: supply, mSun: m, a: a, q: q, j: j)
-
         guard Lnu > 0 else { return .infinity }
 
         let d = 10 * parsec

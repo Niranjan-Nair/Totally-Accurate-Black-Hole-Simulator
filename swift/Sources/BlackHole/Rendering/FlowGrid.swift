@@ -4,7 +4,12 @@ import simd
 import KerrPhysics
 
 /// The fluid grid's step and geometry, as the shader's Flow
-struct FlowParams { var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0; var stage: Int32 = 0; var spin: Float = 0, epi: Float = 0; var row0: Int32 = 0 }
+struct FlowParams {
+    var dt: Float = 0, time: Float = 0, rmin: Float = 0, dl: Float = 0, rh: Float = 0, beta: Float = 0, isco: Float = 0, cs: Float = 0, force: Float = 0, alpha: Float = 0, field: Float = 0, eta: Float = 0, fargo: Float = 0, solver: Float = 0
+    var stage: Int32 = 0
+    var spin: Float = 0, epi: Float = 0
+    var row0: Int32 = 0
+}
 
 /// The disc's gas dynamics (from the Rust renderer: render.rs step_gas, hydro.frag): Σ, Σ v_r, Σ r v_φ on a log-polar grid,
 /// stepped on the GPU by the coordinate time that passes. Three textures, for the two Heun stages.
@@ -32,11 +37,9 @@ final class FlowGrid {
 
     private func rowTable(_ dev: MTLDevice, _ p: FlowParams) -> MTLBuffer {
         let key = [p.rmin, p.dl, p.rh, p.beta, p.isco, p.cs, p.spin, p.epi]
-
         if let table, key == tableKey { return table }
 
         let rmin = Double(p.rmin), dl = Double(p.dl), rh = Double(p.rh), beta = Double(p.beta), isco = Double(p.isco), hr = Double(p.cs)
-
         func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: rh, beta: beta, spin: Double(p.spin), epi: p.epi > 0.5) }
         var rows = [SIMD4<Float>]()
 
@@ -51,7 +54,8 @@ final class FlowGrid {
 
         let b = dev.makeBuffer(bytes: rows, length: rows.count * 16, options: .storageModeShared)!   // (a new one: frames in flight keep the old)
 
-        table = b; tableKey = key
+        table = b
+        tableKey = key
         return b
     }
 
@@ -61,7 +65,8 @@ final class FlowGrid {
 
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: FlowGrid.W, height: FlowGrid.H, mipmapped: false)
 
-        d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .shared
+        d.usage = [.shaderRead, .shaderWrite]
+        d.storageMode = .shared
         tex = (0..<3).map { _ in dev.makeTexture(descriptor: d)! }
         spare = (0..<2).map { _ in dev.makeTexture(descriptor: d)! }
     }
@@ -79,11 +84,24 @@ final class FlowGrid {
 
     func params(_ d: Disc) -> FlowParams {
         let g = FlowGrid.grid(d)
-        var p = FlowParams(); p.rmin = Float(g.rmin); p.dl = Float(g.dl); p.rh = Float(d.RH); p.beta = Float(g.beta); p.isco = Float(d.RIN)
+        var p = FlowParams()
 
-        p.cs = Float(max(settings.height, 0.05)); p.force = Float(0.6 * settings.stir); p.alpha = Float(settings.alpha); p.time = Float(time)
-        p.field = Float(settings.magnet); p.eta = Float(settings.resist); p.fargo = settings.fargo ? 1 : 0; p.solver = Float(settings.solver)
-        p.spin = Float(settings.spin); p.epi = settings.epicycles ? 1 : 0
+        p.rmin = Float(g.rmin)
+        p.dl = Float(g.dl)
+        p.rh = Float(d.RH)
+        p.beta = Float(g.beta)
+        p.isco = Float(d.RIN)
+
+        p.cs = Float(max(settings.height, 0.05))
+        p.force = Float(0.6 * settings.stir)
+        p.alpha = Float(settings.alpha)
+        p.time = Float(time)
+        p.field = Float(settings.magnet)
+        p.eta = Float(settings.resist)
+        p.fargo = settings.fargo ? 1 : 0
+        p.solver = Float(settings.solver)
+        p.spin = Float(settings.spin)
+        p.epi = settings.epicycles ? 1 : 0
         return p
     }
 
@@ -93,12 +111,10 @@ final class FlowGrid {
     static var bump: (amp: Double, r0: Double, w: Double)?   // a Gaussian ring, ×(1 + (amp − 1) e^{−(r−r0)²/2w²}): the Rossby wave instability test (Li et al. 2000)
     func seed(_ d: Disc) {
         let g = FlowGrid.grid(d), W = FlowGrid.W, H = FlowGrid.H
-
         func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: d.RH, beta: g.beta, spin: settings.spin, epi: settings.epicycles) }
 
         func sig0(_ r: Double) -> Double {
             var x = pow(r / d.RIN, -0.5)
-
             if let b = FlowGrid.bump { x *= 1 + (b.amp - 1) * exp(-(r - b.r0) * (r - b.r0) / (2 * b.w * b.w)) }
 
             return x
@@ -106,17 +122,29 @@ final class FlowGrid {
 
         let csr = max(settings.height, 0.05)
 
-        func press(_ r: Double) -> Double { let c = csr * sqrt(r * grav(r)); return sig0(r) * c * c }
-        var data = [Float](repeating: 0, count: W * H * 4); var s: UInt32 = 0x2545_F491
+        func press(_ r: Double) -> Double {
+            let c = csr * sqrt(r * grav(r))
+            return sig0(r) * c * c
+        }
+
+        var data = [Float](repeating: 0, count: W * H * 4)
+        var s: UInt32 = 0x2545_F491
 
         for j in 0..<H {
             let r = g.rmin * exp((Double(j) + 0.5) * g.dl), h = 1e-3 * r
             let v2 = r * grav(r) + r / sig0(r) * (press(r + h) - press(r - h)) / (2 * h), vp = sqrt(max(v2, 0))
 
             for i in 0..<W {
-                s ^= s << 13; s ^= s >> 17; s ^= s << 5
+                s ^= s << 13
+                s ^= s >> 17
+                s ^= s << 5
+
                 let sigma = sig0(r) * (1 + FlowGrid.seedNoise * 2 * (Double(s) / Double(UInt32.max) - 0.5)), o = (j * W + i) * 4
-                data[o] = Float(sigma); data[o + 2] = Float(sigma * r * vp); data[o + 3] = 0   // (no field yet: the dynamo makes it)
+
+                // (no field yet: the dynamo makes it)
+                data[o] = Float(sigma)
+                data[o + 2] = Float(sigma * r * vp)
+                data[o + 3] = 0
             }
         }
 
@@ -126,15 +154,22 @@ final class FlowGrid {
 
     /// Advances the gas to the disc's clock `now` (M). Returns true if it moved.
     @discardableResult func step(_ cb: MTLCommandBuffer, to now: Double, _ d: Disc, _ pso: MTLComputePipelineState, shift: MTLComputePipelineState, noise: MTLTexture, rate: MTLComputePipelineState? = nil) -> Bool {
-        if dirty { seed(d); dirty = false; debt = max(debt, 12); last = nil; lastDt = 0; memset(rates.contents(), 0, FlowGrid.H * 4) }
+        if dirty {
+            seed(d)
+            dirty = false
+            debt = max(debt, 12)
+            last = nil
+            lastDt = 0
+            memset(rates.contents(), 0, FlowGrid.H * 4)
+        }
 
         let elapsed = (last.map { min(max(now - $0, 0), 2) } ?? 0) + debt
-        last = now; debt = 0
 
+        last = now
+        debt = 0
         guard elapsed > 0, settings.flow > 0 else { return false }
 
         let g = FlowGrid.grid(d), cs = max(settings.height, 0.05)
-
         func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: d.RH, beta: g.beta, spin: settings.spin, epi: settings.epicycles) }
 
         // CFL limit at the inner edge, where the orbit is fastest and the cells smallest
@@ -148,7 +183,8 @@ final class FlowGrid {
 
         if rate != nil {
             let p = rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
-            var m: Float = 0; for j in 0..<FlowGrid.H { m = max(m, p[j]) }
+            var m: Float = 0
+            for j in 0..<FlowGrid.H { m = max(m, p[j]) }
 
             if m.isFinite && m > 0 {
                 // The inner rings need far shorter steps than the outer (the orbit is faster and the cells smaller): split them off, to
@@ -159,20 +195,25 @@ final class FlowGrid {
                 if FlowGrid.subcycle {
                     let H = FlowGrid.H
                     var tail = [Float](repeating: 0, count: H + 1)   // the fastest signal from ring j out
-
                     for j in stride(from: H - 1, through: 0, by: -1) { tail[j] = max(tail[j + 1], p[j]) }
 
                     var best = Double(H)
 
                     for k in [2, 4, 8, 16] {
-                        var j = 0; while j < H && tail[max(j - 4, 0)] > m / Float(k) { j += 1 }   // (the outer step reaches 4 rings in)
-                        j = max(((j + 7) / 8) * 8, 8); let g = ((4 * k + 4 + 7) / 8) * 8
+                        // (the outer step reaches 4 rings in)
+                        var j = 0
+                        while j < H && tail[max(j - 4, 0)] > m / Float(k) { j += 1 }
 
+                        j = max(((j + 7) / 8) * 8, 8)
+                        let g = ((4 * k + 4 + 7) / 8) * 8
                         guard j + 8 < H else { continue }
 
                         let cost = (Double(min(j + g, H) * k) + Double(H - j + 8)) / Double(k)   // ring-steps per inner step's time
 
-                        if cost < 0.85 * best { best = cost; split = (j, k) }
+                        if cost < 0.85 * best {
+                            best = cost
+                            split = (j, k)
+                        }
                     }
                 }
 
@@ -190,26 +231,50 @@ final class FlowGrid {
         debt = min(max(elapsed - Double(steps) * dt, 0), debt)   // (what's left of a catch-up carries on next time; a slow frame just loses time)
         lastDt = dt
 
-        var p = params(d); p.dt = Float(dt)
+        var p = params(d)
+        p.dt = Float(dt)
         let e = cb.makeComputeCommandEncoder()!
 
-        e.setComputePipelineState(pso); e.setTexture(noise, index: 2); e.setBuffer(rowTable(cb.device, p), offset: 0, index: 1)
+        e.setComputePipelineState(pso)
+        e.setTexture(noise, index: 2)
+        e.setBuffer(rowTable(cb.device, p), offset: 0, index: 1)
+
         let grid = MTLSize(width: FlowGrid.W, height: FlowGrid.H, depth: 1), tg = MTLSize(width: 16, height: 8, depth: 1)
 
         // one Heun step of dt over rings from..<to, from `src` (its result in the returned texture)
         func heun(_ src: MTLTexture, _ t1: MTLTexture, _ t2: MTLTexture, dt: Double, from: Int, to: Int, at t: Double) -> MTLTexture {
-            var q = p; q.dt = Float(dt); q.time = Float(t); q.row0 = Int32(from)
+            var q = p
+
+            q.dt = Float(dt)
+            q.time = Float(t)
+            q.row0 = Int32(from)
+
             let g = MTLSize(width: FlowGrid.W, height: to - from, depth: 1)
 
-            q.stage = 0; e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)   // U* = U + dt L(U)
-            e.setTexture(src, index: 0); e.setTexture(src, index: 1); e.setTexture(t1, index: 3); e.dispatchThreads(g, threadsPerThreadgroup: tg)
-            q.stage = 1; e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)   // U' = ½ U + ½ (U* + dt L(U*))
-            e.setTexture(t1, index: 0); e.setTexture(src, index: 1); e.setTexture(t2, index: 3); e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            // U* = U + dt L(U)
+            q.stage = 0
+            e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)
+            e.setTexture(src, index: 0)
+            e.setTexture(src, index: 1)
+            e.setTexture(t1, index: 3)
+            e.dispatchThreads(g, threadsPerThreadgroup: tg)
 
+            // U' = ½ U + ½ (U* + dt L(U*))
+            q.stage = 1
+            e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)
+            e.setTexture(t1, index: 0)
+            e.setTexture(src, index: 1)
+            e.setTexture(t2, index: 3)
+            e.dispatchThreads(g, threadsPerThreadgroup: tg)
             guard settings.fargo else { return t2 }
 
-            e.setComputePipelineState(shift); e.setTexture(t2, index: 0); e.setTexture(t1, index: 3); e.dispatchThreads(g, threadsPerThreadgroup: tg)   // then the orbit, as a shift
-            e.setComputePipelineState(pso); return t1
+            // then the orbit, as a shift
+            e.setComputePipelineState(shift)
+            e.setTexture(t2, index: 0)
+            e.setTexture(t1, index: 3)
+            e.dispatchThreads(g, threadsPerThreadgroup: tg)
+            e.setComputePipelineState(pso)
+            return t1
         }
 
         _ = grid
@@ -227,10 +292,16 @@ final class FlowGrid {
                     cur = heun(tex[a], tex[b], tex[c], dt: dt / Double(K), from: 0, to: min(J + G, FlowGrid.H), at: time + dt * Double(i) / Double(K)) === tex[b] ? b : c
                 }
 
-                var q = p; q.dt = 0; q.row0 = Int32(J)   // the outer rings into place (a shift by nothing: a copy)
+                // the outer rings into place (a shift by nothing: a copy)
+                var q = p
 
-                e.setComputePipelineState(shift); e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)
-                e.setTexture(outer, index: 0); e.setTexture(tex[cur], index: 3)
+                q.dt = 0
+                q.row0 = Int32(J)
+
+                e.setComputePipelineState(shift)
+                e.setBytes(&q, length: MemoryLayout<FlowParams>.stride, index: 0)
+                e.setTexture(outer, index: 0)
+                e.setTexture(tex[cur], index: 3)
                 e.dispatchThreads(MTLSize(width: FlowGrid.W, height: FlowGrid.H - J, depth: 1), threadsPerThreadgroup: tg)
                 e.setComputePipelineState(pso)
             }
@@ -239,7 +310,10 @@ final class FlowGrid {
         }
 
         if let rate {   // the fastest signal now, for next time
-            e.setComputePipelineState(rate); e.setBytes(&p, length: MemoryLayout<FlowParams>.stride, index: 0); e.setTexture(tex[cur], index: 0); e.setBuffer(rates, offset: 0, index: 1)
+            e.setComputePipelineState(rate)
+            e.setBytes(&p, length: MemoryLayout<FlowParams>.stride, index: 0)
+            e.setTexture(tex[cur], index: 0)
+            e.setBuffer(rates, offset: 0, index: 1)
             e.dispatchThreads(MTLSize(width: FlowGrid.H, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
         }
 
@@ -248,7 +322,10 @@ final class FlowGrid {
             guard let self, c.gpuEndTime > c.gpuStartTime else { return }
             let ms = (c.gpuEndTime - c.gpuStartTime) * 1000 / Double(steps)
 
-            self.gpuMs += ms * Double(steps); self.steps += steps; self.lastMs = ms * Double(steps); self.lastSteps = steps
+            self.gpuMs += ms * Double(steps)
+            self.steps += steps
+            self.lastMs = ms * Double(steps)
+            self.lastSteps = steps
             self.msPerStep = 0.8 * self.msPerStep + 0.2 * ms
         }
 

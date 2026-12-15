@@ -28,13 +28,15 @@ struct Apple {
         let ahead = c.dir(c.vF), up = c.dir(c.vU), right = c.dir(c.vR), off = 5 * size * (ahead - 0.22 * up)
         let rz = double3x3(D3(cos(c.az), sin(c.az), 0), D3(-sin(c.az), cos(c.az), 0), D3(0, 0, 1))   // (by hand, the camera's frame is turned by az)
 
-        func world(_ v: D4) -> D4 { let s = rz * D3(v.y, v.z, v.w); return D4(v.x, s.x, s.y, s.z) }
+        func world(_ v: D4) -> D4 {
+            let s = rz * D3(v.y, v.z, v.w)
+            return D4(v.x, s.x, s.y, s.z)
+        }
 
         let o = world(off), x = rz * c.C + D3(o.y, o.z, o.w), w = world(c.uo), g = Metric(at: x)
 
         // the same spatial velocity there, with the u^t that makes it a unit one (written so that it holds inside the ergosphere too)
         let v = D3(w.y, w.z, w.w), kv = dot(g.K, v), b = 1 + dot(v, v) + g.f * kv * kv, q = g.f * g.f * kv * kv + (1 - g.f) * b
-
         guard q >= 0, sqrt(q) - g.f * kv > 1e-9 else { return nil }
 
         let u = D4(b / (sqrt(q) - g.f * kv), v.x, v.y, v.z), low = g.lower(u)
@@ -44,7 +46,6 @@ struct Apple {
         Apple.square(&m, pt)
         path = [m]
         fall(RH)
-
         guard path.count > 2, path.allSatisfy({ $0.t.isFinite && $0.x.x.isFinite && $0.e.0.x.isFinite }) else { return nil }
     }
 
@@ -59,13 +60,14 @@ struct Apple {
 
         func unit(_ v: D4, _ on: [D4]) -> D4 {
             var a = v + g.dot(v, u) * u
-
             for b in on { a -= g.dot(a, b) * b }
 
             return a / sqrt(g.dot(a, a))
         }
 
-        m.e.1 = unit(m.e.1, []); m.e.2 = unit(m.e.2, [m.e.1]); m.e.0 = unit(m.e.0, [m.e.1, m.e.2])
+        m.e.1 = unit(m.e.1, [])
+        m.e.2 = unit(m.e.2, [m.e.1])
+        m.e.0 = unit(m.e.0, [m.e.1, m.e.2])
     }
 
     /// Parallel transport: de^μ/dτ = −Γ^μ_αβ u^α e^β, the metric's slopes by central differences
@@ -73,11 +75,19 @@ struct Apple {
         let h = 1e-4 * max(length(x), 0.1), us = D3(u.y, u.z, u.w), es = D3(e.y, e.z, e.w)
 
         func slope(_ way: D3, _ v: D4) -> D4 {
-            let l = length(way); guard l > 1e-12 else { return D4() }
-            let s = h / l; return (Metric(at: x + s * way).lower(v) - Metric(at: x - s * way).lower(v)) / (2 * s)
+            let l = length(way)
+            guard l > 1e-12 else { return D4() }
+
+            let s = h / l
+            return (Metric(at: x + s * way).lower(v) - Metric(at: x - s * way).lower(v)) / (2 * s)
         }
 
-        func along(_ i: Int) -> Double { var d = D3(); d[i] = h; return (Metric(at: x + d).dot(u, e) - Metric(at: x - d).dot(u, e)) / (2 * h) }
+        func along(_ i: Int) -> Double {
+            var d = D3()
+
+            d[i] = h
+            return (Metric(at: x + d).dot(u, e) - Metric(at: x - d).dot(u, e)) / (2 * h)
+        }
 
         let w = 0.5 * (slope(us, e) + slope(es, u) - D4(0, along(0), along(1), along(2)))
         let g = Metric(at: x), k = g.f * (g.K.x * w.y + g.K.y * w.z + g.K.z * w.w - w.x)
@@ -89,7 +99,6 @@ struct Apple {
         let r0 = rKS(path[0].x), stop = max(1 - sqrt(max(0, 1 - settings.spin * settings.spin - settings.charge * settings.charge)) + 0.1, 0.25)
         let last = path[0].t + max(2000, 8 * pow(r0, 1.5))   // (in case it goes into orbit, or away)
         var m = path[0]
-
         if r0 < RH { crossed = m.t }
 
         typealias D = (t: Double, x: D3, p: D3, e: (D4, D4, D4))
@@ -106,16 +115,18 @@ struct Apple {
         top = r0
 
         for _ in 0..<20000 {
-            let r = rKS(m.x); if r < stop || m.t > last { break }
+            let r = rKS(m.x)
+            if r < stop || m.t > last { break }
+
             let h = 0.015 * pow(r, 1.5), a = rate(m), b = rate(go(m, a, h / 2)), c = rate(go(m, b, h / 2)), d = rate(go(m, c, h))
 
-            m = go(go(go(go(m, a, h / 6), b, h / 3), c, h / 3), d, h / 6); m.tau = path[path.count - 1].tau + h
+            m = go(go(go(go(m, a, h / 6), b, h / 3), c, h / 3), d, h / 6)
+            m.tau = path[path.count - 1].tau + h
             Apple.square(&m, pt)
-
             guard m.t.isFinite else { break }
 
-            path.append(m); top = max(top, rKS(m.x))
-
+            path.append(m)
+            top = max(top, rKS(m.x))
             if crossed == nil && rKS(m.x) < 1.02 * RH { crossed = m.t }
         }
     }
@@ -126,7 +137,10 @@ struct Apple {
     private func find(_ t: Double) -> Int {   // the last moment at or before t
         var a = 0, b = path.count - 1
 
-        while b - a > 1 { let m = (a + b) / 2; if path[m].t <= t { a = m } else { b = m } }
+        while b - a > 1 {
+            let m = (a + b) / 2
+            if path[m].t <= t { a = m } else { b = m }
+        }
 
         return a
     }
@@ -140,7 +154,6 @@ struct Apple {
 
     private func entry(_ m: Moment, knot: Double, turn az: Double) -> Entry {
         let u = Apple.velocity(m.x, m.p, pt), g = Metric(at: m.x), c = cos(az), s = sin(az)
-
         func r(_ v: D4) -> SIMD4<Float> { SIMD4<Float>(D4(v.x, c * v.y + s * v.z, c * v.z - s * v.y, v.w)) }   // (into the camera's frame)
         let x = r(D4(0, m.x.x, m.x.y, m.x.z)), v = r(u / u.x)
         return Entry(x: SIMD4(x.y, x.z, x.w, Float(knot)), v: SIMD4(v.y, v.z, v.w, Float(m.tau)), u: r(u), e1: r(g.lower(m.e.0)), e2: r(g.lower(m.e.1)), e3: r(g.lower(m.e.2)))

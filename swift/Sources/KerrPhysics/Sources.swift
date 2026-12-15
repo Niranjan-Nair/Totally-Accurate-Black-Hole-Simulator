@@ -21,10 +21,8 @@ public enum Sources {
         /// True if measured; false if assumed or model-dependent.
         public var measured: Bool
         public var note: String
-
         public init(v: Double, measured: Bool, note: String) { (self.v, self.measured, self.note) = (v, measured, note) }
     }
-
     static func m(_ v: Double, _ note: String) -> Value { Value(v: v, measured: true, note: note) }
     static func a(_ v: Double, _ note: String) -> Value { Value(v: v, measured: false, note: note) }
 
@@ -204,7 +202,6 @@ public enum Sources {
         /// and the angle of its brightest side, degrees anticlockwise from up.
         public var asymmetry: Double = 0
         public var angle: Double = 0
-
         public init() {}
     }
 
@@ -216,7 +213,6 @@ public enum Sources {
         let (x0, y0) = (Int(x.rounded(.down)), Int(y.rounded(.down)))
         let (x1, y1) = (min(x0 + 1, w - 1), min(y0 + 1, h - 1))
         let (fx, fy) = (x - Double(x0), y - Double(y0))
-
         func p(_ i: Int, _ j: Int) -> Double { Double(img[j * w + i]) }
         return (p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx) * (1.0 - fy) + (p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx) * fy
     }
@@ -303,7 +299,6 @@ public enum Sources {
                 break
             }
         }
-
         guard var (cx, cy, best) = found else { return nil }
 
         var step = 0.08 * Double(min(w, h))
@@ -325,7 +320,6 @@ public enum Sources {
                 step *= 0.5
             }
         }
-
         guard let p = peaks(img, w, h, cx, cy, rmax) else { return nil }
 
         let r0 = p.reduce(0, +) / Double(p.count)
@@ -337,7 +331,6 @@ public enum Sources {
         for (k, rk) in p.enumerated() {
             let phi = Double(k) / Double(angles) * 2.0 * Double.pi
             let (dx, dy) = (-sin(phi), cos(phi))
-
             func at(_ r: Double) -> Double { sample(img, w, h, cx + r * dx, cy + r * dy) }
 
             let top = at(rk)
@@ -376,7 +369,6 @@ public enum Sources {
 
         var ang = atan2(im, re) * 180.0 / Double.pi
         ang = ang.truncatingRemainder(dividingBy: 360.0)
-
         if ang < 0 { ang += 360.0 }
 
         f.angle = ang

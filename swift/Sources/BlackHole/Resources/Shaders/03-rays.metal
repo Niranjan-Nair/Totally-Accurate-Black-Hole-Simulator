@@ -1,5 +1,8 @@
 // ─────────────────────────── light rays: their geodesics, the beam a pixel sees, the gas's shift ───────────────────────────
-struct Geo { float3 v, a; float r, dt; };   // dt: dt/dλ, the coordinate time (negative going back along the ray)
+struct Geo {   // dt: dt/dλ, the coordinate time (negative going back along the ray)
+    float3 v, a;
+    float r, dt;
+};
 
 // null geodesics of H = ½ g^μν p_μ p_ν in ingoing Kerr–Schild coordinates: v = dx/dλ, a = dp/dλ
 static inline Geo geo(float3 x, float3 p, float pt) {
@@ -14,7 +17,9 @@ static inline Geo geo(float3 x, float3 p, float pt) {
 
     g.a = fs * ds + dF * iS * float3(x.xy * r, zr * (r2 + A * A));
     g.a.z -= fs * s * iS * A * A * zr * ir;
-    g.v = p - fs * k; g.r = r; g.dt = fs - pt;
+    g.v = p - fs * k;
+    g.r = r;
+    g.dt = fs - pt;
     return g;
 }
 
@@ -39,7 +44,10 @@ static float3 gas(float3 sp, float rs, float3 p, float pt, constant float *rad) 
         float2 w = l * sp.xy + mu * float2(-sp.y, sp.x) - ff * sg * kk.xy;
         float dr = dot(sp.xy, w);
 
-        if (dr < best) { best = dr; g = 1.0 / abs(pt * (EI + ff * sg) + dot(p.xy, w) - p.z * ff * sg * kk.z); }
+        if (dr < best) {
+            best = dr;
+            g = 1.0 / abs(pt * (EI + ff * sg) + dot(p.xy, w) - p.z * ff * sg * kk.z);
+        }
     }
 
     return float3(bad(g) ? 0.0 : g, T);
@@ -51,7 +59,8 @@ static inline void dgeo(float3 x, float3 p, float pt, thread const Geo &g, float
     float e = 1e-3 / max(max(length(dx) / max(g.r, 0.5), length(dp) / max(length(p), 1e-6)), max(abs(dq) / max(abs(pt), 1e-6), 1e-20));
     Geo h = geo(x + e * dx, p + e * dp, pt + e * dq);
 
-    dv = (h.v - g.v) / e; da = (h.a - g.a) / e;
+    dv = (h.v - g.v) / e;
+    da = (h.a - g.a) / e;
 }
 
 // ln of how wide a pixel's beam is at x, next to pixel angle × distance (what it would be in flat space): the narrower way of the
@@ -59,7 +68,11 @@ static inline void dgeo(float3 x, float3 p, float pt, thread const Geo &g, float
 // (The gas can only be blurred the same every way. Tested against many rays a pixel, the narrow way comes out closest: lensing
 // stretches the beam along the arcs it draws the gas into, which blurring by the wide way, or even by its area, would smear across.)
 static inline float beamOf(float3 a, float3 b, float3 v, float3 x, float3 C, float pixa) {
-    float3 w = normalize(v); a -= dot(a, w) * w; b -= dot(b, w) * w;
+    float3 w = normalize(v);
+
+    a -= dot(a, w) * w;
+    b -= dot(b, w) * w;
+
     float aa = dot(a, a), bb = dot(b, b), ab = dot(a, b), wide = 0.5 * (aa + bb - sqrt((aa - bb) * (aa - bb) + 4.0 * ab * ab)), flat = pixa * length(x - C);
 
     return flat > 1e-5 && wide > 0.0 ? 0.5 * log(wide) - log(flat) : 0.0;
@@ -73,12 +86,12 @@ static inline float2 octIn(float3 d) {
 }
 
 static inline float3 octOut(float2 o) {
-    float3 d = float3(o, 1.0 - abs(o.x) - abs(o.y)); float t = saturate(-d.z);
+    float3 d = float3(o, 1.0 - abs(o.x) - abs(o.y));
+    float t = saturate(-d.z);
 
     d.xy += select(float2(t), float2(-t), d.xy >= 0.0);
     return normalize(d);
 }
-
 static inline float3 skyE1(float3 d) { return normalize(cross(d, float3(0.31, 0.2, 0.93))); }
 
 // Whether a piece of a ray's path, from (xa, pa, velocity va) to (x, p, v), r out, has gone too far or bent too much for one cubic: in
@@ -100,14 +113,14 @@ static inline bool tooLong(float3 xa, float3 pa, float3 va, float3 x, float3 p, 
 //  3. In isotropic coordinates light bends as in a medium of index n = r² / (ρ √Δ), n²ρ² = ρ² + 4Mρ + (15/2 M² − 3/2 Q²) + O(1/ρ),
 //     with b = nρ sin χ conserved; the polar angle still to sweep is then an arcsine.
 static float3 farField(float3 x, float3 dx) {
-    float R = length(x); float3 xh = x / R, v = normalize(dx);
+    float R = length(x);
+    float3 xh = x / R, v = normalize(dx);
     float c0 = dot(xh, v), D = max(R * R - 2.0 * R + Q2, 1e-6);
     float rho = 0.5 * (R - 1.0 + sqrt(D)), q = (rho / R) * (1.0 - 0.25 * (1.0 - Q2) / (rho * rho));
     float3 ephi = float3(-xh.y, xh.x, 0.0);
 
     v = normalize(c0 * xh + q * (v - c0 * xh) + (2.0 * A * c0 / (R * R)) * ephi);
     float cx = dot(xh, v), sx = sqrt(max(1.0 - cx * cx, 0.0));
-
     if (sx < 1e-7) return v;
     float n = R * R / (rho * sqrt(D)), b = n * rho * sx, k = 7.5 - 1.5 * Q2, delta;
 

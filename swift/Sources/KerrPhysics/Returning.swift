@@ -68,7 +68,6 @@ public struct Returning: Sendable {
 
         while lo < hi {
             let mid = (lo + hi) / 2
-
             if self.r[mid] < r { lo = mid + 1 } else { hi = mid }
         }
 
@@ -99,10 +98,8 @@ public struct Returning: Sendable {
         let nPhi = 36
         let (rIn, rh) = (Kerr.isco(a: a, q: q), Kerr.horizon(a: a, q: q))
         let dl = log(rOut / rIn) / Double(rings)
-
         func edge(_ i: Int) -> Double { rIn * exp(Double(i) * dl) }
         let centre = (0..<rings).map { rIn * exp((Double($0) + 0.5) * dl) }
-
         func area(_ i: Int) -> Double { centre[i] * (edge(i + 1) - edge(i)) }
 
         let p0 = (0..<rings).map { Kerr.diskFlux(centre[$0], a: a, q: q, j: j) * area($0) }
@@ -117,7 +114,13 @@ public struct Returning: Sendable {
 
         // One record per ray: its fate, its share of all emitted light, and if it landed,
         // the ring and the power deposited there (photon weight × E_a / E_e).
-        struct Ray { var fate = 3; var share = 0.0; var ring = -1; var deposit = 0.0 }
+        struct Ray {
+            var fate = 3
+            var share = 0.0
+            var ring = -1
+            var deposit = 0.0
+        }
+
         var rays = [Ray](repeating: Ray(), count: rings * nMu * nPhi)
         rays.withUnsafeMutableBufferPointer { buf in
             let out = buf
@@ -228,7 +231,6 @@ public struct Returning: Sendable {
         for e in 0..<rings {
             for idx in (e * nMu * nPhi)..<((e + 1) * nMu * nPhi) {
                 let ray = rays[idx]
-
                 if ray.fate == 0 { kmat[e][ray.ring] += ray.deposit }
 
                 fates[ray.fate] += ray.share
@@ -243,7 +245,6 @@ public struct Returning: Sendable {
                 return s
             }
         }
-
         func sum(_ v: [Double]) -> Double { v.reduce(0.0, +) }
 
         // Neumann series: P = P₀ + K P₀ + K² P₀ + …
@@ -253,7 +254,6 @@ public struct Returning: Sendable {
         while orders < 50 {
             term = apply(term)
             orders += 1
-
             for i in 0..<rings { total[i] += term[i] }
 
             if sum(term) < 1e-9 * sum(total) {
@@ -272,7 +272,6 @@ public struct Returning: Sendable {
             let left: Double = 0.25 * raw[i - 1], mid: Double = 0.5 * raw[i], right: Double = 0.25 * raw[i + 1]
             return left + mid + right
         }
-
         func own(_ i: Int) -> Double { p0[i] / area(i) }
 
         let peak0 = (0..<rings).map(own).reduce(0.0, max)

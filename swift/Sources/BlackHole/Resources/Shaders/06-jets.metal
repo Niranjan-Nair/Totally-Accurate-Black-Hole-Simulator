@@ -7,25 +7,23 @@
 static float3 jetLight(float3 x0, float3 x1, float3 p0, float3 p1, float pt, float T0, float T1, thread float2 &age) {   // age: Σ w·(how long ago its plasma left the hole), Σ w
     float za = abs(x0.z), zb = abs(x1.z), zlo = min(za, zb), zhi = max(za, zb);
     bool across = x0.z * x1.z < 0.0;   // (through the midplane: no jet there)
-
     if ((!across && zhi < 0.5 * JZ0) || zlo > JZ1) return 0.0;
-    float3 d = x1 - x0; float len = length(d), dd = dot(d.xy, d.xy);
+    float3 d = x1 - x0;
+    float len = length(d), dd = dot(d.xy, d.xy);
     float t = dd > 1e-12 ? saturate(-dot(x0.xy, d.xy) / dd) : 0.0;
-
     if (length(x0.xy + t * d.xy) > 1.15 * jetWall(zhi)) return 0.0;   // (never comes near the axis)
     int n = clamp(int(ceil(len / (0.3 * jetWall(max(across ? 0.0 : zlo, 0.5 * JZ0))))), 1, 48);
     float3 sum = 0.0;
 
     for (int k = 0; k < n; k++) {
-        float s = (float(k) + 0.5) / float(n); float3 x = x0 + s * d, p = mix(p0, p1, s);
+        float s = (float(k) + 0.5) / float(n);
+        float3 x = x0 + s * d, p = mix(p0, p1, s);
         float z = abs(x.z);
-
         if (length(x.xy) > 1.1 * jetWall(z)) continue;
-        float3 info; float4 u = jetFlow(x, rKS(x), info);
-
+        float3 info;
+        float4 u = jetFlow(x, rKS(x), info);
         if (info.z <= 0.0) continue;
         float E = abs(pt * u.x + dot(p, u.yzw));
-
         if (E < 1e-4) continue;
         float g = 1.0 / E, w = info.z * g * g * g / (z * info.y * info.y * info.x);
         sum += w;

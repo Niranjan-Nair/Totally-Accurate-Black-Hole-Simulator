@@ -19,16 +19,28 @@ struct ParamRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(name).lineLimit(1).minimumScaleFactor(0.85).frame(width: 116, alignment: .leading).contentShape(Rectangle()).onTapGesture(count: 2) { value = usual }
-            Slider(value: Binding(get: { let v = min(max(value, range.lowerBound), range.upperBound); return log ? log10(v) : v }, set: { value = log ? pow(10, $0) : $0 }),
+            Slider(value: Binding(get: {
+                let v = min(max(value, range.lowerBound), range.upperBound)
+                return log ? log10(v) : v
+            }, set: { value = log ? pow(10, $0) : $0 }),
                    in: log ? log10(range.lowerBound)...log10(range.upperBound) : range).controlSize(.small).labelsHidden().accessibilityLabel(name).accessibilityValue(show(value))
 
             if editing {
                 TextField("", text: $text).textFieldStyle(.roundedBorder).controlSize(.small).multilineTextAlignment(.trailing).frame(width: 82).focused($typing)
-                    .onSubmit { finish(true); done() }.onExitCommand { finish(false); done() }
+                    .onSubmit {
+                        finish(true)
+                        done()
+                    }.onExitCommand {
+                        finish(false)
+                        done()
+                    }
                     .onChange(of: typing) { if !typing { finish(true) } }
                     .onAppear { DispatchQueue.main.async { typing = true } }
             } else {
-                Button { text = String(format: "%.4g", value * scale); editing = true } label: {
+                Button {
+                    text = String(format: "%.4g", value * scale)
+                    editing = true
+                } label: {
                     Text(show(value)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).foregroundColor(.secondary).frame(width: 74, alignment: .trailing)
                         .padding(.horizontal, 4).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.06))).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Type a value for \(name)")
@@ -59,7 +71,8 @@ struct InspectorView: View {
 
             if let w = m.saved.wallpapers.first(where: { $0.id == m.editing }) {
                 HStack {
-                    Text("Editing “\(w.name)”").lineLimit(1); Spacer()
+                    Text("Editing “\(w.name)”").lineLimit(1)
+                    Spacer()
                     Button("Cancel") { m.stop() }
                     Button("Save") { m.keep() }.buttonStyle(.borderedProminent).disabled(!m.flying)
                 }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).background(Color.accentColor.opacity(0.25))
@@ -101,8 +114,8 @@ struct InspectorView: View {
     private func group<C: View>(_ title: String, changed: Bool = false, reset: @escaping () -> Void = {}, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .semibold)).accessibilityAddTraits(.isHeader); Spacer()
-
+                Text(title).font(.system(size: 12, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
                 if changed { Button("Reset", action: reset).buttonStyle(.link).font(.system(size: 11)).accessibilityLabel("Reset \(title)") }
             }.frame(height: 16)
 
@@ -111,7 +124,9 @@ struct InspectorView: View {
     }
 
     private func group<C: View>(_ title: String, _ reset: (inout Settings, Settings) -> Void, @ViewBuilder _ content: () -> C) -> some View {
-        var l = m.look; reset(&l, d); let to = l
+        var l = m.look
+        reset(&l, d)
+        let to = l
         return group(title, changed: to != m.look, reset: { m.look = to }, content)
     }
 
@@ -125,7 +140,11 @@ struct InspectorView: View {
     }
 
     private func toggle(_ name: String, _ v: Binding<Bool>, _ help: String) -> some View {
-        HStack { Text(name); Spacer(); Toggle(name, isOn: v).toggleStyle(.switch).controlSize(.mini).labelsHidden() }.frame(height: 22).help(help)
+        HStack {
+            Text(name)
+            Spacer()
+            Toggle(name, isOn: v).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+        }.frame(height: 22).help(help)
     }
 
     private func choice<T: Hashable>(_ name: String, _ v: Binding<T>, _ options: [(String, T)], _ help: String = "") -> some View {
@@ -139,11 +158,14 @@ struct InspectorView: View {
     private func facts(_ title: String) -> some View {
         group(title) {
             VStack(spacing: 6) { ForEach(m.facts.indices, id: \.self) { i in
-                HStack(alignment: .firstTextBaseline) { Text(m.facts[i].name).foregroundColor(.secondary); Spacer(minLength: 8); Text(m.facts[i].value).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled) }
+                HStack(alignment: .firstTextBaseline) {
+                    Text(m.facts[i].name).foregroundColor(.secondary)
+                    Spacer(minLength: 8)
+                    Text(m.facts[i].value).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
+                }
             } }
         }
     }
-
     private func note(_ s: String) -> some View { Text(s).font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
     private func f(_ s: String) -> (Double) -> String { { String(format: s, $0) } }
     private func percent(_ x: Double) -> String { String(format: "%.0f%%", x * 100) }
@@ -161,7 +183,11 @@ struct InspectorView: View {
             Button { m.askExport() } label: { Label("Export…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.help("Saves this one, its disc and the view of it to a small file (⌘E)")
         }.padding(.top, -10)
 
-        group("Properties", { $0.spin = $1.spin; $0.charge = $1.charge; $0.mass = $1.mass }) {
+        group("Properties", {
+            $0.spin = $1.spin
+            $0.charge = $1.charge
+            $0.mass = $1.mass
+        }) {
             row("Mass", \.mass, 1e6...1e10, log: true, "In Suns. Heavier black holes have cooler, redder discs") { sci($0, 2) + " M☉" }
             row("Spin", \.spin, -Settings.maxSpin...Settings.maxSpin, "0 doesn't rotate; ±1 would be the fastest possible. Negative: the hole turns against the disc", f("%.3f"))
             row("Electric charge", \.charge, 0...0.99, "Spin and charge share a limit, so raising one can lower the other. Real black holes are neutral", f("%.2f"))
@@ -174,7 +200,11 @@ struct InspectorView: View {
     private var thin: Bool { m.look.supply > 0 && Accretion.state(supply: settings.supply, mSun: settings.mass, a: settings.spin, q: settings.charge, j: settings.torque, rOut: settings.edge).thinDisc }
     @ViewBuilder private var disc: some View {
         let fed = m.look.supply > 0, hot = m.look.hot
-        group("Accretion", { $0.supply = $1.supply; $0.flux = $1.flux; $0.light = $1.light }) {
+        group("Accretion", {
+            $0.supply = $1.supply
+            $0.flux = $1.flux
+            $0.light = $1.light
+        }) {
             choice("Driven by", Binding(get: { fed }, set: { m.look.supply = $0 ? 1 : 0 }), [(hot ? "Density" : "Brightness", false), ("Gas supply", true)], "Set the brightness by hand; or how much gas reaches the hole, and the physics of accretion decides how bright it is and what kind of flow forms")
 
             if fed {
@@ -186,7 +216,12 @@ struct InspectorView: View {
         }
 
         if hot {
-            group("Hot Flow", { if !fed { $0.ne0 = $1.ne0 }; $0.beta0 = $1.beta0; $0.rHigh = $1.rHigh; $0.jet = $1.jet }) {
+            group("Hot Flow", {
+                if !fed { $0.ne0 = $1.ne0 }
+                $0.beta0 = $1.beta0
+                $0.rHigh = $1.rHigh
+                $0.jet = $1.jet
+            }) {
                 if !fed { row("Electron density", \.ne0, 1e4...1e8, log: true, "Electrons per cm³ at r = 1 M") { sci($0, 2) + " /cm³" } }
 
                 row("Plasma β", \.beta0, 0.1...100, log: true, "Gas pressure over field pressure at the midplane", f("%.2g"))
@@ -194,16 +229,27 @@ struct InspectorView: View {
                 row("Jet", \.jet, 0...3, scale: 100, "Next to the power the hole's spin can give it", percent)
             }
 
-            group("Hotspot", { $0.spot = $1.spot; $0.spotR = $1.spotR }) {
+            group("Hotspot", {
+                $0.spot = $1.spot
+                $0.spotR = $1.spotR
+            }) {
                 row("Strength", \.spot, 0...3, "A flare orbiting the hole, next to its surroundings", f("%.1f"))
                 row("Orbit", \.spotR, 3...20, "Radius of the flare's orbit", f("%.1f M"))
             }
 
             note("The radio view shows a hot, thick flow in place of the thin disc. To go back, choose Visible in Camera.")
         } else {
-            group("Shape", { $0.edge = $1.edge; if !fed { $0.height = $1.height; $0.profile = $1.profile }; if !thin { $0.depth = $1.depth }; $0.swell = $1.swell; $0.ragged = $1.ragged }) {
+            group("Shape", {
+                $0.edge = $1.edge
+                if !fed {
+                    $0.height = $1.height
+                    $0.profile = $1.profile
+                }
+                if !thin { $0.depth = $1.depth }
+                $0.swell = $1.swell
+                $0.ragged = $1.ragged
+            }) {
                 row("Outer edge", \.edge, 12...1000, log: true, "In units of the black hole's mass. Real discs go on for hundreds to thousands; the gas flow is simulated out to 60", f("%.0f M"))
-
                 if !fed { row("Thickness", \.height, 0.005...0.3, log: true, "Scale height over radius. Thin discs: about 0.01–0.05 (Shakura & Sunyaev 1973); slim discs, fed near or past Eddington’s rate, up to ~0.3 (Abramowicz et al. 1988)", f("%.3f")) }
                 if !thin { row("Optical depth", \.depth, 1...40, "Opacity through the disc, top to bottom: how much of what lies behind its thinner clouds shows through. Real discs fed this fast are far past 40, which looks the same", f("%.0f")) }
 
@@ -211,21 +257,28 @@ struct InspectorView: View {
                 row("Ragged edge", \.ragged, 0...2.5, "How far the outer edge wanders in and out", f("%.1f M"))
             }
 
-            group("Clouds", { $0.contrast = $1.contrast; $0.grain = $1.grain; $0.fray = $1.fray; if !fed { $0.shadows = $1.shadows } }) {
+            group("Clouds", {
+                $0.contrast = $1.contrast
+                $0.grain = $1.grain
+                $0.fray = $1.fray
+                if !fed { $0.shadows = $1.shadows }
+            }) {
                 row("Contrast", \.contrast, 0...1.5, "How much denser clouds are than the gaps between them. 0 is a smooth disc", f("%.2f"))
                 row("Small clouds", \.grain, 0...1, scale: 100, "The share in small clouds, as opposed to big clumps", percent)
                 row("Fine turbulence", \.fray, 0...1, scale: 100, "Turbulence finer than the clouds, through all the gas: 100% is as much as real disc turbulence has. Costs GPU time; 0% costs none", percent)
-
                 if !fed { row("Shadows", \.shadows, 0...1, scale: 100, "How deep the shadows are that clouds cast on each other", percent) }
             }
 
-            group("Light", { $0.torque = $1.torque; $0.returning = $1.returning; $0.fcol = $1.fcol }) {
+            group("Light", {
+                $0.torque = $1.torque
+                $0.returning = $1.returning
+                $0.fcol = $1.fcol
+            }) {
                 row("Inner-edge torque", \.torque, 0...0.5, "How much the field holds on to gas at the innermost stable orbit (0: Novikov–Thorne's free edge). More heats the inner disc", f("%.2f"))
                 row("Colour correction", \.fcol, 0...2.5, "How much bluer than its temperature the gas glows, scattered by electrons. 0: worked out for each ring") { $0 < 0.05 ? "Auto" : String(format: "%.2f", $0) }
                 toggle("Returning radiation", $m.look.returning, "The hole bends some of the disc's own light back onto it, which heats the inner parts. Strongest for fast spin")
             }
         }
-
         if fed && !m.facts.isEmpty { facts("Derived Values") }
     }
 
@@ -235,14 +288,23 @@ struct InspectorView: View {
             row("Speed", \.speed, 0...60, "Simulated time, M per second. Space pauses it", f("%.0f M/s"))
         }
 
-        group("Flow", { $0.flow = $1.flow; $0.stir = $1.stir; $0.alpha = $1.alpha; $0.plunge = $1.plunge }) {
+        group("Flow", {
+            $0.flow = $1.flow
+            $0.stir = $1.stir
+            $0.alpha = $1.alpha
+            $0.plunge = $1.plunge
+        }) {
             row("Effect on clouds", \.flow, 0...1.5, scale: 100, "How much the fluid simulation's spiral waves and streams shape the clouds: 0 is none", percent)
             row("Stirring", \.stir, 0...3, "Stands in for the magnetic turbulence that drives the disc's flow", f("%.2f"))
             row("Viscosity α", \.alpha, 0.01...0.3, "Shakura–Sunyaev α: how fast the gas loses its spin and falls in. With a magnetic field, its own stress does part of this", f("%.2f"))
             toggle("Simulate the plunge", $m.look.plunge, "Also simulate the gas falling in from the innermost stable orbit. Its fast fall makes the gas simulation about 2.5× slower")
         }
 
-        group("Magnetic Field", { $0.magnet = $1.magnet; $0.resist = $1.resist; $0.fieldLines = $1.fieldLines }) {
+        group("Magnetic Field", {
+            $0.magnet = $1.magnet
+            $0.resist = $1.resist
+            $0.fieldLines = $1.fieldLines
+        }) {
             row("Strength", \.magnet, 0...3, scale: 100, "The gas carries a magnetic field: the disc's shear winds it up, it pushes back on the gas, and its stress carries spin outwards. 100% is as strong as 3-D simulations of discs settle to. Also sets the polarisation in the radio view", percent)
 
             if m.look.magnet > 0 {
@@ -260,41 +322,61 @@ struct InspectorView: View {
     // ── how it is seen ──
     @ViewBuilder private var camera: some View {
         let hot = m.look.hot
-        group("Observe In", { $0.band = $1.band; $0.nu = $1.nu; $0.tbRef = $1.tbRef; $0.pol = $1.pol; $0.pitch = $1.pitch }) {
+        group("Observe In", {
+            $0.band = $1.band
+            $0.nu = $1.nu
+            $0.tbRef = $1.tbRef
+            $0.pol = $1.pol
+            $0.pitch = $1.pitch
+        }) {
             choice("", $m.look.hot, [("Visible", false), ("Radio", true)], "Radio: a thick, faint, two-temperature flow seen at 230 GHz, as the Event Horizon Telescope sees M87* and Sgr A*")
 
             if hot {
                 row("Frequency", \.nu, 1e10...1e12, log: true, scale: 1e-9, "The frequency observed; the EHT's is 230 GHz") { String(format: "%.0f GHz", $0 / 1e9) }
                 row("White point", \.tbRef, 1e9...1e12, log: true, "Brightness temperature shown as white") { sci($0, 2) + " K" }
                 toggle("Polarisation", $m.look.pol, "Ticks along the light's electric field, as long as the light is polarised")
-
                 if m.look.pol { row("Field pitch", \.pitch, 0...90, "How tightly the magnetic field winds, from the toroidal", f("%.0f°")) }
             } else {
                 row("Frequency", \.band, 0.01...100, log: true, "The frequency the camera sees, next to visible light's: ×1 is the eye") { String(format: "×%.3g", $0) }
             }
         }
-
         if !m.facts.isEmpty { facts("Measured") }
 
-        group("Lens", { $0.fov = $1.fov; $0.roll = $1.roll }) {
+        group("Lens", {
+            $0.fov = $1.fov
+            $0.roll = $1.roll
+        }) {
             row("Field of view", \.fov, (hot ? 0.5 : 15)...120, "Degrees across", f(m.look.fov < 10 ? "%.1f°" : "%.0f°"))
             row("Roll", \.roll, -Double.pi / 2...Double.pi / 2, scale: 180 / .pi, "Tilts the camera sideways") { String(format: "%.0f°", $0 * 180 / .pi) }
         }
 
         let p = m.saved.prefs, q = Preferences()
-        group("Movement", changed: p.fly != q.fly || p.turn != q.turn || p.aberration != q.aberration, reset: { m.saved.prefs.fly = q.fly; m.saved.prefs.turn = q.turn; m.saved.prefs.aberration = q.aberration }) {
+        group("Movement", changed: p.fly != q.fly || p.turn != q.turn || p.aberration != q.aberration, reset: {
+            m.saved.prefs.fly = q.fly
+            m.saved.prefs.turn = q.turn
+            m.saved.prefs.aberration = q.aberration
+        }) {
             pref("Flying speed", \.prefs, \.fly, 1...20, "How fast W A S D fly. Shift flies faster still", f("%.0f"))
             pref("Turning speed", \.prefs, \.turn, 0.3...3, "How fast the arrow keys turn the camera", f("%.1f"))
             pref("Aberration", \.prefs, \.aberration, 0...2, scale: 100, "How much your own motion bends, tints and brightens the view. 100% is real", percent)
         }
 
-        group("Image", { $0.exposure = $1.exposure; $0.sky = $1.sky; $0.tint = $1.tint }) {
+        group("Image", {
+            $0.exposure = $1.exposure
+            $0.sky = $1.sky
+            $0.tint = $1.tint
+        }) {
             row("Exposure", \.exposure, 1...63, log: true, "How bright the picture is made", f("%.1f"))
             row("Star brightness", \.sky, 0...1, scale: 100, "Brightness of the sky behind", percent)
             row("Exaggerate colour", \.tint, 0...1, scale: 100, "Very hot discs look blue all over. This shows cooler gas as redder. 0% is what your eyes would see", percent)
         }
 
-        group("Effects", { $0.glare = $1.glare; $0.flare = $1.flare; $0.grain35 = $1.grain35; $0.wide = $1.wide }) {
+        group("Effects", {
+            $0.glare = $1.glare
+            $0.flare = $1.flare
+            $0.grain35 = $1.grain35
+            $0.wide = $1.wide
+        }) {
             row("Glow", \.glare, 0...0.2, scale: 100, "Share of the light scattered into a halo, as in an eye or a lens") { String(format: "%.1f%%", $0 * 100) }
             row("Lens streaks", \.flare, 0...3, scale: 100, "Bright light smeared sideways, as widescreen lenses do", percent)
             row("Film grain", \.grain35, 0...1, scale: 100, "", percent)
@@ -309,8 +391,13 @@ struct InspectorView: View {
         func like(_ p: Preferences) -> [Double] { [p.pixels, p.budget, p.samples, Double(p.gas)] }
         return Binding(get: { InspectorView.levels.firstIndex { like($0.1) == like(m.saved.prefs) } ?? -1 }, set: {
             guard InspectorView.levels.indices.contains($0) else { return }
-            let l = InspectorView.levels[$0].1; var p = m.saved.prefs
-            p.pixels = l.pixels; p.budget = l.budget; p.samples = l.samples; p.gas = l.gas; m.saved.prefs = p
+            let l = InspectorView.levels[$0].1
+            var p = m.saved.prefs
+            p.pixels = l.pixels
+            p.budget = l.budget
+            p.samples = l.samples
+            p.gas = l.gas
+            m.saved.prefs = p
         })
     }
 
@@ -318,7 +405,6 @@ struct InspectorView: View {
     @ViewBuilder private var render: some View {
         group("Quality") {
             choice("", level, InspectorView.levels.indices.map { (InspectorView.levels[$0].0, $0) }, "Sets everything under Detail at once")
-
             if level.wrappedValue < 0 { note("Custom: set by hand below.") }
         }
 
@@ -344,7 +430,11 @@ struct InspectorView: View {
                     TextField("Name", text: $w.name).textFieldStyle(.plain).onSubmit { m.focus() }
 
                     if doomed == w.id {
-                        Button("Delete") { doomed = nil; m.delete(w) }.foregroundColor(.red)
+                        Button("Delete") {
+                            doomed = nil
+                            m.delete(w)
+                        }.foregroundColor(.red)
+
                         Button("Keep") { doomed = nil }
                     } else {
                         Button { m.edit(w) } label: { Image(systemName: "pencil") }.help("Edit its view and settings").accessibilityLabel("Edit \(w.name)")
@@ -356,13 +446,16 @@ struct InspectorView: View {
             HStack {
                 Button { m.add() } label: { Label("Save This View", systemImage: "plus") }.disabled(!m.flying || m.editing != nil).help("Saves what you see now, with its settings, and selects it")
                 Spacer()
-
                 if Wallpaper.builtIn.contains(where: { w in !m.saved.wallpapers.contains { $0.name == w.name } }) { Button("Restore Originals") { m.restore() }.help("Brings back the views the app came with") }
             }.controlSize(.small)
         }
 
         let s = Saved()
-        group("Playback", changed: m.saved.wall != s.wall || m.saved.wallSpeed != s.wallSpeed || m.saved.onBattery != s.onBattery, reset: { m.saved.wall = s.wall; m.saved.wallSpeed = s.wallSpeed; m.saved.onBattery = s.onBattery }) {
+        group("Playback", changed: m.saved.wall != s.wall || m.saved.wallSpeed != s.wallSpeed || m.saved.onBattery != s.onBattery, reset: {
+            m.saved.wall = s.wall
+            m.saved.wallSpeed = s.wallSpeed
+            m.saved.onBattery = s.onBattery
+        }) {
             ParamRow(name: "Disc speed", help: "Next to the speed it has in the app", value: $m.saved.wallSpeed, range: 0...1, usual: s.wallSpeed, scale: 100, show: percent, done: m.focus)
             ParamRow(name: "Frame rate", help: "Frames per second. Fewer use less power", value: Binding(get: { Double(m.saved.wall.fps) }, set: { m.saved.wall.fps = Int($0.rounded()) }), range: 5...30, usual: Double(s.wall.fps), show: f("%.0f fps"), done: m.focus)
             pref("Resolution limit", \.wall, \.pixels, 0.5...6, "Most megapixels in the picture", f("%.1f MP"))

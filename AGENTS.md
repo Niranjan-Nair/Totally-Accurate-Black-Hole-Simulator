@@ -39,9 +39,12 @@ Guidance for anyone changing this code, people and coding agents alike. Read [RE
   their meaning and units given where they are declared.
 - State units: lengths and times are in M (G = c = 1) unless a name or comment says otherwise.
 - Comments explain why and where from (the paper, the measurement), not what the next line does.
-- Space code into paragraphs: a blank line after a closing brace, before control flow (`if`, `for`, `while`, `switch`, `guard`),
-  between a run of declarations and the logic beside it, before a function or type, and before a comment that starts a new
-  paragraph. Never a blank line as the first or last line of a block. A row of one-line `if`s that belong together can stay together.
+- One statement a line: no `;` between statements. A block stays on one line (`if done { return }`) only when it does one
+  thing; otherwise it opens and closes on lines of its own.
+- Space code into paragraphs: a blank line after a closing brace, before multi-line control flow (`if`, `for`, `while`, `switch`,
+  `guard`), between a run of declarations and the logic beside it, before a function or type, and before a comment that starts a
+  new paragraph. No blank line before a one-line `if`, `for`, `while`, `guard` or function, and never one as the first or last
+  line of a block.
 
 ## How to check a change
 

@@ -10,9 +10,16 @@ private struct Port {
     let A: Float, Q2: Float, RH: Float
     let NSTEP: Float = 0.3, STEPMAX: Float = 3.0, RESC: Float = 240
 
-    init(a: Double, q: Double) { A = Float(a); Q2 = Float(q * q); RH = Float(Kerr.horizon(a: a, q: q)) }
+    init(a: Double, q: Double) {
+        A = Float(a)
+        Q2 = Float(q * q)
+        RH = Float(Kerr.horizon(a: a, q: q))
+    }
 
-    struct Geo { var v, a: SIMD3<Float>; var r: Float }
+    struct Geo {
+        var v, a: SIMD3<Float>
+        var r: Float
+    }
 
     func geo(_ x: SIMD3<Float>, _ p: SIMD3<Float>, _ pt: Float) -> Geo {
         let q = simd_dot(x, x) - A * A, S = (q * q + 4 * A * A * x.z * x.z).squareRoot(), r2 = 0.5 * (q + S), r = r2.squareRoot()
@@ -38,14 +45,14 @@ private struct Port {
     }
 
     func farField(_ x: SIMD3<Float>, _ dx: SIMD3<Float>) -> SIMD3<Float> {
-        let R = simd_length(x), xh = x / R; var v = simd_normalize(dx)
+        let R = simd_length(x), xh = x / R
+        var v = simd_normalize(dx)
         let c0 = simd_dot(xh, v), D = max(R * R - 2 * R + Q2, 1e-6)
         let rho = 0.5 * (R - 1 + D.squareRoot()), q = (rho / R) * (1 - 0.25 * (1 - Q2) / (rho * rho))
         let ephi = SIMD3<Float>(-xh.y, xh.x, 0)
 
         v = simd_normalize(c0 * xh + q * (v - c0 * xh) + (2 * A * c0 / (R * R)) * ephi)
         let cx = simd_dot(xh, v), sx = max(1 - cx * cx, 0).squareRoot()
-
         if sx < 1e-7 { return v }
 
         let n = R * R / (rho * D.squareRoot()), b = n * rho * sx, k = 7.5 - 1.5 * Q2
@@ -72,7 +79,6 @@ private struct Port {
 
         for px in [(-qb - disc) / (2 * qa), (-qb + disc) / (2 * qa)] {
             let p = SIMD3<Float>(px, py, 0)
-
             if geo(x, p, pt).v.x < 0 { return (x, p, pt) }
         }
 
@@ -88,7 +94,6 @@ private struct Port {
 
         for i in 0..<steps {
             let r = g.r, v2 = simd_dot(g.v, g.v)
-
             if (r < RH * 1.04 && r < rPrev) || v2 > 800 { return .captured }
             if r > resc && r > rPrev && i > 0 { return .escaped(farField(x, g.v)) }
 
@@ -100,7 +105,6 @@ private struct Port {
             if far { dt = min(0.3 * r, r - 31) / max(v2.squareRoot(), 1e-3) }   // (ROUT = 30)
             else {
                 dt = min(STEPMAX, max(r < RH ? 0.1 : 0.025, NSTEP * abs(r - RH)))
-
                 if g.r > RH { dt = max(dt, 0.2 * smooth(20, 60, v2)) }
 
                 dt /= max(v2.squareRoot(), 1)
@@ -112,14 +116,18 @@ private struct Port {
             let g3 = geo(x + 0.5 * dt * g2.v, p + 0.5 * dt * g2.a, pt)
             let g4 = geo(x + dt * g3.v, p + dt * g3.a, pt)
 
-            x += dt / 6 * (g.v + 2 * (g2.v + g3.v) + g4.v); p += dt / 6 * (g.a + 2 * (g2.a + g3.a) + g4.a)
+            x += dt / 6 * (g.v + 2 * (g2.v + g3.v) + g4.v)
+            p += dt / 6 * (g.a + 2 * (g2.a + g3.a) + g4.a)
             g = geo(x, p, pt)
         }
 
         return .captured   // (out of steps: the shader leaves it black)
     }
 
-    private func smooth(_ e0: Float, _ e1: Float, _ x: Float) -> Float { let t = min(max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t) }
+    private func smooth(_ e0: Float, _ e1: Float, _ x: Float) -> Float {
+        let t = min(max((x - e0) / (e1 - e0), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
 
     /// The edge of the shadow along the equator, on the side of b's sign: bisected
     func edge(R: Float, side: Float) -> Float {
@@ -127,7 +135,6 @@ private struct Port {
 
         for _ in 0..<30 {
             let b = 0.5 * (lo + hi), (x, p, pt) = launch(R: R, b: side * b)
-
             if case .captured = follow(x, p, pt, steps: 4000) { lo = b } else { hi = b }
         }
 

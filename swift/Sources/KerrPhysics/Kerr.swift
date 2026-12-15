@@ -66,7 +66,6 @@ public enum Kerr {
     /// Christoffel symbols Γ^μ_αβ, indexed `g[mu, al, be]`.
     public struct Gamma: Sendable {
         public var c = [Double](repeating: 0, count: 64)
-
         public init() {}
 
         public subscript(mu: Int, al: Int, be: Int) -> Double {
@@ -180,7 +179,6 @@ public enum Kerr {
 
         for _ in 0..<200 {
             let m = 0.5 * (lo + hi)
-
             if m == lo || m == hi { break }
             if h(m) > 0 { lo = m } else { hi = m }
         }
@@ -203,7 +201,6 @@ public enum Kerr {
         }
 
         let (q2, sa) = (q * q, prograde ? a : -a)
-
         func f(_ r: Double) -> Double { r * r - 3.0 * r + 2.0 * q2 + 2.0 * sa * max(r - q2, 0.0).squareRoot() }
 
         var lo = horizon(a: a, q: q)
@@ -211,7 +208,6 @@ public enum Kerr {
 
         for _ in 0..<200 {
             let m = 0.5 * (lo + hi)
-
             if m == lo || m == hi { break }
             if f(m) > 0 { hi = m } else { lo = m }
         }
@@ -245,7 +241,6 @@ public enum Kerr {
                 return SIMD2(b * cos(t), b * sin(t))
             }
         }
-
         func xi(_ r: Double) -> Double { (r * r * (3.0 - r) - a * a * (r + 1.0) - 2.0 * q2 * r) / (a * (r - 1.0)) }
 
         func eta(_ r: Double) -> Double {
@@ -253,7 +248,10 @@ public enum Kerr {
             return r * r * (4.0 * a * a * (r - q2) - p * p) / (a * a * (r - 1.0) * (r - 1.0))
         }
 
-        func beta2(_ r: Double) -> Double { let x = xi(r); return eta(r) + a * a * ct * ct - x * x * ct * ct / (st * st) }
+        func beta2(_ r: Double) -> Double {
+            let x = xi(r)
+            return eta(r) + a * a * ct * ct - x * x * ct * ct / (st * st)
+        }
 
         // Visible orbits: those with β² ≥ 0; find that range of r by bisection from the
         // middle of the photon shell, where β² is largest.
@@ -263,12 +261,10 @@ public enum Kerr {
         func edge(_ lo0: Double, _ hi0: Double) -> Double {
             // lo has β² ≥ 0, hi may not
             var (lo, hi) = (lo0, hi0)
-
             if beta2(hi) >= 0.0 { return hi }
 
             for _ in 0..<100 {
                 let m = 0.5 * (lo + hi)
-
                 if beta2(m) >= 0.0 { lo = m } else { hi = m }
             }
 
@@ -285,7 +281,6 @@ public enum Kerr {
             for i in 0..<half {
                 // Cosine spacing crowds points towards the ends, where β changes fastest.
                 var u = 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(max(half - 1, 1)))
-
                 if sign < 0 { u = 1.0 - u }
 
                 let r = ra + (rb - ra) * u
@@ -387,7 +382,6 @@ public enum Kerr {
 
         /// Physical angular velocity dφ/dt the observer is forced to have (0 when it can hover).
         public var omega: Double
-
         public init(u: V4, e: [V4], omega: Double) { (self.u, self.e, self.omega) = (u, e, omega) }
     }
 
@@ -581,7 +575,6 @@ public enum Kerr {
 
         if q != 0 {
             let ri = isco(a: a, q: q)
-
             if r <= ri { return 0.0 }
 
             let (e, l) = circularEL(r, a: a, q: q)
@@ -593,7 +586,6 @@ public enum Kerr {
 
         let x0 = isco(a: a).squareRoot()
         let x = r.squareRoot()
-
         if x <= x0 { return 0.0 }
 
         let th = acos(a) / 3.0
@@ -780,9 +772,7 @@ public enum Kerr {
         let q = (m[0][0] + m[1][1] + m[2][2]) / 3.0
         let p2 = (m[0][0] - q) * (m[0][0] - q) + (m[1][1] - q) * (m[1][1] - q) + (m[2][2] - q) * (m[2][2] - q) + 2.0 * p1
         let p = (p2 / 6.0).squareRoot()
-
         if p < 1e-300 { return V3(q, q, q) }
-
         func b(_ i: Int, _ j: Int) -> Double { (m[i][j] - (i == j ? q : 0.0)) / p }
 
         let det = b(0, 0) * (b(1, 1) * b(2, 2) - b(1, 2) * b(2, 1))
@@ -814,7 +804,6 @@ public enum Kerr {
     public static func torqueFlux(_ r: Double, a: Double, q: Double = 0, j: Double) -> Double {
         let a = clampSpin(a, q)
         let ri = isco(a: a, q: q)
-
         if r <= ri || j == 0.0 { return 0.0 }
 
         let (ei, li) = circularEL(ri, a: a, q: q)
@@ -865,7 +854,6 @@ public enum Kerr {
     /// u^r = −√R / r², R = (E(r² + a²) − aL)² − Δ(r² + (L − aE)²), Δ = r² − 2r + a² + q².
     public static func plungeUr(_ r: Double, a: Double, q: Double = 0) -> Double {
         let ri = isco(a: a, q: q)
-
         if r >= ri { return 0.0 }
 
         let (e, l) = circularEL(ri, a: a, q: q)
@@ -886,7 +874,6 @@ public enum Kerr {
     public static func plungeTemperature(_ r: Double, a: Double, q: Double = 0) -> Double {
         let drift = 0.01
         let ri = isco(a: a, q: q)
-
         if r >= ri { return 1.0 }
 
         return cbrt((ri * drift) / (r * (abs(plungeUr(r, a: a, q: q)) + drift)))

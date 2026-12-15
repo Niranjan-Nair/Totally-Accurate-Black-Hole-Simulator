@@ -6,7 +6,12 @@ let start = applyCommandLineSettings()
 exportIfAsked(start)
 let isWallpaper = Bundle.main.bundleIdentifier == "local.blackhole.wallpaper" && option("--render") == nil
 
-if isWallpaper { let saved = Saved.load(); settings = saved.wallpaper.look.sane; preferences = saved.wall }
+if isWallpaper {
+    let saved = Saved.load()
+
+    settings = saved.wallpaper.look.sane
+    preferences = saved.wall
+}
 
 runReportIfAsked()
 
@@ -20,7 +25,8 @@ let app = NSApplication.shared
 if isWallpaper {
     let wallpaper = WallpaperApp()
 
-    app.setActivationPolicy(.accessory); app.delegate = wallpaper
+    app.setActivationPolicy(.accessory)
+    app.delegate = wallpaper
     withExtendedLifetime(wallpaper) { app.run() }
     exit(0)
 }

@@ -4,7 +4,6 @@ import KerrPhysics
 
 private typealias OV3 = Kerr.V3
 private typealias OV4 = Kerr.V4
-
 private func obsUnit(_ a: OV3) -> OV3 { a / (a * a).sum().squareRoot() }
 
 /// Static observer at x in the physical ingoing chart (spin a, charge q): u ∝ ∂_t, and a
@@ -21,7 +20,6 @@ private func obsStaticState(_ x: OV3, a: Double, q: Double) -> (u: OV4, e: [OV4]
 
         v[i + 1] = 1
         v += Kerr.dot(g, v, u) * u
-
         for p in e { v -= Kerr.dot(g, v, p) * p }
 
         e.append(v / Kerr.dot(g, v, v).squareRoot())

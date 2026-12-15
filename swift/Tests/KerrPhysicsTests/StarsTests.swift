@@ -15,7 +15,6 @@ final class StarsTests: XCTestCase {
         let g = try Stars.build(url: Self.catalogURL)
         XCTAssertGreaterThan(g.count, 100_000)
         var filled = 0
-
         for i in stride(from: 0, to: g.texels.count, by: 4) where g.texels[i + 2] > Stars.empty + 1.0 { filled += 1 }
 
         XCTAssertGreaterThan(filled, g.count, "\(filled)")

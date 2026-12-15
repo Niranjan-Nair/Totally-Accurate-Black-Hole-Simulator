@@ -1,7 +1,10 @@
 // ─────────────────────────── the rays' paths through the gas ───────────────────────────
 // How a ray's path is kept (as cubic pieces, in the ray cache), and how the gas along it is lit: radiative transfer, the turbulence
 // finer than the gas map, the corona's light. Used by tracing (08-trace) and by shading.
-struct Path { float3 xa, xb, pa, pb; float len, fa, fb, ta, tb; };   // fa, fb: ln of the beam's width at either end, next to what it would be in flat space
+struct Path {   // fa, fb: ln of the beam's width at either end, next to what it would be in flat space
+    float3 xa, xb, pa, pb;
+    float len, fa, fb, ta, tb;
+};
 
 // (8 bits each, in steps of 5%: the same at the end of one piece and the start of the next, as both are the same number)
 static inline uint packFoot(float f) { return uint(clamp((f + 4.0) * (255.0 / 12.0) + 0.5, 0.0, 255.0)); }
@@ -9,23 +12,38 @@ static inline float unpackFoot(uint q) { return float(q) * (12.0 / 255.0) - 4.0;
 
 // The points at either end of a piece (positions in POS units, momenta and times as halves, the beam in 5% steps)
 static Point startOf(Path h) {
-    Point a; for (int i = 0; i < 3; i++) { a.x[i] = short(clamp(h.xa[i] * POS, -32767.0, 32767.0)); a.p[i] = half(h.pa[i]); }
+    Point a;
 
-    a.t = half(clamp(h.ta, -6e4, 6e4)); a.len = half(h.len); a.foot = uchar(packFoot(h.fa)); a.from = 1;
+    for (int i = 0; i < 3; i++) {
+        a.x[i] = short(clamp(h.xa[i] * POS, -32767.0, 32767.0));
+        a.p[i] = half(h.pa[i]);
+    }
+
+    a.t = half(clamp(h.ta, -6e4, 6e4));
+    a.len = half(h.len);
+    a.foot = uchar(packFoot(h.fa));
+    a.from = 1;
     return a;
 }
 
 static Point endOf(Path h) {
-    Point b; for (int i = 0; i < 3; i++) { b.x[i] = short(clamp(h.xb[i] * POS, -32767.0, 32767.0)); b.p[i] = half(h.pb[i]); }
+    Point b;
 
-    b.t = half(clamp(h.tb, -6e4, 6e4)); b.len = 0.0h; b.foot = uchar(packFoot(h.fb)); b.from = 0;
+    for (int i = 0; i < 3; i++) {
+        b.x[i] = short(clamp(h.xb[i] * POS, -32767.0, 32767.0));
+        b.p[i] = half(h.pb[i]);
+    }
+
+    b.t = half(clamp(h.tb, -6e4, 6e4));
+    b.len = 0.0h;
+    b.foot = uchar(packFoot(h.fb));
+    b.from = 0;
     return b;
 }
 
 // whether two points are the same place, momentum, time and beam, bit for bit (then a piece can start where another ended)
 static inline bool same(thread const Point &a, thread const Point &b) {
     bool e = a.foot == b.foot && as_type<ushort>(a.t) == as_type<ushort>(b.t);
-
     for (int i = 0; i < 3; i++) e = e && a.x[i] == b.x[i] && as_type<ushort>(a.p[i]) == as_type<ushort>(b.p[i]);
     return e;
 }
@@ -33,9 +51,17 @@ static inline bool same(thread const Point &a, thread const Point &b) {
 static inline Piece join(Point a, Point b) {
     Piece s;
 
-    for (int i = 0; i < 3; i++) { s.a[i] = a.x[i]; s.b[i] = b.x[i]; s.pa[i] = a.p[i]; s.pb[i] = b.p[i]; }
+    for (int i = 0; i < 3; i++) {
+        s.a[i] = a.x[i];
+        s.b[i] = b.x[i];
+        s.pa[i] = a.p[i];
+        s.pb[i] = b.p[i];
+    }
 
-    s.len = a.len; s.foot = ushort(a.foot) | ushort(b.foot) << 8; s.ta = a.t; s.tb = b.t;
+    s.len = a.len;
+    s.foot = ushort(a.foot) | ushort(b.foot) << 8;
+    s.ta = a.t;
+    s.tb = b.t;
     return s;
 }
 
@@ -49,7 +75,9 @@ constant float GAP = 0.05;
 // and stretches it; light that has looped around the hole comes from an ever more squeezed image, so a wider stretch of gas. Worked
 // out exactly as the rays are traced (see traceRays), and followed along each piece from one end's value to the other's.
 struct Curve {   // position and momentum along a piece, both cubic in t = 0…1
-    float3 x, v, c2, c3, p, a, e2, e3; float len, foot, fs, fd, ta, td;   // foot: the beam at the start; fs + fd t: ln of it, along the piece; ta + td t: time
+    // foot: the beam at the start; fs + fd t: ln of it, along the piece; ta + td t: time
+    float3 x, v, c2, c3, p, a, e2, e3;
+    float len, foot, fs, fd, ta, td;
 
     float footAt(float t) const thread { return exp(fs + fd * t); }
     float3 at(float t) const thread { return x + t * (v + t * (c2 + t * c3)); }
@@ -57,12 +85,24 @@ struct Curve {   // position and momentum along a piece, both cubic in t = 0…1
 };
 
 static Curve curve(Path h, float pt) {
-    Geo a = geo(h.xa, h.pa, pt), b = geo(h.xb, h.pb, pt); Curve c;
+    Geo a = geo(h.xa, h.pa, pt), b = geo(h.xb, h.pb, pt);
+    Curve c;
     float3 va = a.v * h.len, vb = b.v * h.len, D = h.xb - h.xa, aa = a.a * h.len, ab = b.a * h.len, E = h.pb - h.pa;
 
-    c.x = h.xa; c.v = va; c.c2 = 3.0 * D - 2.0 * va - vb; c.c3 = va + vb - 2.0 * D;
-    c.p = h.pa; c.a = aa; c.e2 = 3.0 * E - 2.0 * aa - ab; c.e3 = aa + ab - 2.0 * E;
-    c.len = h.len; c.fs = h.fa; c.fd = h.fb - h.fa; c.foot = exp(c.fs); c.ta = h.ta; c.td = h.tb - h.ta;
+    c.x = h.xa;
+    c.v = va;
+    c.c2 = 3.0 * D - 2.0 * va - vb;
+    c.c3 = va + vb - 2.0 * D;
+    c.p = h.pa;
+    c.a = aa;
+    c.e2 = 3.0 * E - 2.0 * aa - ab;
+    c.e3 = aa + ab - 2.0 * E;
+    c.len = h.len;
+    c.fs = h.fa;
+    c.fd = h.fb - h.fa;
+    c.foot = exp(c.fs);
+    c.ta = h.ta;
+    c.td = h.tb - h.ta;
     return c;
 }
 
@@ -72,14 +112,41 @@ static Curve curve(Path h, float pt) {
 // sampled as closely as their size calls for, at a spacing that runs on smoothly from piece to piece.
 // (a see-through disc seen from within can take ~25 pieces; past RUNS × CHUNK, they are lit as the rays are traced)
 // A ray's pieces, wherever they are kept: points in hand, or in the runs a record points to. Read in order, with next.
-struct Pieces { thread const Point *hand; int nh; device const Point *pool; uint more[RUNS]; };
-static inline Pieces just(thread const Point *p, int n) { Pieces q; q.hand = p; q.nh = n; q.pool = nullptr; for (int c = 0; c < RUNS; c++) q.more[c] = 0; return q; }
+struct Pieces {
+    thread const Point *hand;
+    int nh;
+    device const Point *pool;
+    uint more[RUNS];
+};
+
+static inline Pieces just(thread const Point *p, int n) {
+    Pieces q;
+
+    q.hand = p;
+    q.nh = n;
+    q.pool = nullptr;
+    for (int c = 0; c < RUNS; c++) q.more[c] = 0;
+    return q;
+}
+
 static inline Pieces of(device const Rec &rec, device const Point *pool) {
-    Pieces q; q.hand = nullptr; q.nh = 0; q.pool = pool; for (int c = 0; c < RUNS; c++) q.more[c] = rec.more[c]; return q;
+    Pieces q;
+
+    q.hand = nullptr;
+    q.nh = 0;
+    q.pool = pool;
+    for (int c = 0; c < RUNS; c++) q.more[c] = rec.more[c];
+    return q;
 }
 
 static inline Pieces of(thread const Rec &rec, device const Point *pool) {
-    Pieces q; q.hand = nullptr; q.nh = 0; q.pool = pool; for (int c = 0; c < RUNS; c++) q.more[c] = rec.more[c]; return q;
+    Pieces q;
+
+    q.hand = nullptr;
+    q.nh = 0;
+    q.pool = pool;
+    for (int c = 0; c < RUNS; c++) q.more[c] = rec.more[c];
+    return q;
 }
 
 // The piece after the one at k (run, point; start at 0): false when there are no more
@@ -88,10 +155,17 @@ static bool nextPiece(thread const Pieces &ps, thread int2 &k, thread Piece &out
         int m = ps.hand ? (k.x == 0 ? ps.nh : 0) : int(ps.more[k.x] & 15u);
 
         if (k.y + 1 < m) {
-            Point a = ps.hand ? ps.hand[k.y] : ps.pool[(ps.more[k.x] >> 4) + uint(k.y)]; k.y++;
+            Point a = ps.hand ? ps.hand[k.y] : ps.pool[(ps.more[k.x] >> 4) + uint(k.y)];
+            k.y++;
 
-            if (a.from != 0) { out = join(a, ps.hand ? ps.hand[k.y] : ps.pool[(ps.more[k.x] >> 4) + uint(k.y)]); return true; }
-        } else { k.x++; k.y = 0; }
+            if (a.from != 0) {
+                out = join(a, ps.hand ? ps.hand[k.y] : ps.pool[(ps.more[k.x] >> 4) + uint(k.y)]);
+                return true;
+            }
+        } else {
+            k.x++;
+            k.y = 0;
+        }
     }
 
     return false;
@@ -99,24 +173,34 @@ static bool nextPiece(thread const Pieces &ps, thread int2 &k, thread Piece &out
 
 // the light's shift g and the gas's temperature at t along a piece, as node has them: all that choosing how many nodes needs
 static inline float2 shiftAt(thread const Curve &c, float t, float pt, constant float *rad) {
-    float3 x = c.at(t); float3 g = gas(x, rKS(x), c.dir(t), pt, rad);
+    float3 x = c.at(t);
+    float3 g = gas(x, rKS(x), c.dir(t), pt, rad);
+
     return float2(max(g.x, 1e-3), g.x * g.y);
 }
 
-struct Node { float3 q; float thick, rate, heat, T, g, foot, back, dil, when; };   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
+struct Node {   // back: how far the gas has turned since the light left it   // q: (φ, r, ζ); thick: optical depth per λ; rate: samples per λ
+    float3 q;
+    float thick, rate, heat, T, g, foot, back, dil, when;
+};
+
 static Node node(thread const Curve &c, float t, float pt, float fine, float pixa, constant Uniforms &u, constant float *rad, texture2d<float> deep, texture2d<float> swell) {
-    float3 x = c.at(t), p = c.dir(t); Node n;
+    float3 x = c.at(t), p = c.dir(t);
+    Node n;
     float r = rKS(x);
 
     // Light-travel delay: the gas map holds the disc now; this light left it a time T < 0 ago, when the gas now at φ − Ω T was at φ
     // (Cunningham & Bardeen 1973). The clumps, the eddies and the corona's shadows all turn with it.
     float when = c.ta + c.td * t, om = kep(max(r, RIN)).x;
 
-    n.back = om * when; n.when = when;
+    n.back = om * when;
+    n.when = when;
 
     float phi = atan2(x.y, x.x) + u.view.w - n.back, sw = swellAt(r, phi + STALESIGN * om * u.stale.x, swell);   // (the disc's own thickness here: swellAt; baked with the gas map, so as stale)
     float H = hr(r) * sw * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
-    float3 g = gas(x, r, p, pt, rad); n.dil = g.z;
+    float3 g = gas(x, r, p, pt, rad);
+
+    n.dil = g.z;
 
     n.q = float3(phi, r, z);
 
@@ -131,7 +215,6 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
 
             float ep = w * deep.sample(ds, float2((R - 6.0) / 12.0, n.q.x / (2.0 * M_PI_F))).y, om1 = om * (1.0 + ep), ct = x.z / r, L = p.y * x.x - p.x * x.y;
             float e0 = abs(hotUt(r, ct, 0.0, om) * (pt + om * L)), e1 = abs(hotUt(r, ct, 0.0, om1) * (pt + om1 * L));
-
             if (e1 > 1e-6 && e0 > 1e-6) g.x *= e0 / e1;
         }
     }
@@ -143,18 +226,21 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
         constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
         float2 e = swell.sample(smp, float2((log(r) - RLO) / RSPAN, (phi + STALESIGN * om * u.stale.x) / (2.0 * M_PI_F))).zw;
 
-        if (DEEP > 0.0) { float R = 6.0 * r / RIN; e *= 1.0 - smoothstep(6.6, 7.6, R) * (1.0 - smoothstep(16.0, 17.0, R)); }
+        if (DEEP > 0.0) {
+            float R = 6.0 * r / RIN;
+            e *= 1.0 - smoothstep(6.6, 7.6, R) * (1.0 - smoothstep(16.0, 17.0, R));
+        }
 
         if (any(e != 0.0)) {
             float ct = x.z / r, om1 = om * (1.0 + e.x), vr = e.y * om * r;   // (dr/dt)
             float t0 = hotUt(r, ct, 0.0, om), t1 = hotUt(r, ct, vr, om1);
             float e0 = flowEnergy(x, p, pt, r, t0, 0.0, t0 * om), e1 = flowEnergy(x, p, pt, r, t1, t1 * vr, t1 * om1);
-
             if (t0 > 0.0 && t1 > 0.0 && e0 > 1e-6 && e1 > 1e-6) g.x *= e0 / e1;
         }
     }
 
-    n.g = max(g.x, 1e-3); n.T = g.x * g.y;
+    n.g = max(g.x, 1e-3);
+    n.T = g.x * g.y;
     n.thick = r < ROUT && g.x > 0.0 ? whole * layer(az, e) * funnel(x, r) / H : 0.0;
     n.heat = up * (1.0 - up / max(whole, 1e-3)) + 2.0 / 3.0;
 
@@ -198,10 +284,12 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
     float la = log2(max(size / (0.0163 * H), 1.0));   // blur, in mip levels (of the finest cells: 2.08 H / 128)
     float h1 = fract(sin(dot(q, float3(12.9898, 78.233, 37.719)) + 0.5 * back) * 43758.5453);
     float pick = floor(la) + step(h1, fract(la));
-
     if (la >= 5.0 || r <= 1.0 || abs(zeta) > 4.5) return 0.0;   // (by then the blur leaves under 2% of them)
     float g0 = lr / ZONE, rk = max(r, RIN), sq = sqrt(rk - Q2), om = sq / (rk * rk + A * sq);   // (Ω, as kep)
-    int j = clamp(int(g0), 0, 6); float f = saturate(5.0 * (g0 - float(j)) - 2.0) * 0.5 * M_PI_F;   // (zones blend over a fifth of their width, ~1 H)
+
+    // (zones blend over a fifth of their width, ~1 H)
+    int j = clamp(int(g0), 0, 6);
+    float f = saturate(5.0 * (g0 - float(j)) - 2.0) * 0.5 * M_PI_F;
     float cf, sf = sincos(f, cf);
 
     // The generations add as independent fields, Σ w_k F_k, of variance Σ w_k². Stochastically again: one of them, k with chance
@@ -213,13 +301,18 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
         float w = u.fine[(j + (k >> 1)) * 2 + (k & 1)].z * (k < 2 ? cf : sf);
 
         w *= smoothstep(0.05, 0.25, w);   // (the faintest left out, smoothly)
-        w4[k] = max(w, 0.0); ww += w4[k] * w4[k];
+        w4[k] = max(w, 0.0);
+        ww += w4[k] * w4[k];
     }
-
     if (ww <= 0.0) return 0.0;
-    float h2 = fract(h1 * 97.31 + 0.137) * ww; int kk = 0;
+    float h2 = fract(h1 * 97.31 + 0.137) * ww;
+    int kk = 0;
 
-    for (int k = 0; k < 3; k++) { if (h2 < w4[k] * w4[k]) break; h2 -= w4[k] * w4[k]; kk = k + 1; }
+    for (int k = 0; k < 3; k++) {
+        if (h2 < w4[k] * w4[k]) break;
+        h2 -= w4[k] * w4[k];
+        kk = k + 1;
+    }
     while (kk > 0 && w4[kk] <= 0.0) kk--;   // (rounding past the last one)
     float n;
     {
@@ -246,8 +339,12 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
 static inline float corona(float3 q, float when, constant Uniforms &u) {
     if (u.echoInfo.x == 0.0) return 1.0;
     float z = q.z * hr(q.y) * q.y, t = -(when - sqrt(q.y * q.y + (LAMP - abs(z)) * (LAMP - abs(z)))) / u.echoInfo.y;   // in slots, back from now
-    t = clamp(t, 0.0, 63.0); int i = min(int(t), 62); float f = t - float(i);
+    t = clamp(t, 0.0, 63.0);
+
+    int i = min(int(t), 62);
+    float f = t - float(i);
     float a = u.echo[i >> 2][i & 3], b = u.echo[(i + 1) >> 2][(i + 1) & 3];
+
     return mix(a, b, f);
 }
 
@@ -257,9 +354,9 @@ static inline float corona(float3 q, float when, constant Uniforms &u) {
 static inline float jetFlicker(float age, constant Uniforms &u) {
     if (u.echoInfo.x == 0.0 || age <= 0.0) return 1.0;
     float t = age / u.echoInfo.z;
-
     if (t >= 63.0) return 1.0;
-    int i = min(int(t), 62); float f = t - float(i);
+    int i = min(int(t), 62);
+    float f = t - float(i);
     float a = u.jecho[i >> 2][i & 3], b = u.jecho[(i + 1) >> 2][(i + 1) & 3];
 
     return mix(mix(a, b, f), 1.0, smoothstep(48.0, 63.0, t));
@@ -280,27 +377,37 @@ static inline float spacing(float tr) { return tr < 0.1 ? 4.0 : tr < 0.3 ? 2.0 :
 static inline void lightBit(thread const Node &a, thread const Node &b, float fa, float fb, float tau, float d, float dc, float mk,
                             constant float4 *col, constant Uniforms &u, thread float3 &em, thread float &tr) {
     float x = tau * d / mix(a.g, b.g, 0.5 * (fa + fb));   // the gas sees a path length dλ/g
-
     if (!(x > 0.0)) return;
     float e = exp(-x), w = x < 0.05 ? 0.5 - x / 12.0 : (1.0 - e * (1.0 + x)) / (x * (1.0 - e));   // w: the far end's share
     float h = sqrt(sqrt(dc));
     float3 s0 = mix(a.dil, b.dil, fa) * bb(mix(a.T, b.T, fa) * h * sqrt(sqrt(mix(a.heat, b.heat, fa))), col);
     float3 s1 = mix(a.dil, b.dil, fb) * bb(mix(a.T, b.T, fb) * h * sqrt(sqrt(mix(a.heat, b.heat, fb))), col);
 
-    em += (seen(tr) - seen(tr * e)) * paint(mix(s0, s1, w), mk, u); tr *= e;
+    em += (seen(tr) - seen(tr * e)) * paint(mix(s0, s1, w), mk, u);
+    tr *= e;
 }
 
 template <bool KEEP> static void march(thread const Pieces &ps, float pt, float jit, float count, float pixa, constant Uniforms &u, constant float *rad, constant float4 *col,
                   texture3d<float> noise, texture3d<float> light, texture3d<float> eddies, texture2d<float> deep, texture2d<float> swell, bool fine, float strata, thread float3 &em, thread float &tr) {   // strata: how many depths a pixel's samples are spread over, with its neighbours'
     float S = 0.0, tau = 0.0, d = 1.0, next = 0.0;   // S: samples' worth of path so far
     float mk = 0.0;   // … and how much of it is marked
-    float dc = 0.0; bool got = false, empty = false;   // the last sample's density, times what the corona adds to its heating; whether there is one yet; whether it fell above all the gas
-    float3 end = 1e9; bool beyond = false;
-    int2 at = 0; Piece pc;
+
+    // the last sample's density, times what the corona adds to its heating; whether there is one yet; whether it fell above all the gas
+    float dc = 0.0;
+    bool got = false, empty = false;
+    float3 end = 1e9;
+    bool beyond = false;
+    int2 at = 0;
+    Piece pc;
 
     while (tr > 0.015 && nextPiece(ps, at, pc)) {
-        Path h = unpack(pc); Curve c = curve(h, pt);
-        float3 w = normalize(c.v); float along = dot(h.xa, w); bool past = along > 0.0;   // beyond the hole
+        Path h = unpack(pc);
+        Curve c = curve(h, pt);
+
+        // beyond the hole
+        float3 w = normalize(c.v);
+        float along = dot(h.xa, w);
+        bool past = along > 0.0;
         bool gap = distance(h.xa, end) > 0.02 * length(h.xa);
 
         if (gap || past != beyond) {
@@ -308,7 +415,8 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
 
             // Entering gas. Samples sit at fixed places in space, not at fixed distances from here: seen at a shallow angle the
             // way in shifts a lot from pixel to pixel, and the samples shifting along with it would show up as ripples.
-            tau = 0.0; got = false;
+            tau = 0.0;
+            got = false;
 
             float b = sqrt(dot(h.xa, h.xa) - along * along + 9.0);
 
@@ -316,9 +424,9 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
             float from = past ? 0.0 : -14.0;
 
             S = (asinh(along / b) - asinh(from / b)) * count * BASE / (HR * max(c.foot, 1.0));
-
             if (distance(h.xa, u.C.xyz) < 0.01 * length(h.xa)) S = 0.0;   // from inside the gas, every ray starts at the same place
-            next = floor(S) + jit; if (next < S) next += 1.0;
+            next = floor(S) + jit;
+            if (next < S) next += 1.0;
         }
 
         end = h.xb;
@@ -335,7 +443,10 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
         // that fewer rays could run at once, and waiting on the field's texture reads, shading took 17% longer)
         Node last, mid;
 
-        if (KEEP) { last = node(c, 1.0, pt, count, pixa, u, rad, deep, swell); mid = node(c, 0.5, pt, count, pixa, u, rad, deep, swell); }
+        if (KEEP) {
+            last = node(c, 1.0, pt, count, pixa, u, rad, deep, swell);
+            mid = node(c, 0.5, pt, count, pixa, u, rad, deep, swell);
+        }
 
         int M;
         {
@@ -358,7 +469,9 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
         for (int i = 1; i <= M && tr > 0.015; i++) {
             Node b = KEEP && i == M ? last : KEEP && 2 * i == M ? mid : node(c, float(i) / float(M), pt, count, pixa, u, rad, deep, swell);
             float L = c.len / float(M), dS = max(0.5 * L * (a.rate + b.rate), 1e-6), f0 = 0.0;
-            float turnBy = b.q.x - a.q.x; turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
+            float turnBy = b.q.x - a.q.x;
+
+            turnBy -= 2.0 * M_PI_F * round(turnBy / (2.0 * M_PI_F));
 
             // A sample stands for the path from it to the next. One more is taken where the ray comes into the gas, for the path up to
             // the first, and where it comes back down into it after a sample above it all (which would otherwise leave the gas it
@@ -368,12 +481,16 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
             for (int guard = 0; guard < 2000 && (now || next <= S + dS); guard++) {
                 float f = now ? 0.0 : saturate((next - S) / dS);
                 tau += L * (f - f0) * mix(a.thick, b.thick, 0.5 * (f + f0));
-
                 if (got) lightBit(a, b, f0, f, tau, d, dc, mk, col, u, em, tr);   // (the path since the last sample, or node)
-                tau = 0.0; f0 = f;
+                tau = 0.0;
+                f0 = f;
 
                 if (abs(mix(a.q.z, b.q.z, f)) >= 4.0) {   // (above all the gas, layer: none to sample. The trace keeps room
-                    d = 0.0; mk = 0.0; dc = 0.0; empty = true;   // for the most the disc can swell, so many fall here)
+                    // for the most the disc can swell, so many fall here)
+                    d = 0.0;
+                    mk = 0.0;
+                    dc = 0.0;
+                    empty = true;
                 } else {   // take a sample
                     float3 q = float3(a.q.x + f * turnBy, mix(a.q.yz, b.q.yz, f));
                     float size = max(mix(a.foot, b.foot, f), GAP * length(c.v) / float(M) / dS);
@@ -388,7 +505,12 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     q += float3(0.5 * HR, 0.125 * HR * q.y, 0.065) * (fray.x * k);
                     q.x += STALESIGN * kep(max(q.y, RIN)).x * u.stale.x;   // (a map made a frame ago: where the gas was then)
 
-                    if (LINES > 0.0) { float2 dm = densityMark(q.x, q.y, q.z, size, noise); d = dm.x; mk = dm.y; }
+                    if (LINES > 0.0) {
+                        float2 dm = densityMark(q.x, q.y, q.z, size, noise);
+
+                        d = dm.x;
+                        mk = dm.y;
+                    }
                     else d = density(q.x, q.y, q.z, size, noise);
 
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
@@ -399,14 +521,19 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
 
                 got = true;
 
-                if (now) now = false; else next += spacing(tr);
+                if (now) now = false;
+                else next += spacing(tr);
             }
 
             tau += L * (1.0 - f0) * mix(a.thick, b.thick, 0.5 * (1.0 + f0));
 
-            if (got && tr > 0.015) { lightBit(a, b, f0, 1.0, tau, d, dc, mk, col, u, em, tr); tau = 0.0; }   // (the rest of this bit of path)
+            if (got && tr > 0.015) {   // (the rest of this bit of path)
+                lightBit(a, b, f0, 1.0, tau, d, dc, mk, col, u, em, tr);
+                tau = 0.0;
+            }
 
-            S += dS; a = b;
+            S += dS;
+            a = b;
         }
     }
 
@@ -415,7 +542,9 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
 
 // the ray through a pixel: position is the camera's; returns (p, p_t)
 static inline float4 startRay(float2 px, float2 size, constant Uniforms &u) {   // px: in pixels, from the corner
-    float2 scr = (px - 0.5 * size) / (0.5 * size.x); scr.y = -scr.y;
+    float2 scr = (px - 0.5 * size) / (0.5 * size.x);
+    scr.y = -scr.y;
+
     float4 V = u.U0 + (u.E0 + scr.x * u.E1 + scr.y * u.E2) / sqrt(1.0 + u.view.x * u.view.x * dot(scr, scr));
     float L = u.K.w * (V.x + dot(u.K.xyz, V.yzw));
 
@@ -444,7 +573,8 @@ static inline float sparse(constant Uniforms &u) { return smoothstep(24.0, 14.0,
 // 0 where a ray cuts straight through the disc, which a few samples do justice to, and 1 where it skims along
 static inline float skims(thread const Pieces &ps, constant Uniforms &u) {
     float l = 0.0, near = 0.0;
-    int2 at = 0; Piece s;
+    int2 at = 0;
+    Piece s;
 
     for (int k = 0; k < 3 && nextPiece(ps, at, s); k++) {
         float3 a = float3(s.a[0], s.a[1], s.a[2]) / POS, b = float3(s.b[0], s.b[1], s.b[2]) / POS;
@@ -453,7 +583,6 @@ static inline float skims(thread const Pieces &ps, constant Uniforms &u) {
         // … and 1 for gas so near that its finest detail (0.4 % of r) spans many pixels: sharing costs no sharpness there
         float za = a.z / (hr(length(a)) * length(a)), zb = b.z / (hr(length(b)) * length(b)), low = za * zb < 0.0 ? 0.0 : min(abs(za), abs(zb));
         near = max(near, smoothstep(3.2, 2.4, low) * smoothstep(NEAR0, NEAR1, 0.004 * length(a) * float(u.size.x) / (2.0 * u.view.x * max(distance(0.5 * (a + b), u.C.xyz), 0.01))));
-
         if (k == 0 && distance(a, b) < 2.0 * HR * length(a)) l = 0.0;
     }
 
@@ -467,12 +596,12 @@ static inline float skims(thread const Pieces &ps, constant Uniforms &u) {
 // path) is worked out as it is traced, and kept in its record: every frame, then, needs only that, and not its pieces
 static inline uint spreadOf(thread const Pieces &ps, constant Uniforms &u) {
     float c = 0.0;
-    int2 at = 0; Piece s;
+    int2 at = 0;
+    Piece s;
 
     if (WISP > 0.0) for (int k = 0; k < 3 && nextPiece(ps, at, s); k++) {
         float3 a = float3(s.a[0], s.a[1], s.a[2]) / POS, b = float3(s.b[0], s.b[1], s.b[2]) / POS, m = 0.5 * (a + b);
         float r = length(m), zeta = m.z / (hr(r) * r);
-
         if (abs(zeta) > 3.0 * swellRange(r).y || r < 1.0 || r > ROUT) continue;
         float gap = HR * sqrt(r * r + 9.0) * max(exp(0.5 * (unpackFoot(s.foot & 255u) + unpackFoot(s.foot >> 8))), 1.0) / BASE;   // M between samples, at one an M
         c = max(c, gap / along(float3(atan2(m.y, m.x) + u.view.w, r, zeta), normalize(b - a), u));
@@ -500,8 +629,16 @@ static void flush(thread Rec &rec, thread Point *buf, thread int &nb, thread int
     fresh = false;
     uint at0 = atomic_fetch_add_explicit(&used, uint(nb), memory_order_relaxed);
 
-    if (!full && at0 + uint(nb) <= room) { for (int i = 0; i < nb; i++) pool[at0 + uint(i)] = buf[i]; rec.more[chunks++] = at0 * 16u + uint(nb); buf[0] = buf[nb - 1]; nb = 1; }
-    else { full = true; lightNow(buf, nb, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr); nb = 0; }
+    if (!full && at0 + uint(nb) <= room) {
+        for (int i = 0; i < nb; i++) pool[at0 + uint(i)] = buf[i];
+        rec.more[chunks++] = at0 * 16u + uint(nb);
+        buf[0] = buf[nb - 1];
+        nb = 1;
+    } else {
+        full = true;
+        lightNow(buf, nb, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
+        nb = 0;
+    }
 }
 
 static void keep(Path h, thread Rec &rec, thread Point *buf, thread int &nb, thread int &chunks, thread bool &full, thread bool &fresh, device Point *pool, device atomic_uint &used, uint room,
@@ -518,9 +655,20 @@ static void keep(Path h, thread Rec &rec, thread Point *buf, thread int &nb, thr
         }
     }
 
-    if (full || chunks == RUNS) { Point two[2] = { a, b }; lightNow(two, 2, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr); return; }
-    if (joins) { buf[nb - 1].len = a.len; buf[nb - 1].from = 1; } else buf[nb++] = a;
-    buf[nb++] = b; fresh = true;
+    if (full || chunks == RUNS) {
+        Point two[2] = { a, b };
+
+        lightNow(two, 2, pt, jit, pixa, u, rad, col, noise, light, eddies, deep, swell, em, tr);
+        return;
+    }
+
+    if (joins) {
+        buf[nb - 1].len = a.len;
+        buf[nb - 1].from = 1;
+    } else buf[nb++] = a;
+
+    buf[nb++] = b;
+    fresh = true;
 }
 
 // The least gas there can be at each height, the disc as thin (lo) or as swollen (hi) as it can get there, whichever leaves less at
@@ -530,7 +678,6 @@ static void keep(Path h, thread Rec &rec, thread Point *buf, thread int &nb, thr
 // below 2.8 thicknesses, where the gas the shading draws (layer) is the profile itself; above that it fades out by 4.
 static inline float crossover(float lo, float hi) {   // zs, in H, where the two profiles cross (fall: Gaussian, then exponential past 2)
     float L = log(hi / lo);
-
     if (L < 1e-4) return 1e9;   // (the same)
     float zs = sqrt(2.0 * L / (1.0 / (lo * lo) - 1.0 / (hi * hi)));
 
@@ -544,7 +691,6 @@ static inline float crossover(float lo, float hi) {   // zs, in H, where the two
 
 static inline float leastBelow(float z, float lo, float hi, float zs) {   // the column of the least profile between 0 and z, signed
     float a = abs(z), c = below(min(min(a, zs) / hi, 2.8)) - 0.5;
-
     if (a > zs) c += below(min(a / lo, 2.8)) - below(min(zs / lo, 2.8));
     return z < 0.0 ? -c : c;
 }

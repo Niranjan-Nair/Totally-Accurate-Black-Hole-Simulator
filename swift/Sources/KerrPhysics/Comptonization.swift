@@ -27,7 +27,6 @@ public enum Comptonization {
     // ── random numbers (SplitMix64: small, fast, splittable per thread) ──
     public struct RNG {
         var s: UInt64
-
         public init(seed: UInt64) { s = seed &* 0x9E37_79B9_7F4A_7C15 ^ 0xD1B5_4A32_D192_ED03 }
 
         /// Uniform in [0, 1)
@@ -89,7 +88,6 @@ public enum Comptonization {
         if theta > 0.5 {
             while true {
                 let p3 = g.open() * g.open() * g.open(), e1 = -theta * log(p3), e2 = -theta * log(p3 * g.open())
-
                 if e2 * e2 - e1 * e1 > 1 { return (1 + e1 * e1).squareRoot() }
             }
         }
@@ -99,11 +97,9 @@ public enum Comptonization {
         while true {
             let u = g.next() * (w1 + w2 + w3), k = u < w1 ? 3 : (u < w1 + w2 ? 2 : 1)   // gamma of shape k + ½
             var t = -log(g.open()) * pow(cos(2 * Double.pi * g.next()), 2)   // (Z²/2: shape ½)
-
             for _ in 0..<k { t -= log(g.open()) }
 
             t *= theta
-
             if g.next() < (2 / (t + 2)).squareRoot() { return 1 + t }
         }
     }
@@ -132,9 +128,11 @@ public enum Comptonization {
         var gam = 1.0, beta = 0.0, mu = 0.0
 
         for _ in 0..<100_000 {
-            gam = kappa > 0 ? Kappa.sampleGamma(kappa: kappa, w: w, &g) : sampleGamma(theta: theta, &g); beta = (1 - 1 / (gam * gam)).squareRoot(); mu = 2 * g.next() - 1
-            let d = 1 - beta * mu
+            gam = kappa > 0 ? Kappa.sampleGamma(kappa: kappa, w: w, &g) : sampleGamma(theta: theta, &g)
+            beta = (1 - 1 / (gam * gam)).squareRoot()
+            mu = 2 * g.next() - 1
 
+            let d = 1 - beta * mu
             if g.next() < 0.5 * d * kleinNishina(eps * gam * d) { break }
         }
 
@@ -150,7 +148,6 @@ public enum Comptonization {
         for _ in 0..<100_000 {
             ct = 2 * g.next() - 1
             let r = 1 / (1 + ep * (1 - ct))
-
             if 2 * g.next() < r * r * (r + 1 / r - (1 - ct * ct)) { break }
         }
 
@@ -176,9 +173,13 @@ public enum Comptonization {
             let f = gam * (t * (t + 2)).squareRoot() * exp(-t / theta) * t   // N(γ) dγ = N(t) t d ln t
             var s = 0.0
 
-            for j in 0..<xs.count { let d = 1 - beta * xs[j]; s += 0.5 * ws[j] * d * kleinNishina(eps * gam * d) }
+            for j in 0..<xs.count {
+                let d = 1 - beta * xs[j]
+                s += 0.5 * ws[j] * d * kleinNishina(eps * gam * d)
+            }
 
-            num += f * s; den += f
+            num += f * s
+            den += f
         }
 
         return num / den
@@ -194,15 +195,21 @@ public enum Comptonization {
             for _ in 0..<100 {
                 var p0 = 1.0, p1 = z
 
-                for k in 2...n { let p2 = ((2 * Double(k) - 1) * z * p1 - (Double(k) - 1) * p0) / Double(k); p0 = p1; p1 = p2 }
+                for k in 2...n {
+                    let p2 = ((2 * Double(k) - 1) * z * p1 - (Double(k) - 1) * p0) / Double(k)
+
+                    p0 = p1
+                    p1 = p2
+                }
 
                 dp = Double(n) * (z * p1 - p0) / (z * z - 1)
-                let dz = p1 / dp; z -= dz
-
+                let dz = p1 / dp
+                z -= dz
                 if abs(dz) < 1e-15 { break }
             }
 
-            x.append(z); w.append(2 / ((1 - z * z) * dp * dp))
+            x.append(z)
+            w.append(2 / ((1 - z * z) * dp * dp))
         }
 
         return (x, w)
@@ -215,7 +222,6 @@ public enum Comptonization {
         DispatchQueue.concurrentPerform(iterations: 56) { j in
             let th = pow(10, hcT0 + Double(j) * hcD)
             var row = [Double](repeating: 0, count: 151)
-
             for i in 0..<151 { row[i] = log(hotCrossExact(eps: pow(10, hcE0 + Double(i) * hcD), theta: th)) }
 
             t.withUnsafeMutableBufferPointer { b in for i in 0..<151 { b[j * 151 + i] = row[i] } }
@@ -227,7 +233,6 @@ public enum Comptonization {
     /// σ_hot(ε, Θ)/σ_T from the table (bilinear in logs)
     public static func hotCross(eps: Double, theta: Double) -> Double {
         let le = (log10(max(eps, 1e-300)) - hcE0) / hcD, lt = (log10(theta) - hcT0) / hcD
-
         if le <= 0 && lt >= 0 && lt <= Double(hcNT - 1) && eps * theta < 1e-9 { return 1 }   // (far into the Thomson limit)
 
         let fe = min(max(le, 0), Double(hcNE - 1) - 1e-9), ft = min(max(lt, 0), Double(hcNT - 1) - 1e-9)
@@ -276,7 +281,6 @@ public enum Comptonization {
     public struct Cell {
         public var n0 = 0.0, th0 = 1.0, b0 = 0.0, n1 = 0.0, th1 = 1.0, b1 = 0.0
         public var k0 = 0.0, w0 = 0.0, k1 = 0.0, w1 = 0.0
-
         public init() {}
         public init(n: Double, theta: Double, b: Double) { (n0, th0, b0) = (n, theta, b) }
     }
@@ -296,7 +300,6 @@ public enum Comptonization {
     // ── the frequency grid: 0.1 dex, with 230 GHz a bin's centre, from 1.15×10⁸ to 2.3×10²² Hz ──
     public static let nuRef = 2.3e11, dex = 0.1, kLo = -34, kHi = 110
     public static var bins: Int { kHi - kLo + 1 }
-
     public static func nu(bin i: Int) -> Double { nuRef * pow(10, Double(i + kLo) * dex) }
 
     static func bin(nu: Double) -> Int? {
@@ -325,28 +328,41 @@ public enum Comptonization {
             let n = Comptonization.bins
 
             nu = (0..<n).map { Comptonization.nu(bin: $0) }
-            synch = [Double](repeating: 0, count: n); brems = synch; compton = synch; seen = synch
+            synch = [Double](repeating: 0, count: n)
+            brems = synch
+            compton = synch
+            seen = synch
             orders = [[Double]](repeating: synch, count: 4)
         }
 
         mutating func add(_ o: Spectrum) {
             for i in 0..<nu.count {
-                synch[i] += o.synch[i]; brems[i] += o.brems[i]; compton[i] += o.compton[i]; seen[i] += o.seen[i]
-
+                synch[i] += o.synch[i]
+                brems[i] += o.brems[i]
+                compton[i] += o.compton[i]
+                seen[i] += o.seen[i]
                 for k in 0..<4 { orders[k][i] += o.orders[k][i] }
             }
 
-            overflow += o.overflow; emitted += o.emitted; swallowed += o.swallowed
+            overflow += o.overflow
+            emitted += o.emitted
+            swallowed += o.swallowed
 
-            for k in 0..<4 { orderPhotons[k] += o.orderPhotons[k]; orderEnergy[k] += o.orderEnergy[k] }
+            for k in 0..<4 {
+                orderPhotons[k] += o.orderPhotons[k]
+                orderEnergy[k] += o.orderEnergy[k]
+            }
         }
 
         /// (The tallies hold energy per bin until `finish` divides by the bins' widths.)
         mutating func finish() {
             for i in 0..<nu.count {
                 let w = nu[i] * Comptonization.binWidth
-                synch[i] /= w; brems[i] /= w; compton[i] /= w; seen[i] /= w
 
+                synch[i] /= w
+                brems[i] /= w
+                compton[i] /= w
+                seen[i] /= w
                 for k in 0..<4 { orders[k][i] /= w }
             }
         }
@@ -369,7 +385,6 @@ public enum Comptonization {
 
             for i in 0..<nu.count {
                 let lo = max(nu[i] / h, n1), hi = min(nu[i] * h, n2)
-
                 if hi > lo { s += t[i] * (hi - lo) }
             }
 
@@ -392,7 +407,6 @@ public enum Comptonization {
 
         /// Print how long each part of the solve took
         public var printTimings = false
-
         public init() {}
     }
 
@@ -401,8 +415,15 @@ public enum Comptonization {
     @inline(__always) static func coeffs(_ c: Cell, eps: Double, nu: Double, synch: Bool, L: Double) -> (s: Double, a: Double, s0: Double) {
         var s0 = 0.0, s1 = 0.0, a = 0.0
 
-        if c.n0 > 0 { s0 = c.n0 * sigmaT * hotCross(eps: eps, theta: c.th0) * L; if synch { a += synchAlphaAny(n: c.n0, b: c.b0, theta: c.th0, kappa: c.k0, w: c.w0, nu: nu) * L } }
-        if c.n1 > 0 { s1 = c.n1 * sigmaT * hotCross(eps: eps, theta: c.th1) * L; if synch { a += synchAlphaAny(n: c.n1, b: c.b1, theta: c.th1, kappa: c.k1, w: c.w1, nu: nu) * L } }
+        if c.n0 > 0 {
+            s0 = c.n0 * sigmaT * hotCross(eps: eps, theta: c.th0) * L
+            if synch { a += synchAlphaAny(n: c.n0, b: c.b0, theta: c.th0, kappa: c.k0, w: c.w0, nu: nu) * L }
+        }
+
+        if c.n1 > 0 {
+            s1 = c.n1 * sigmaT * hotCross(eps: eps, theta: c.th1) * L
+            if synch { a += synchAlphaAny(n: c.n1, b: c.b1, theta: c.th1, kappa: c.k1, w: c.w1, nu: nu) * L }
+        }
 
         return (s0 + s1, a, s0)
     }
@@ -442,7 +463,6 @@ public enum Comptonization {
         if theta < 0.08 || n <= 0 || b <= 0 { return 0 }
 
         let nuc = e * b / (2 * Double.pi * me * c), x = 2 * nu / (3 * nuc * theta * theta)
-
         if x > 1e4 { return 0 }
 
         return n * e * e * synchM(x) / (2 * 3.0.squareRoot() * c * nu * theta * me * Synchrotron.k2(1 / theta))
@@ -456,11 +476,9 @@ public enum Comptonization {
                                        _ captured: inout Bool) -> (ds: Double, xm: SIMD3<Double>)? {
         let x = x0 + s * d, r2 = (x * x).sum(), xd = (x * d).sum()
         let disc = xd * xd - (r2 - m.rOut * m.rOut)
-
         if disc <= 0 { return nil }
 
         let sx = -xd + disc.squareRoot()   // (to the outer sphere)
-
         if sx <= 1e-9 * m.rOut { return nil }
 
         var ds = max(m.stepFrac * r2.squareRoot(), m.minStep)
@@ -470,7 +488,10 @@ public enum Comptonization {
 
         let xm = x + 0.5 * ds * d
 
-        if (xm * xm).sum() < m.rIn * m.rIn { captured = true; return nil }
+        if (xm * xm).sum() < m.rIn * m.rIn {
+            captured = true
+            return nil
+        }
 
         return (ds, xm)
     }
@@ -485,7 +506,6 @@ public enum Comptonization {
             // scatter at x off one of its components, chosen by its share of the scattering
             let cl = m.cell(x)
             let w0 = cl.n0 > 0 ? cl.n0 * hotCross(eps: eps, theta: cl.th0) : 0, w1 = cl.n1 > 0 ? cl.n1 * hotCross(eps: eps, theta: cl.th1) : 0
-
             if w0 + w1 <= 0 { return }
 
             let first = g.next() * (w0 + w1) < w0, th = first ? cl.th0 : cl.th1, kk = first ? cl.k0 : cl.k1, kw = first ? cl.w0 : cl.w1
@@ -495,7 +515,6 @@ public enum Comptonization {
 
             if w > 2 {
                 let n = min(Int(w), 64)
-
                 for _ in 0..<n { chain(m, x: x, d: d, eps: eps, photons: N / Double(n), order: order, maxOrders: maxOrders, target: target * max(1, w / Double(2 * n)), &g, &out) }
 
                 return
@@ -519,15 +538,14 @@ public enum Comptonization {
                     if dt > 0 {
                         let cc = exp(-T) * (k.s / (k.s + k.a)) * -expm1(-dt)
                         S += cc
-
                         if cc > 0 && g.next() * S < cc { next = x + (s + g.next() * ds) * d }
 
                         T += dt
                     }
                 }
 
-                s += ds; prev = ds
-
+                s += ds
+                prev = ds
                 if T > 50 { break }
             }
 
@@ -535,14 +553,18 @@ public enum Comptonization {
 
             if captured { out.swallowed += E * exp(-T) }
             else {
-                out.orderPhotons[min(order, 4) - 1] += N * exp(-T); out.orderEnergy[min(order, 4) - 1] += E * exp(-T)
+                out.orderPhotons[min(order, 4) - 1] += N * exp(-T)
+                out.orderEnergy[min(order, 4) - 1] += E * exp(-T)
 
-                if let b = bin(nu: nu) { out.compton[b] += E * exp(-T); out.orders[min(order, 4) - 1][b] += E * exp(-T) }
+                if let b = bin(nu: nu) {
+                    out.compton[b] += E * exp(-T)
+                    out.orders[min(order, 4) - 1][b] += E * exp(-T)
+                }
                 else { out.overflow += E * exp(-T) }
             }
 
-            N *= S; x = next
-
+            N *= S
+            x = next
             if S <= 0 || N * eps < 1e-9 * E0 { return }
         }
     }
@@ -564,17 +586,16 @@ public enum Comptonization {
                 if dt > 0 {
                     let cc = exp(-T) * (k.s / (k.s + k.a)) * -expm1(-dt)
                     S += cc
-
                     if cc > 0 && g.next() * S < cc { next = x0 + (s + g.next() * ds) * d }
 
                     T += dt
                 }
 
-                s += ds; prev = ds
+                s += ds
+                prev = ds
             }
 
             out.emitted += n0 * eps * mec2
-
             if !captured, let b = bin(nu: nu0) { out.synch[b] += n0 * eps * mec2 * exp(-T) }
             if S > 0 { chain(m, x: next, d: d, eps: eps, photons: n0 * S, order: 0, maxOrders: 60, &g, &out) }
         }
@@ -620,7 +641,6 @@ public enum Comptonization {
 
         // 1. the unscattered light: rays toward an observer along n = (sin i, 0, cos i), from the far side of the medium
         var mus = (0..<o.nMu).map { (Double($0) + 0.5) / Double(o.nMu) }
-
         if let inc = o.inclination { mus.append(cos(inc * Double.pi / 180)) }
 
         let bMin = 1e-3 * m.rOut, lb = log(m.rOut / bMin)
@@ -635,7 +655,10 @@ public enum Comptonization {
                 let psi = 2 * Double.pi * (Double(ip) + 0.5) / Double(o.nPsi)
                 let p = b * (cos(psi) * e1 + sin(psi) * e2), half = max(m.rOut * m.rOut - b * b, 0).squareRoot()
 
-                for k in 0..<K { Is[k] = 0; Ib[k] = 0 }
+                for k in 0..<K {
+                    Is[k] = 0
+                    Ib[k] = 0
+                }
 
                 var s = -half
 
@@ -645,10 +668,16 @@ public enum Comptonization {
 
                     s += ds
 
-                    if (xm * xm).sum() < m.rIn * m.rIn { for k in 0..<K { Is[k] = 0; Ib[k] = 0 }; continue }   // (the hole swallows what is behind it)
+                    if (xm * xm).sum() < m.rIn * m.rIn {   // (the hole swallows what is behind it)
+                        for k in 0..<K {
+                            Is[k] = 0
+                            Ib[k] = 0
+                        }
+
+                        continue
+                    }
 
                     let cl = m.cell(xm)
-
                     if cl.n0 <= 0 && cl.n1 <= 0 { continue }
 
                     // (what synchAlpha needs of the cell, not the frequency, once a step: K₂(1/θ) was worked out four times a frequency)
@@ -661,42 +690,68 @@ public enum Comptonization {
                         var a0 = 0.0, a1 = 0.0, js = 0.0
 
                         if !anyK {
-                            a0 = sy && cl.n0 > 0 ? synchAlphaPre(p0, nu: nu) : 0; a1 = sy && cl.n1 > 0 ? synchAlphaPre(p1, nu: nu) : 0
+                            a0 = sy && cl.n0 > 0 ? synchAlphaPre(p0, nu: nu) : 0
+                            a1 = sy && cl.n1 > 0 ? synchAlphaPre(p1, nu: nu) : 0
                             js = 8 * Double.pi * (a0 * cl.th0 + a1 * cl.th1) * nu * nu * mec2 / (c * c)
                         } else if sy {   // (κ electrons in the cell: their own j and α, not Kirchhoff's)
-                            if cl.n0 > 0 { let q = synchJA(p0, kp0, theta: cl.th0, nu: nu); a0 = q.a; js += q.j4 }
-                            if cl.n1 > 0 { let q = synchJA(p1, kp1, theta: cl.th1, nu: nu); a1 = q.a; js += q.j4 }
+                            if cl.n0 > 0 {
+                                let q = synchJA(p0, kp0, theta: cl.th0, nu: nu)
+
+                                a0 = q.a
+                                js += q.j4
+                            }
+
+                            if cl.n1 > 0 {
+                                let q = synchJA(p1, kp1, theta: cl.th1, nu: nu)
+
+                                a1 = q.a
+                                js += q.j4
+                            }
                         }
 
                         var em = (syn: js, br: 0.0)
 
-                        if m.bremsstrahlung { if cl.n0 > 0 { em.br += bremsEmissivity(n: cl.n0, theta: cl.th0, nu: nu) }; if cl.n1 > 0 { em.br += bremsEmissivity(n: cl.n1, theta: cl.th1, nu: nu) } }
+                        if m.bremsstrahlung {
+                            if cl.n0 > 0 { em.br += bremsEmissivity(n: cl.n0, theta: cl.th0, nu: nu) }
+                            if cl.n1 > 0 { em.br += bremsEmissivity(n: cl.n1, theta: cl.th1, nu: nu) }
+                        }
 
                         let sc = (cl.n0 > 0 ? cl.n0 * sigmaT * hotCross(eps: epss[k], theta: cl.th0) : 0) + (cl.n1 > 0 ? cl.n1 * sigmaT * hotCross(eps: epss[k], theta: cl.th1) : 0)
                         let cf = (s: sc * L, a: (a0 + a1) * L)
                         let kap = cf.s + cf.a, dt = kap * ds
 
                         if dt < 1e-6 {
-                            Is[k] = Is[k] * (1 - dt) + em.syn / (4 * Double.pi) * ds * L; Ib[k] = Ib[k] * (1 - dt) + em.br / (4 * Double.pi) * ds * L
+                            Is[k] = Is[k] * (1 - dt) + em.syn / (4 * Double.pi) * ds * L
+                            Ib[k] = Ib[k] * (1 - dt) + em.br / (4 * Double.pi) * ds * L
                         } else {
                             let a = exp(-dt), f = -expm1(-dt) / kap * L / (4 * Double.pi)
-                            Is[k] = Is[k] * a + em.syn * f; Ib[k] = Ib[k] * a + em.br * f
+
+                            Is[k] = Is[k] * a + em.syn * f
+                            Ib[k] = Ib[k] * a + em.br * f
                         }
                     }
                 }
 
-                for k in 0..<K { sy[k] += Is[k] * dA; br[k] += Ib[k] * dA }
+                for k in 0..<K {
+                    sy[k] += Is[k] * dA
+                    br[k] += Ib[k] * dA
+                }
             }
 
             var out = Spectrum()
 
             if im < o.nMu {   // L_ν = ∫₀¹ dμ 4π ∫ I dA, as energy per bin
-                for k in 0..<K { out.synch[k] = 4 * Double.pi * sy[k] / Double(o.nMu) * dnu[k]; out.brems[k] = 4 * Double.pi * br[k] / Double(o.nMu) * dnu[k] }
+                for k in 0..<K {
+                    out.synch[k] = 4 * Double.pi * sy[k] / Double(o.nMu) * dnu[k]
+                    out.brems[k] = 4 * Double.pi * br[k] / Double(o.nMu) * dnu[k]
+                }
             } else {
                 for k in 0..<K { out.seen[k] = 4 * Double.pi * (sy[k] + br[k]) * dnu[k] }
             }
 
-            lock.lock(); total.add(out); lock.unlock()
+            lock.lock()
+            total.add(out)
+            lock.unlock()
         }
 
         // 2. the scattered light. Every seed ray is marched; what each of its frequencies would scatter, E = L S (1 + ⟨Δε/ε⟩) by
@@ -709,7 +764,8 @@ public enum Comptonization {
         var sumE = 0.0
 
         for pass in 0..<2 {
-            let tP = Date(); defer { if timing { print(String(format: "sed pass %d: %.2f s", pass, Date().timeIntervalSince(tP))) } }
+            let tP = Date()
+            defer { if timing { print(String(format: "sed pass %d: %.2f s", pass, Date().timeIntervalSince(tP))) } }
             let e0 = sumE / Double(o.packets)
 
             DispatchQueue.concurrentPerform(iterations: chunks) { (ci: Int) -> Void in
@@ -731,7 +787,6 @@ public enum Comptonization {
                     let vol: Double = 4 * Double.pi / 3 * (rb3 - ra3) * (ca - cb) * L3
                     let x0 = SIMD3<Double>(r * (1 - ct * ct).squareRoot(), 0, r * ct)
                     let cl = m.cell(x0)
-
                     if cl.n0 <= 0 && cl.n1 <= 0 { continue }
 
                     // what it emits into each direction, erg/s in each bin
@@ -740,18 +795,19 @@ public enum Comptonization {
                     for k in 0..<K {
                         let em = emission(cl, nu: nus[k], m)
                         Lk[k] = (em.syn + em.br) * vol * dnu[k] / Double(o.nDir)
-
                         if Lk[k] > 0 { kMax = k + 1 }
                         if pass == 1 { out.emitted += Lk[k] * Double(o.nDir) }
                     }
-
                     if kMax == 0 { continue }
 
                     for id in 0..<o.nDir {
                         let mu = -1 + 2 * (Double(id) + g.next()) / Double(o.nDir), ph = 2 * Double.pi * g.next(), st = max(1 - mu * mu, 0).squareRoot()
                         let d = SIMD3<Double>(st * cos(ph), st * sin(ph), mu)
 
-                        for k in 0..<kMax { T[k] = 0; S[k] = 0 }
+                        for k in 0..<kMax {
+                            T[k] = 0
+                            S[k] = 0
+                        }
 
                         var s = 0.0, prev = 0.0, captured = false
 
@@ -767,19 +823,18 @@ public enum Comptonization {
                                     let ab = sy ? (c2.n0 > 0 ? (kq0.map { Kappa.alpha($0, nu: nus[k]) } ?? synchAlphaPre(q0, nu: nus[k])) : 0)
                                                 + (c2.n1 > 0 ? (kq1.map { Kappa.alpha($0, nu: nus[k]) } ?? synchAlphaPre(q1, nu: nus[k])) : 0) : 0
                                     let cf = (s: sc * L, a: ab * L), dt = (cf.s + cf.a) * ds
-
                                     if dt <= 0 { continue }
 
                                     let cc = exp(-T[k]) * (cf.s / (cf.s + cf.a)) * -expm1(-dt)
                                     S[k] += cc
-
                                     if cc > 0 && g.next() * S[k] < cc { next[k] = x0 + (s + g.next() * ds) * d }
 
                                     T[k] += dt
                                 }
                             }
 
-                            s += ds; prev = ds
+                            s += ds
+                            prev = ds
                         }
 
                         for k in 0..<kMax where Lk[k] > 0 {
@@ -789,21 +844,25 @@ public enum Comptonization {
                             let c3 = m.cell(next[k]), th = c3.n0 >= c3.n1 ? c3.th0 : c3.th1
                             let E = Lk[k] * S[k] * (1 + meanGain(theta: th))
 
-                            if pass == 0 { mySum += E; continue }
+                            if pass == 0 {
+                                mySum += E
+                                continue
+                            }
 
                             // E/E₀ packets: a whole number of them, or one with that chance
                             let want = E / e0, n = want >= 1 ? min(Int(want.rounded()), 4096) : (g.next() < want ? 1 : 0)
-
                             if n == 0 { continue }
 
                             let N = Lk[k] / (h * nus[k]) * S[k] / (want >= 1 ? Double(n) : want)
-
                             for _ in 0..<n { chain(m, x: next[k], d: d, eps: epss[k], photons: N, order: 0, maxOrders: o.maxOrders, target: 2 * e0, &g, &out) }
                         }
                     }
                 }
 
-                lock.lock(); total.add(out); sumE += pass == 0 ? 16 * mySum : mySum; lock.unlock()
+                lock.lock()
+                total.add(out)
+                sumE += pass == 0 ? 16 * mySum : mySum
+                lock.unlock()
             }
         }
 
@@ -834,12 +893,14 @@ public enum Comptonization {
                     jet: Double, hotOut: Double = .infinity, rMax: Double = 60, mSun: Double) {
             (self.ne0, self.h, self.beta0, self.rHigh, self.rLow, self.a, self.q, self.jet) = (ne0, h, beta0, rHigh, rLow, a, q, jet)
             (self.hotOut, self.rMax, self.mSun) = (hotOut, rMax, mSun)
-            rh = Kerr.horizon(a: a, q: q); rin = Kerr.isco(a: a, q: q)
+            rh = Kerr.horizon(a: a, q: q)
+            rin = Kerr.isco(a: a, q: q)
             (ei, li) = Kerr.circularEL(rin, a: a, q: q)
         }
 
         static func smooth(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
-            let t = min(max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t)
+            let t = min(max((x - e0) / (e1 - e0), 0), 1)
+            return t * t * (3 - 2 * t)
         }
 
         func thermal(n: Double, beta: Double, r: Double) -> (theta: Double, b: Double) {
@@ -850,7 +911,6 @@ public enum Comptonization {
         public func cell(_ x: SIMD3<Double>) -> Cell {
             var out = Cell()
             let r = (x * x).sum().squareRoot()
-
             if r < rh * 1.01 || r > rMax { return out }
 
             let z = abs(x.z), s = x.z / (h * r), rw = 1.6 * rh * (1 + z / rh).squareRoot(), rc = max(r * r - z * z, 0).squareRoot()
@@ -869,7 +929,6 @@ public enum Comptonization {
                 }
 
                 (out.n0, out.th0, out.b0) = (n, tb.theta, tb.b)
-
                 if let km = kappa, !km.jetOnly, let el = km.electrons(n: n, theta: tb.theta, b: tb.b, beta: beta, r: r) { (out.k0, out.w0) = el }
             }
 
@@ -877,8 +936,8 @@ public enum Comptonization {
                 let w = (rc - rw) / (0.3 * rw), ns = jet * 0.02 * ne0 / (r * r) * exp(-0.5 * w * w)
 
                 if ns > 0 {
-                    let tb = thermal(n: ns, beta: 0.1, r: r); (out.n1, out.th1, out.b1) = (ns, tb.theta, tb.b)
-
+                    let tb = thermal(n: ns, beta: 0.1, r: r)
+                    (out.n1, out.th1, out.b1) = (ns, tb.theta, tb.b)
                     if let km = kappa, let el = km.electrons(n: ns, theta: tb.theta, b: tb.b, beta: 0.1, r: r) { (out.k1, out.w1) = el }
                 }
             }
@@ -890,7 +949,8 @@ public enum Comptonization {
             let f = self
             var m = Medium(rIn: rh, rOut: rMax, lengthCm: Synchrotron.rgSun * mSun) { f.cell($0) }
 
-            m.stepFrac = 0.04; m.minStep = 0.02
+            m.stepFrac = 0.04
+            m.minStep = 0.02
             return m
         }
 
@@ -898,7 +958,12 @@ public enum Comptonization {
         public var midplaneTau: Double {
             var t = 0.0, r = rh * 1.01
 
-            while r < rMax { let c = cell(SIMD3(r, 0, 0)), dr = 0.01 * r; t += (c.n0 + c.n1) * sigmaT * dr * Synchrotron.rgSun * mSun; r += dr }
+            while r < rMax {
+                let c = cell(SIMD3(r, 0, 0)), dr = 0.01 * r
+
+                t += (c.n0 + c.n1) * sigmaT * dr * Synchrotron.rgSun * mSun
+                r += dr
+            }
 
             return t
         }
@@ -949,7 +1014,6 @@ extension Comptonization {
         public static func aHi(_ k: Double, w: Double) -> Double {
             pow(Double.pi, 1.5) / 3 * (k - 2) * (k - 1) * k / pow(w * k, 3) * (2 * tgamma(2 + k / 2) / (2 + k) - 1) * (pow(3 / k, 19.0 / 4) + 0.6)
         }
-
         public static func xA(_ k: Double) -> Double { pow(-1.75 + 1.6 * k, -43.0 / 50) }
 
         /// ₂F₁(a, b; c; z) by its series (|z| < 1)
@@ -961,7 +1025,6 @@ extension Comptonization {
 
                 t *= (a + d) * (b + d) / ((c + d) * (d + 1)) * z
                 s += t
-
                 if abs(t) < 1e-16 * abs(s) && n > 2 { break }
             }
 
@@ -974,7 +1037,6 @@ extension Comptonization {
         /// ₂F₁(κ + 1, 1; 7/3; 1/(1 + κw)), T₁ = Γ(c)Γ(⁴⁄₃)/Γ(b), T₂ = Γ(c)Γ(−⁴⁄₃)/(Γ(a)Γ(−⅓)).
         public static func lowCore(_ k: Double, w: Double, transform: Bool? = nil) -> Double {
             let K = k * w, a = k - 1.0 / 3, b = k + 1, c = k + 2.0 / 3
-
             if !(transform ?? (K >= 0.5)) { return pow(K, k - 10.0 / 3) * hyp2f1Series(a, b, c, -K) }
 
             let t1 = exp(lgamma(c) - lgamma(b)) * tgamma(4.0 / 3)
@@ -994,7 +1056,6 @@ extension Comptonization {
             let lo = aLo(k, w: w), r = lo / aHi(k, w: w) * pow(x, (3 * k - 1) / 6), xa = xA(k)
             return lo * pow(x, -2.0 / 3) * pow(1 + pow(r, xa), -1 / xa)
         }
-
         static func nuc(_ b: Double) -> Double { e * b / (2 * Double.pi * me * c) }
 
         /// j_ν (erg s⁻¹ cm⁻³ Hz⁻¹ sr⁻¹) and α_ν (cm⁻¹) at angle θ to the field (Pandya et al. 2016 eqs. 29–30)
@@ -1022,28 +1083,37 @@ extension Comptonization {
                 for _ in 0..<100 {
                     var p0 = 1.0, p1 = z
 
-                    for k in 2...n { let p2 = ((2 * Double(k) - 1) * z * p1 - (Double(k) - 1) * p0) / Double(k); p0 = p1; p1 = p2 }
+                    for k in 2...n {
+                        let p2 = ((2 * Double(k) - 1) * z * p1 - (Double(k) - 1) * p0) / Double(k)
+
+                        p0 = p1
+                        p1 = p2
+                    }
 
                     dp = Double(n) * (z * p1 - p0) / (z * z - 1)
-                    let dz = p1 / dp; z -= dz
-
+                    let dz = p1 / dp
+                    z -= dz
                     if abs(dz) < 1e-15 { break }
                 }
 
                 let th = Double.pi / 4 * (z + 1), s = sin(th)
-                x.append(s); w.append(Double.pi / 4 * 2 / ((1 - z * z) * dp * dp) * s)
+
+                x.append(s)
+                w.append(Double.pi / 4 * 2 / ((1 - z * z) * dp * dp) * s)
             }
 
             return (x, w)
         }()
 
-        static func gFunc(_ v: Double, _ k: Double) -> Double { let xa = xA(k); return pow(v, -2.0 / 3) * pow(1 + pow(v, xa * (3 * k - 1) / 6), -1 / xa) }
+        static func gFunc(_ v: Double, _ k: Double) -> Double {
+            let xa = xA(k)
+            return pow(v, -2.0 / 3) * pow(1 + pow(v, xa * (3 * k - 1) / 6), -1 / xa)
+        }
 
         /// The averages by quadrature (what the tables hold)
         public static func jAvgExact(y: Double, kappa k: Double) -> Double {
             let (s, w) = thetaNodes
             var t = 0.0
-
             for i in 0..<s.count { t += w[i] * J(x: y / s[i], sinTheta: s[i], kappa: k) }
 
             return t
@@ -1052,7 +1122,6 @@ extension Comptonization {
         public static func gAvgExact(u: Double, kappa k: Double) -> Double {
             let (s, w) = thetaNodes
             var t = 0.0
-
             for i in 0..<s.count { t += w[i] * gFunc(u / s[i], k) }
 
             return t
@@ -1063,10 +1132,19 @@ extension Comptonization {
             // when copy-on-write split tg from tj mid-race it crashed: "initialize overlapping range")
             let bj = UnsafeMutableBufferPointer<Double>.allocate(capacity: tNK * tNL), bg = UnsafeMutableBufferPointer<Double>.allocate(capacity: tNK * tNL)
 
-            defer { bj.deallocate(); bg.deallocate() }
+            defer {
+                bj.deallocate()
+                bg.deallocate()
+            }
+
             DispatchQueue.concurrentPerform(iterations: tNK) { ik in
                 let k = tK0 + Double(ik) * tDK
-                for il in 0..<tNL { let y = pow(10, tL0 + Double(il) * tDL); bj[ik * tNL + il] = log(jAvgExact(y: y, kappa: k)); bg[ik * tNL + il] = log(gAvgExact(u: y, kappa: k)) }
+                for il in 0..<tNL {
+                    let y = pow(10, tL0 + Double(il) * tDL)
+
+                    bj[ik * tNL + il] = log(jAvgExact(y: y, kappa: k))
+                    bg[ik * tNL + il] = log(gAvgExact(u: y, kappa: k))
+                }
             }
 
             return (Array(bj), Array(bg))
@@ -1077,8 +1155,15 @@ extension Comptonization {
             let fk = min(max((k - tK0) / tDK, 0), Double(tNK - 1) - 1e-9), ik = Int(fk), ak = fk - Double(ik)
             var fl = (ly - tL0) / tDL, extra = 0.0
 
-            if fl < 0 { extra = lo * fl * tDL * M_LN10; fl = 0 }
-            if fl > Double(tNL - 1) { extra = hi * (fl - Double(tNL - 1)) * tDL * M_LN10; fl = Double(tNL - 1) - 1e-9 }
+            if fl < 0 {
+                extra = lo * fl * tDL * M_LN10
+                fl = 0
+            }
+
+            if fl > Double(tNL - 1) {
+                extra = hi * (fl - Double(tNL - 1)) * tDL * M_LN10
+                fl = Double(tNL - 1) - 1e-9
+            }
 
             let il = min(Int(fl), tNL - 2), al = fl - Double(il)
             return t.withUnsafeBufferPointer { b in
@@ -1117,7 +1202,6 @@ extension Comptonization {
 
             for _ in 0..<1_000_000 {
                 let u = pow(g.open(), -1 / (k - 2)) - 1, t = K * u
-
                 if g.next() * m2 * (1 + u) * (1 + u) < (1 + t) * (t * (t + 2)).squareRoot() { return 1 + t }
             }
 
@@ -1133,7 +1217,8 @@ extension Comptonization {
                 let t = exp(l0 + (Double(i) + 0.5) / Double(n) * (l1 - l0))
                 let f = (1 + t) * (t * (t + 2)).squareRoot() * exp(-(k + 1) * log1p(t / K)) * t
 
-                s0 += f; s1 += f * (1 + t)
+                s0 += f
+                s1 += f * (1 + t)
             }
 
             return s1 / s0
@@ -1148,14 +1233,12 @@ extension Comptonization {
 
         /// false: the flow and the jet sheath (Davelaar et al. 2019: "disk and jet sheath"); true: the jet sheath only (Fromm et al. 2022)
         public var jetOnly: Bool
-
         public init(eps: Double = 0, rInj: Double = 10, jetOnly: Bool = false) { (self.eps, self.rInj, self.jetOnly) = (eps, rInj, jetOnly) }
 
         /// (κ, w) for electrons of density n, Θ_e, field B, plasma β at r; nil where they stay thermal (κ outside 3 … 8)
         public func electrons(n: Double, theta: Double, b: Double, beta: Double, r: Double) -> (k: Double, w: Double)? {
             let sigma = b * b / (4 * Double.pi * n * Synchrotron.mp * Comptonization.c * Comptonization.c)
             let k = Kappa.ball(sigma: sigma, beta: beta)
-
             if !(k > Kappa.kMin && k <= Kappa.kMax) { return nil }
 
             return (k, Kappa.width(kappa: k, thetaE: theta, sigma: sigma, eps: eps, r: r, rInj: rInj))

@@ -13,7 +13,8 @@ final class AccretionTests: XCTestCase {
     func testThinDiscWhenFedFast() {
         let s = Accretion.state(supply: 1, mSun: 1e8, a: 0.9)
 
-        XCTAssertTrue(s.thinDisc); XCTAssertFalse(s.hotFlow)
+        XCTAssertTrue(s.thinDisc)
+        XCTAssertFalse(s.hotFlow)
         XCTAssertEqual(s.truncation, Kerr.isco(a: 0.9), accuracy: 1e-9)
         XCTAssertEqual(s.efficiency, Kerr.efficiency(a: 0.9, j: 0), accuracy: 1e-12)   // Novikov–Thorne: 15.6% at a = 0.9
         XCTAssertEqual(s.efficiency, 0.156, accuracy: 0.002)
@@ -40,8 +41,9 @@ final class AccretionTests: XCTestCase {
 
         for e in stride(from: -2.5, through: -7.0, by: -0.5) {
             let s = Accretion.state(supply: pow(10, e), mSun: 10, a: 0.5)
-            XCTAssertGreaterThanOrEqual(s.truncation, last); last = s.truncation
 
+            XCTAssertGreaterThanOrEqual(s.truncation, last)
+            last = s.truncation
             if s.hotFlow { XCTAssertLessThan(s.efficiency, Kerr.efficiency(a: 0.5, j: 0)) }   // a hot flow wastes its heat
         }
 
@@ -120,7 +122,9 @@ final class AccretionTests: XCTestCase {
         XCTAssertEqual(Accretion.coronaFraction(eddington: 0.05), log(2000.0) / log(5.0) / (7.51 * 2), accuracy: 1e-12)   // (λ = b: K_X = 2a)
         let f = [0.01, 0.1, 1].map { Accretion.coronaFraction(eddington: $0) }
 
-        XCTAssertEqual(f[0], 0.46, accuracy: 0.01); XCTAssertEqual(f[1], 0.25, accuracy: 0.01); XCTAssertEqual(f[2], 0.087, accuracy: 0.005)
+        XCTAssertEqual(f[0], 0.46, accuracy: 0.01)
+        XCTAssertEqual(f[1], 0.25, accuracy: 0.01)
+        XCTAssertEqual(f[2], 0.087, accuracy: 0.005)
         XCTAssertGreaterThan(Accretion.coronaHeating(eddington: 0.01), Accretion.coronaHeating(eddington: 1))
         print(String(format: "corona heats the disc: %.0f%% at λ 0.01, %.0f%% at 0.1, %.0f%% at 1", 100 * Accretion.coronaHeating(eddington: 0.01), 100 * Accretion.coronaHeating(eddington: 0.1), 100 * Accretion.coronaHeating(eddington: 1)))
     }

@@ -9,14 +9,34 @@ extension Settings {
         var l = self
         let cam = Sources.camera(src, eht: true)
 
-        l.spin = src.spin.v; l.charge = 0; l.mass = src.mass.v; l.fov = cam.fov; l.roll = 0; l.supply = 0
+        l.spin = src.spin.v
+        l.charge = 0
+        l.mass = src.mass.v
+        l.fov = cam.fov
+        l.roll = 0
+        l.supply = 0
 
         // what the source doesn't measure goes back to the defaults, not whatever was set before (after 3C 273, a 0.3-thick disc out
         // to 1000 M, the 3-D gas and full magnetic flux carried over and buried the small holes in white)
-        let d = Settings(); l.height = d.height; l.profile = false; l.edge = d.edge; l.depth = d.depth; l.torque = d.torque; l.flux = src.flux; l.deep = false; l.fieldLines = false;
+        let d = Settings()
+
+        l.height = d.height
+        l.profile = false
+        l.edge = d.edge
+        l.depth = d.depth
+        l.torque = d.torque
+        l.flux = src.flux
+        l.deep = false
+        l.fieldLines = false
 
         if src.disk == 3 {
-            l.hot = true; l.hotMass = src.mass.v; l.ne0 = src.ne0; l.rHigh = src.rHigh; l.beta0 = src.beta0; l.jet = src.jet; l.nu = 2.3e11
+            l.hot = true
+            l.hotMass = src.mass.v
+            l.ne0 = src.ne0
+            l.rHigh = src.rHigh
+            l.beta0 = src.beta0
+            l.jet = src.jet
+            l.nu = 2.3e11
 
             // white at the ring's measured brightness temperature, T_b = S c² / (2 k ν² Ω), from the EHT's total 230 GHz flux and a ring
             // about a third as wide as it is across: M87* 0.5 Jy, 42 µas (2019 paper IV) → 8×10⁹ K; Sgr A* 2.4 Jy, 51.8 µas (2022 paper III)
@@ -25,7 +45,9 @@ extension Settings {
             l.fed = [src.mdot.v, src.mass.v, l.light]
         } else {
             l.fed = []
-            l.hot = false; l.light = src.mdot.v; l.fcol = src.fcol
+            l.hot = false
+            l.light = src.mdot.v
+            l.fcol = src.fcol
             l.exposure = 0.5   // (a small disc against black sky: the auto-exposure meters on the frame and would burn it white)
 
             if src.disk == 1 {
@@ -38,10 +60,18 @@ extension Settings {
                 l.edge = 1000
 
                 let shape = Settings.thinShape(mdot: src.mdot.v / Kerr.efficiency(a: l.spin, q: 0, j: 0), a: l.spin, q: 0, j: 0, alpha: l.alpha)
-                l.height = shape.height; l.depth = shape.depth; l.profile = true   // (H is about constant, so H/R falls outwards)
+
+                // (H is about constant, so H/R falls outwards)
+                l.height = shape.height
+                l.depth = shape.depth
+                l.profile = true
             }
 
-            if src.disk == 0 { l.depth = 0; l.light = 1e-12; l.deep = false }   // (and no 3-D gas: there is none to simulate)   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
+            if src.disk == 0 {   // (and no 3-D gas: there is none to simulate)   // nothing falling in: no gas to see (left as it was, the auto-exposure brightens a dark disc)
+                l.depth = 0
+                l.light = 1e-12
+                l.deep = false
+            }
         }
 
         return (l.sane, Flight(dist: cam.r, tilt: .pi / 2 - cam.incl * .pi / 180))
@@ -56,8 +86,21 @@ extension Settings {
     func quasarTemplate() -> (Settings, Flight) {
         var l = self
 
-        l.mass = 1e9; l.spin = 0.9; l.charge = 0; l.supply = 5; l.fed = []; l.flux = 120; l.edge = 1000; l.profile = false
-        l.hot = false; l.depth = 40; l.fov = 60; l.roll = 0; l.fieldLines = false   // (no diagnostic overlays)
+        l.mass = 1e9
+        l.spin = 0.9
+        l.charge = 0
+        l.supply = 5
+        l.fed = []
+        l.flux = 120
+        l.edge = 1000
+        l.profile = false
+
+        // (no diagnostic overlays)
+        l.hot = false
+        l.depth = 40
+        l.fov = 60
+        l.roll = 0
+        l.fieldLines = false
         return (l.sane, Flight(dist: 1400, tilt: 20 * .pi / 180))
     }
 
@@ -73,7 +116,13 @@ extension Settings {
     func gargantua() -> (Settings, Flight) {
         var l = self, d = Settings()
 
-        l.mass = 1e8; l.spin = Settings.maxSpin; l.charge = 0; l.supply = 0; l.fed = []; l.flux = 0; l.hot = false
+        l.mass = 1e8
+        l.spin = Settings.maxSpin
+        l.charge = 0
+        l.supply = 0
+        l.fed = []
+        l.flux = 0
+        l.hot = false
         l.torque = d.torque
 
         // as much light as the film's disc gives: 4500 K throughout, both faces, from the innermost stable orbit out to 18.70 M (the
@@ -81,13 +130,25 @@ extension Settings {
         let rg = 1.476625e5 * l.mass, rIn = Kerr.isco(a: l.spin, q: 0), rOut = 18.70
 
         l.light = 2 * .pi * (rOut * rOut - rIn * rIn) * rg * rg * 5.6704e-5 * pow(4500, 4) / Accretion.eddingtonLuminosity(mSun: l.mass)
-        l.fcol = d.fcol; l.returning = d.returning
+        l.fcol = d.fcol
+        l.returning = d.returning
 
         let shape = Settings.thinShape(mdot: l.light / Kerr.efficiency(a: l.spin, q: 0, j: l.torque), a: l.spin, q: 0, j: l.torque, alpha: l.alpha)
 
-        l.height = shape.height; l.depth = shape.depth; l.profile = true; l.edge = 18   // (about as far as the film's reaches)
-        l.contrast = d.contrast; l.grain = d.grain; l.swell = d.swell; l.fray = d.fray
-        l.deep = false; l.fieldLines = false; l.roll = 0.1; l.fov = 80; l.exposure = d.exposure
+        // (about as far as the film's reaches)
+        l.height = shape.height
+        l.depth = shape.depth
+        l.profile = true
+        l.edge = 18
+        l.contrast = d.contrast
+        l.grain = d.grain
+        l.swell = d.swell
+        l.fray = d.fray
+        l.deep = false
+        l.fieldLines = false
+        l.roll = 0.1
+        l.fov = 80
+        l.exposure = d.exposure
         return (l.sane, Flight(dist: 22, tilt: 0.15))
     }
 
@@ -100,11 +161,25 @@ extension Settings {
     /// the radio lobes they inflate, 7×10⁴³–4×10⁴⁴ erg/s, ~1.6×10⁴⁴ (Punsly & Kharb 2016).
     func quasar3C273() -> (Settings, Flight) {
         var l = self
-        l.mass = 2.6e8; l.spin = 0.9; l.charge = 0; l.fed = []; l.flux = 0; l.edge = 1000; l.profile = false; l.torque = Settings().torque
+
+        l.mass = 2.6e8
+        l.spin = 0.9
+        l.charge = 0
+        l.fed = []
+        l.flux = 0
+        l.edge = 1000
+        l.profile = false
+        l.torque = Settings().torque
+
         let eta = Kerr.efficiency(a: l.spin, q: 0, j: l.torque)
 
         l.supply = 1e47 / (eta * 2.997_924_58e10 * 2.997_924_58e10) / 1.989e33 * 3.156e7   // g/s → Suns a year
-        l.hot = false; l.fov = 60; l.roll = 0; l.fieldLines = false; l.deep = false; l.exposure = 0.5
+        l.hot = false
+        l.fov = 60
+        l.roll = 0
+        l.fieldLines = false
+        l.deep = false
+        l.exposure = 0.5
         l = l.sane   // (the disc's thickness, opacity and edge, from the supply)
         l.flux = Settings.flux(forJetPower: 1.6e44, l)
         return (l.sane, Flight(dist: 3000, tilt: (90 - 12) * .pi / 180))   // (along our line of sight: the inner disc and its fall-off)
@@ -113,9 +188,9 @@ extension Settings {
     /// The magnetic flux the gas must carry for the jets to have `power` erg/s (Blandford–Znajek, KerrPhysics Jet: P ∝ φ² below
     /// the arrested limit), given how much of it reaches the hole
     static func flux(forJetPower power: Double, _ s: Settings) -> Double {
-        var one = s; one.flux = 1
+        var one = s
+        one.flux = 1
         let reach = one.holeFlux, p1 = Jet.power(supply: s.supply, a: s.spin, q: s.charge, flux: 1)
-
         guard reach > 0, p1 > 0 else { return 0 }
 
         return min((power / p1).squareRoot() / reach, 50)

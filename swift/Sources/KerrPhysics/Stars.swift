@@ -46,7 +46,6 @@ public enum Stars {
     /// false stores ln flux itself (relative to a magnitude-6 star), and skips a Planck integral per star.
     public static func build(catalog: Data, perLuminance: Bool = true) throws -> StarGrid {
         let bytes = [UInt8](catalog)
-
         guard bytes.count >= 4 else { throw CatalogError.truncated(expected: 4, actual: bytes.count) }
 
         let u32 = { (o: Int) -> UInt32 in
@@ -54,7 +53,6 @@ public enum Stars {
         }
 
         let n = Int(u32(0))
-
         guard bytes.count >= 4 + n * 16 else { throw CatalogError.truncated(expected: 4 + n * 16, actual: bytes.count) }
 
         let rd = { (i: Int, k: Int) -> Double in Double(Float(bitPattern: u32(4 + (i * 4 + k) * 4))) }
@@ -77,7 +75,6 @@ public enum Stars {
             for face in 0..<6 {
                 let (ax, sign) = (face / 2, face % 2 == 0 ? 1.0 : -1.0)
                 let m = d[ax] * sign
-
                 if m < 0.45 { continue }
 
                 let fu = (d[(ax + 1) % 3] / m + 1.0) * 0.5 * Double(GRID)
@@ -115,7 +112,11 @@ public enum Stars {
 
                         if k < bin.count {
                             let s = bin[k].0
-                            texels[o] = s.x; texels[o + 1] = s.y; texels[o + 2] = s.z; texels[o + 3] = s.w
+
+                            texels[o] = s.x
+                            texels[o + 1] = s.y
+                            texels[o + 2] = s.z
+                            texels[o + 3] = s.w
                         } else {
                             texels[o + 2] = empty
                         }
@@ -132,7 +133,6 @@ public enum Stars {
 
             // Largest |component|, the last of equals (as Rust's max_by).
             var ax = 0
-
             for p in 1..<3 where abs(d[p]) >= abs(d[ax]) { ax = p }
 
             let face = ax * 2 + (d[ax].sign == .plus ? 0 : 1)

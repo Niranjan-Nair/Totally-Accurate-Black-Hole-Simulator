@@ -48,7 +48,6 @@ public enum Wind {
     /// r_sph ∝ ṁ make r_ph ∝ ṁ^{3/2}, their scaling). nil with no wind, or one thin to its light.
     public static func photosphere(supply: Double, mSun m: Double, rIn: Double, hr: Double, luminosity L: Double) -> (r: Double, T: Double)? {
         let tau = depth(supply: supply, mSun: m, rIn: rIn, hr: hr)
-
         guard tau > 1 else { return nil }
 
         let r = tau * spherization(supply: supply, mSun: m), R = r * rgSunCm * m
@@ -58,7 +57,6 @@ public enum Wind {
     /// Its Thomson depth outward from r_sph, along the band
     public static func depth(supply: Double, mSun m: Double, rIn: Double, hr: Double) -> Double {
         let rs = spherization(supply: supply, mSun: m)
-
         guard rs > rIn else { return 0 }
 
         return density0(supply: supply, mSun: m, rSph: rs, hr: hr) * lost(rs, rIn: rIn, rSph: rs) * sigmaT * rgSunCm * m / rs

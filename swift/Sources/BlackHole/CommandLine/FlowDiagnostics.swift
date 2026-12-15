@@ -20,7 +20,8 @@ struct FlowField {
 
     /// From a copy of the flow's cells (Σ, Σv_r, Σ r v_φ, A), row by row
     init(_ px: [Float], _ d: Disc) {
-        W = FlowGrid.W; H = FlowGrid.H
+        W = FlowGrid.W
+        H = FlowGrid.H
 
         let g = FlowGrid.grid(d), dphi = 2 * Double.pi / Double(W)
         let rs = (0..<H).map { g.rmin * exp((Double($0) + 0.5) * g.dl) }
@@ -30,19 +31,30 @@ struct FlowField {
         sigma = vr
 
         for j in 0..<H { for i in 0..<W {
-            let o = (j * W + i) * 4, s = Double(px[o]); sigma[j * W + i] = s; vr[j * W + i] = Double(px[o + 1]) / s; vp[j * W + i] = Double(px[o + 2]) / (s * rs[j])
+            let o = (j * W + i) * 4, s = Double(px[o])
+
+            sigma[j * W + i] = s
+            vr[j * W + i] = Double(px[o + 1]) / s
+            vp[j * W + i] = Double(px[o + 2]) / (s * rs[j])
         } }
 
         var mr = [Double](repeating: 0, count: H), mp = mr
 
-        for j in 0..<H { for i in 0..<W { mr[j] += vr[j * W + i]; mp[j] += vp[j * W + i] }; mr[j] /= Double(W); mp[j] /= Double(W) }
+        for j in 0..<H {
+            for i in 0..<W {
+                mr[j] += vr[j * W + i]
+                mp[j] += vp[j * W + i]
+            }
+
+            mr[j] /= Double(W)
+            mp[j] /= Double(W)
+        }
 
         let oms = (0..<H).map { mp[$0] / rs[$0] }
         omega = oms
 
         var w = [Double](repeating: 0, count: W * H), q = w
         let rr = rs, ww = W, HH = H
-
         func at(_ a: [Double], _ i: Int, _ j: Int) -> Double { a[j * ww + (i + ww) % ww] }
 
         for j in 1..<(HH - 1) {
@@ -60,11 +72,13 @@ struct FlowField {
                 let ss: Double = drUp - v / rj + dpUr
                 let qq: Double = sn * sn + ss * ss - vort * vort
 
-                w[j * ww + i] = vort / om; q[j * ww + i] = qq / (om * om)
+                w[j * ww + i] = vort / om
+                q[j * ww + i] = qq / (om * om)
             }
         }
 
-        self.w = w; self.q = q
+        self.w = w
+        self.q = q
     }
 
     struct Vortex { var cells = 0, rMin = 1e9, rMax = 0.0, iMin = Int.max, iMax = Int.min, wMin = 0.0, rc = 0.0 }
@@ -77,7 +91,6 @@ struct FlowField {
 
         for j0 in 2..<top { for i0 in 0..<W {
             let k0 = j0 * W + i0
-
             guard !seen[k0], q[k0] < 0, w[k0] < -threshold else { continue }
 
             var v = Vortex(), stack = [(i0, j0, i0)], wsum = 0.0   // (i unwrapped, for the extent round the orbit)
@@ -86,17 +99,25 @@ struct FlowField {
             while let (iu, j, _) = stack.popLast() {
                 let k = j * W + (iu % W + W) % W
 
-                v.cells += 1; v.rMin = min(v.rMin, r[j]); v.rMax = max(v.rMax, r[j]); v.iMin = min(v.iMin, iu); v.iMax = max(v.iMax, iu); v.wMin = min(v.wMin, w[k])
-                v.rc += r[j]; wsum += 1
+                v.cells += 1
+                v.rMin = min(v.rMin, r[j])
+                v.rMax = max(v.rMax, r[j])
+                v.iMin = min(v.iMin, iu)
+                v.iMax = max(v.iMax, iu)
+                v.wMin = min(v.wMin, w[k])
+                v.rc += r[j]
+                wsum += 1
 
                 for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let ni = iu + di, nj = j + dj
-
                     guard nj >= 2, nj < top else { continue }
 
                     let nk = nj * W + (ni % W + W) % W
 
-                    if !seen[nk], q[nk] < 0, w[nk] < -threshold { seen[nk] = true; stack.append((ni, nj, ni)) }
+                    if !seen[nk], q[nk] < 0, w[nk] < -threshold {
+                        seen[nk] = true
+                        stack.append((ni, nj, ni))
+                    }
                 }
             }
 
@@ -130,7 +151,10 @@ struct FlowField {
                 c = w[k] < 0 ? (0.15 * s * lit, 0.45 * s * lit, s * lit) : (s * lit, 0.3 * s * lit, 0.15 * s * lit)
             }
 
-            buf[o] = UInt8(255 * c.0); buf[o + 1] = UInt8(255 * c.1); buf[o + 2] = UInt8(255 * c.2); buf[o + 3] = 255
+            buf[o] = UInt8(255 * c.0)
+            buf[o + 1] = UInt8(255 * c.1)
+            buf[o + 2] = UInt8(255 * c.2)
+            buf[o + 3] = 255
         } }
 
         _ = rect
@@ -161,7 +185,12 @@ struct FlowField {
 
         return (1...8).map { m in
             var c = 0.0, s = 0.0
-            for i in 0..<W { let a = 2 * Double.pi * Double(m) * (Double(i) + 0.5) / Double(W); c += sigma[j * W + i] * cos(a); s += sigma[j * W + i] * sin(a) }
+            for i in 0..<W {
+                let a = 2 * Double.pi * Double(m) * (Double(i) + 0.5) / Double(W)
+
+                c += sigma[j * W + i] * cos(a)
+                s += sigma[j * W + i] * sin(a)
+            }
 
             return 2 * sqrt(c * c + s * s) / Double(W) / s0
         }
@@ -188,7 +217,10 @@ struct FlowField {
 /// gone with its ring's mean orbit, so that how long a vortex lasts is measured, not read off the counts. Its age is in its own ring's
 /// orbits, 2π/Ω, the unit a vortex's lifetime is given in (the loop's goal: 10, with nothing put into the flow).
 final class VortexTracker {
-    struct Track { let id: Int; var rc: Double, phi: Double, born: Double, last: Double, cells: Int, orbits: Double }
+    struct Track {
+        let id: Int
+        var rc: Double, phi: Double, born: Double, last: Double, cells: Int, orbits: Double
+    }
 
     private(set) var tracks: [Track] = []
     private var nextID = 0
@@ -203,19 +235,30 @@ final class VortexTracker {
 
             for (k, tr) in tracks.enumerated() where !used.contains(k) {
                 var dp = (phi - tr.phi - om(tr.rc) * (t - tr.last)).truncatingRemainder(dividingBy: 2 * .pi)
-
                 if dp > .pi { dp -= 2 * .pi } else if dp < -.pi { dp += 2 * .pi }
 
                 let dr = abs(v.rc - tr.rc)
 
-                if dr < 0.6 * (v.rMax - v.rMin) + 0.3 && abs(dp) < half + 0.4, dr + abs(dp) * v.rc < bd { bd = dr + abs(dp) * v.rc; best = k }
+                if dr < 0.6 * (v.rMax - v.rMin) + 0.3 && abs(dp) < half + 0.4, dr + abs(dp) * v.rc < bd {
+                    bd = dr + abs(dp) * v.rc
+                    best = k
+                }
             }
 
             if best >= 0 {
-                used.insert(best); var tr = tracks[best]
-                tr.orbits += (t - tr.last) * om(v.rc) / (2 * .pi); tr.rc = v.rc; tr.phi = phi; tr.last = t; tr.cells = v.cells
+                used.insert(best)
+                var tr = tracks[best]
+
+                tr.orbits += (t - tr.last) * om(v.rc) / (2 * .pi)
+                tr.rc = v.rc
+                tr.phi = phi
+                tr.last = t
+                tr.cells = v.cells
                 out.append(tr)
-            } else { out.append(Track(id: nextID, rc: v.rc, phi: phi, born: t, last: t, cells: v.cells, orbits: 0)); nextID += 1 }
+            } else {
+                out.append(Track(id: nextID, rc: v.rc, phi: phi, born: t, last: t, cells: v.cells, orbits: 0))
+                nextID += 1
+            }
         }
 
         tracks = out

@@ -32,7 +32,6 @@ static float besselK2(float x) {   // K₂ = K₀ + 2K₁/x (Abramowitz & Stegun
 static float synchAlpha(float n, float B, float th, float nu) {
     if (th < 0.08 || n <= 0.0 || B <= 0.0) return 0.0;
     float nuc = E_ESU * B / (2.0 * M_PI_F * ME_G * C_CGS), x = 2.0 * nu / (3.0 * nuc * th * th);
-
     if (x > 1.0e4) return 0.0;   // (by then exp(−1.89 x^⅓) < 10⁻¹⁷: nothing, and the Bessel function costs)
     float m = 4.0505 * pow(x, -1.0 / 6.0) * (1.0 + 0.40 * pow(x, -0.25) + 0.5316 * rsqrt(x)) * exp(-1.8899 * pow(x, 1.0 / 3.0));
     return n * (E_ESU * E_ESU) * m / (3.46410162 * C_CGS * nu * th * ME_G * besselK2(1.0 / th));
@@ -49,7 +48,9 @@ static float4 fromBL(float3 x, float4 b, float r) {
 
 // … and back (th: the polar angle)
 static float4 toBL(float3 x, float4 v, float r, thread float &th) {
-    float rho2 = dot(x, x), ct = clamp(x.z / r, -1.0, 1.0), st = max(sqrt(1.0 - ct * ct), 1e-6); th = acos(ct);
+    float rho2 = dot(x, x), ct = clamp(x.z / r, -1.0, 1.0), st = max(sqrt(1.0 - ct * ct), 1e-6);
+    th = acos(ct);
+
     float vr = (r * r * dot(x, v.yzw) + A * A * x.z * v.w) / (r * (2.0 * r * r - rho2 + A * A));
     float vth = (ct * vr - v.w) / (r * st);
 
@@ -71,14 +72,14 @@ static float4 lowerChart(float3 x, float4 v, float r) {   // with g = η + f l�
 
 // Walker–Penrose constant of chart vectors k and f at x: κ = (A − iB)(r − i a cos θ), the same for a charged hole (neutral photons)
 static float2 kappaWP(float3 x, float r, float4 k, float4 f) {
-    float th; float4 kb = toBL(x, k, r, th), fb = toBL(x, f, r, th);
+    float th;
+    float4 kb = toBL(x, k, r, th), fb = toBL(x, f, r, th);
     float s = sin(th), c = cos(th);
     float Ak = (kb.x * fb.y - kb.y * fb.x) + A * s * s * (kb.y * fb.w - kb.w * fb.y);
     float Bk = ((r * r + A * A) * (kb.w * fb.z - kb.z * fb.w) - A * (kb.x * fb.z - kb.z * fb.x)) * s;
 
     return float2(Ak * r - Bk * A * c, -Ak * A * c - Bk * r);
 }
-
 static inline float det3(float3 a, float3 b, float3 c) { return dot(a, cross(b, c)); }
 
 // ε^{μνρσ} u_ν k_ρ b_σ (√−g = 1 in Kerr–Schild): the synchrotron E-vector, ⊥ k and b in the gas's frame
@@ -110,20 +111,23 @@ static float4 jetFlow(float3 x, float r, thread float3 &info) {
     float w = smoothstep(1.1 * Rw, 0.9 * Rw, Rc) * smoothstep(0.5 * JZ0, JZ0, z) * smoothstep(JZ1, 0.8 * JZ1, z);
 
     info = float3(1.0, Rw, 0.0);
-
     if (w <= 0.0) return float4(1, 0, 0, 0);
     float G = min(sqrt(1.0 + OMF * OMF * Rc * Rc), GMAX), beta = sqrt(max(1.0 - 1.0 / (G * G), 0.0));
     float2 out = Rc > 1e-4 ? x.xy / Rc : float2(0.0);
     float3 along = normalize(float3(out * (Rc / (2.0 * (z + RH))), sign(x.z)));   // (the paraboloid R² ∝ z + r₊ through here)
     float4 u = float4(G, G * beta * along);
     float nn = -dot(lowerChart(x, u, r), u);   // (made a unit timelike vector in this metric)
-
     if (nn <= 1e-6) return float4(1, 0, 0, 0);
     info = float3(G, Rw, w);
     return u * rsqrt(nn);
 }
 
-struct HotOut { float alpha, tb; float2 qu; float rv; };
+struct HotOut {
+    float alpha, tb;
+    float2 qu;
+    float rv;
+};
+
 static inline float2 turn(float2 q, float a) { return float2(cos(a) * q.x - sin(a) * q.y, sin(a) * q.x + cos(a) * q.y); }   // rv: Faraday rotation of (Q, U), radians per λ   // dτ/dλ; source as brightness temperature at the camera, 10⁹ K; (Q, U)/I
 
 // Faraday rotation of (Q, U) per λ by thermal electrons (n cm⁻³, B G, Θ) in a flow uc with field bc (chart), for light kl (lowered):
@@ -132,7 +136,6 @@ static inline float2 turn(float2 q, float a) { return float2(cos(a) * q.x - sin(
 static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 ul, float4 kl, float n, float B, float the, float Eem) {
     float4 bp = bc + dot(bc, ul) * uc;   // (the field in the flow's own frame)
     float bb = dot(bp, lowerChart(x, bp, r)), ek = abs(dot(uc, kl));   // (the rays run backwards: only B∥'s sign depends on it)
-
     if (bb <= 1e-12 || ek <= 1e-12) return 0.0;
     float cosB = clamp(dot(bp, kl) / (sqrt(bb) * ek), -1.0, 1.0), nuF = NU * Eem;
     float f = 1.0 / (1.0 + 2.0 * the * the / max(log(1.0 + 1.123 * the), 1e-4));
@@ -143,8 +146,14 @@ static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 
 // The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, before now: < 0). kc1, kc2: κ of the screen's axes.
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
                   texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view, texture2d<float> deepB, texture2d<float> deepD) {
-    HotOut o; o.alpha = 0.0; o.tb = 0.0; o.qu = 0.0; o.rv = 0.0; float rv = 0.0;
+    HotOut o;
 
+    o.alpha = 0.0;
+    o.tb = 0.0;
+    o.qu = 0.0;
+    o.rv = 0.0;
+
+    float rv = 0.0;
     if (r < max(RH * 1.01, HOTRMIN) || r > HOTRMAX) return o;   // (HOTRMIN: diagnostics only)
     float ct = clamp(x.z / r, -1.0, 1.0), s = x.z / (HOTH * r), az = atan2(x.y, x.x);
 
@@ -154,7 +163,8 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     float om0 = kep(max(r, RIN)).x, ph = az - om0 * (now + T);
     float nz = noise.sample(rep, float3(ph / (2.0 * M_PI_F) * 3.0, log(r) * 0.7, s * 0.25), level(0)).x;
     float clump = exp(HTURB * 4.0 * 1.4 * nz);   // (the texture holds ±4σ in ±1)
-    float aSum = 0.0, sSum = 0.0; float2 qu = 0.0;
+    float aSum = 0.0, sSum = 0.0;
+    float2 qu = 0.0;
 
     // the field: a trailing spiral in the disc's plane (PITCH from the toroidal direction), with a vertical share
     float th0 = acos(ct);
@@ -191,7 +201,10 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             // (the map: the disc's lower half's field in its left half, the upper's in its right; kept half a texel from the seam)
             float W2 = float(deepB.get_width()), u0 = clamp((Rm - 6.0) / 12.0, 0.5 / (0.5 * W2), 1.0 - 0.5 / (0.5 * W2));
             float4 b4 = deepB.sample(ds, float2(0.5 * u0 + (x.z > 0.0 ? 0.5 : 0.0), phiF / (2.0 * M_PI_F)));
-            float3 b = b4.xyz; float bl = length(b);   // (direction from the mean, strength from the rms, b4.w)
+
+            // (direction from the mean, strength from the rms, b4.w)
+            float3 b = b4.xyz;
+            float bl = length(b);
 
             if (bl > 1e-3) {
                 float3 d0 = normalize(float3(bBL.y, bBL.w * r * max(sin(th0), 0.05), -bBL.z * r)), d = normalize(mix(d0, b / bl, w));   // (r, φ, z)
@@ -203,7 +216,6 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             // and its density: the column's over its ring's mean, in place of the noise's clumps (as deepFactor does for the thin
             // disc): the radio view's lumps are then the simulated MRI turbulence's own
             float f = deepD.sample(ds, float2(u0, phiF / (2.0 * M_PI_F))).x;
-
             if (f > 0.0) clump = pow(clump, 1.0 - w) * pow(clamp(f, 0.03, 30.0), w);
         }
     }
@@ -223,13 +235,20 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
             float omS = kep(SPOTR).x, d = fmod(az - omS * (now + T) + 3.0 * M_PI_F, 2.0 * M_PI_F) - M_PI_F;
             float q = ((r - SPOTR) * (r - SPOTR) + SPOTR * SPOTR * d * d + x.z * x.z) / (2.0 * 1.5 * 1.5), bump = SPOT * exp(-q);
 
-            n *= 1.0 + 4.0 * bump; the *= 1.0 + 2.0 * bump;
+            n *= 1.0 + 4.0 * bump;
+            the *= 1.0 + 2.0 * bump;
         }
 
         float B = bScale * sqrt(25.1327412 * n * ME_G * MP_ME * C_CGS * C_CGS * thp * (1.0 + 1.0 / R) / beta);
         float ut, ur, uphi;
 
-        if (r >= RIN) { float om = kep(r).x; ut = hotUt(r, ct, 0.0, om); ur = 0.0; uphi = ut * om; }
+        if (r >= RIN) {
+            float om = kep(r).x;
+
+            ut = hotUt(r, ct, 0.0, om);
+            ur = 0.0;
+            uphi = ut * om;
+        }
         else {   // free fall with the ISCO's energy and angular momentum (Cunningham 1975)
             float r2 = r * r, D = r2 - 2.0 * r + A * A + Q2, P = EI * (r2 + A * A) - A * LI;
 
@@ -244,7 +263,9 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
 
             if (Eem > 1e-4 && Eem < 200.0) {
                 float g = 1.0 / Eem, al = synchAlpha(n, B, the, NU / g) * Eem * RG, w = al * g * the * (ME_G * C_CGS * C_CGS / KB_CGS) * 1e-9;
-                aSum += al; sSum += w;
+
+                aSum += al;
+                sSum += w;
 
                 if (POL > 0.0 && w > 0.0) {   // (the polarisation's transport is the costly part: only where there is light)
                     float4 uc = fromBL(x, float4(ut, ur, 0.0, uphi), r), bc = fromBL(x, bBL, r);
@@ -269,7 +290,6 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     if (JET > 0.0 && abs(x.z) > max(RH, SHEATHZ)) {   // (SHEATHZ: diagnostics only, the wall's emission cut below that height)
         float Rc = length(x.xy), Rw = 1.6 * RH * sqrt(1.0 + abs(x.z) / RH), w = (Rc - Rw) / (0.3 * Rw);
         float n = abs(w) < SHEATHW ? JET * 0.02 * NE0 * pow(r, -2.0) * exp(-0.5 * w * w) * clump : 0.0;   // (beyond 5σ of the wall, exp(−w²/2) < 4×10⁻⁶: skipped)
-
         if (HOTOUT <= RIN) n = 0.0;   // (fed by a supply, a thin disc all the way in has no hot flow to hold the field on the hole that launches it)
 
         if (n > 0.0) {
@@ -286,12 +306,13 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
 
                 if (Eem > 1e-4 && Eem < 200.0) {
                     float g = 1.0 / Eem, al = synchAlpha(n, B, the, NU / g) * Eem * RG, ww = al * g * the * (ME_G * C_CGS * C_CGS / KB_CGS) * 1e-9;
-                    aSum += al; sSum += ww;
+
+                    aSum += al;
+                    sSum += ww;
 
                     if (POL > 0.0 && ww > 0.0) {
                         float4 uc = fromBL(x, float4(ut, ut * vr, 0.0, ut * om), r), bc = fromBL(x, bBL, r), ul = lowerChart(x, uc, r), kl = lowerChart(x, k4, r);
                         float2 ke = kappaWP(x, r, k4, epsilon3(ul, kl, lowerChart(x, bc, r)));
-
                         if (FARADAY) rv += faradayRate(x, r, uc, bc, ul, kl, n, B, the, Eem);
                         float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, chi = atan2(-i1, i2);
                         qu += ww * float2(cos(2.0 * chi), sin(2.0 * chi));
@@ -305,7 +326,8 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     // electrons, N(γ) = K γ^−3, emit j'_ν = CJ K B'² / ν' and absorb α'_ν = CA K B'^2.5 ν'^−3.5 in the flow's frame; K follows from
     // the share of the jet's power radiated there. Where that is opaque, the source is the electrons' own temperature.
     if (RJET > 0.0 && abs(x.z) > 0.5 * JZ0) {
-        float3 info; float4 uj = jetFlow(x, r, info);
+        float3 info;
+        float4 uj = jetFlow(x, r, info);
 
         if (info.z > 0.0) {
             float Eem = abs(pt * uj.x + dot(p, uj.yzw));
@@ -322,13 +344,15 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
                 float tb = exp(lnJ - lnA + 84.0733 - 2.0 * lnNu);   // j/α · c²/2kν² (ln c²/2k = 84.0733), K
                 float ww = al * g * tb * 1e-9;
 
-                aSum += al; sSum += ww;
+                aSum += al;
+                sSum += ww;
 
                 if (POL > 0.0 && ww > 0.0) {
                     // The field: along the jet, wound into a helix by the turning field lines, B_φ / B_p = −Ω_F R (Blandford & Znajek
                     // 1977; it trails the rotation). Electrons N(γ) ∝ γ^−3 give (s+1)/(s+7/3) = 75% where the jet is thin to its own
                     // light, and ~10% at right angles to that where it is opaque (Pacholczyk 1970): here by its depth across its width.
-                    float Rc = length(x.xy); float2 out = Rc > 1e-4 ? x.xy / Rc : float2(1.0, 0.0);
+                    float Rc = length(x.xy);
+                    float2 out = Rc > 1e-4 ? x.xy / Rc : float2(1.0, 0.0);
                     float3 along = normalize(float3(out * (Rc / (2.0 * (abs(x.z) + RH))), sign(x.z))), phi = float3(-out.y, out.x, 0.0);
                     float4 bc = float4(0.0, along - OMF * Rc * sign(x.z) * phi);
                     float2 ke = kappaWP(x, r, k4, epsilon3(lowerChart(x, uj, r), lowerChart(x, k4, r), lowerChart(x, bc, r)));
@@ -341,8 +365,8 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
         }
     }
 
-    o.alpha = aSum; o.rv = rv;
-
+    o.alpha = aSum;
+    o.rv = rv;
     if (aSum > 0.0) o.tb = sSum / aSum;
     if (sSum > 0.0) o.qu = qu * (0.7 / sSum);   // thermal synchrotron is ~70% polarised where thin; the parts add incoherently
     return o;

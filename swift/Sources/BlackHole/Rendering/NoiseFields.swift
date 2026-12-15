@@ -11,28 +11,38 @@ enum FineField {
     /// mapped for the purpose (2 × 64 MB), handed straight back once done: freed the usual way, it would stay on hand for good.
     static func make(into out: UnsafeMutablePointer<Int8>) -> [Double] {
         let n = NX * NY * NZ, bytes = n * MemoryLayout<Float>.size
-
         func scratch() -> UnsafeMutablePointer<Float> { mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)!.assumingMemoryBound(to: Float.self) }   // (zeroed)
         let re = scratch(), im = scratch()
 
-        defer { munmap(re, bytes); munmap(im, bytes) }
-        fill(re, im); transform(re, im)
+        defer {
+            munmap(re, bytes)
+            munmap(im, bytes)
+        }
 
-        var ss: Float = 0; vDSP_svesq(re, 1, &ss, vDSP_Length(n))
-        var sd: Float = 1 / sqrt(ss / Float(n)); vDSP_vsmul(re, 1, &sd, re, 1, vDSP_Length(n))
+        fill(re, im)
+        transform(re, im)
 
+        var ss: Float = 0
+        vDSP_svesq(re, 1, &ss, vDSP_Length(n))
+        var sd: Float = 1 / sqrt(ss / Float(n))
+        vDSP_vsmul(re, 1, &sd, re, 1, vDSP_Length(n))
         for i in 0..<n { out[i] = Int8(max(-127, min(127, (re[i] * 127 / 4).rounded()))) }   // (±4σ)
 
         return variance(UnsafeBufferPointer(start: re, count: n))
     }
-
     private static func k(_ i: Int, _ m: Int) -> Double { Double(i < m / 2 ? i : i - m) * 2 * Double.pi / Double(m) }
 
     private static func fill(_ rp: UnsafeMutablePointer<Float>, _ ip: UnsafeMutablePointer<Float>) {
         let L: Double = CORR / 0.747
         DispatchQueue.concurrentPerform(iterations: NZ) { (z: Int) -> Void in
             var seed: UInt64 = (UInt64(z + 1) &* 0x9E3779B97F4A7C15) ^ 0xD1B54A32D192ED03
-            func rnd() -> Double { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (Double(seed >> 11) + 0.5) / 9007199254740992 }
+            func rnd() -> Double {
+                seed ^= seed << 13
+                seed ^= seed >> 7
+                seed ^= seed << 17
+                return (Double(seed >> 11) + 0.5) / 9007199254740992
+            }
+
             let kz = k(z, NZ)
 
             for y in 0..<NY {
@@ -41,13 +51,13 @@ enum FineField {
                 for x in 0..<NX {
                     let kx = k(x, NX), k2: Double = kx * kx + ky * ky + kz * kz, i = (z * NY + y) * NX + x
                     let u1 = rnd(), u2 = rnd()
-
                     if k2 == 0 { continue }
 
                     let big: Double = 4 * L * L * k2, kol: Double = pow(1 + k2 * L * L, -11.0 / 12), pass: Double = big / (1 + big)   // (the high-pass leaves the big eddies to the map)
                     let a: Double = kol * pass * sqrt(-2 * log(u1)), t: Double = 2 * Double.pi * u2
 
-                    rp[i] = Float(a * cos(t)); ip[i] = Float(a * sin(t))
+                    rp[i] = Float(a * cos(t))
+                    ip[i] = Float(a * sin(t))
                 }
             }
         }
@@ -65,7 +75,6 @@ enum FineField {
 
                 while line < lines {
                     let start: Int
-
                     if step == 1 { start = line * len } else if step == NX { start = (line / NX) * NX * NY + line % NX } else { start = line }
 
                     var sc = DSPSplitComplex(realp: rp + start, imagp: ip + start)
@@ -84,23 +93,25 @@ enum FineField {
         do {   // (the first level straight from the field, not a copy of it)
             out.append(f0.reduce(0.0) { $0 + Double($1 * $1) } / Double(f0.count))
 
-            let (hx, hy, hz) = (max(nx / 2, 1), max(ny / 2, 1), max(nz / 2, 1)); var g = [Float](repeating: 0, count: hx * hy * hz)
+            let (hx, hy, hz) = (max(nx / 2, 1), max(ny / 2, 1), max(nz / 2, 1))
+            var g = [Float](repeating: 0, count: hx * hy * hz)
             let w = Float(hx * hy * hz) / Float(nx * ny * nz)
-
             for z in 0..<nz { for y in 0..<ny { for x in 0..<nx { g[((z * hz / nz) * hy + y * hy / ny) * hx + x * hx / nx] += f0[(z * ny + y) * nx + x] * w } } }
 
-            f = g; (nx, ny, nz) = (hx, hy, hz)
+            f = g
+            (nx, ny, nz) = (hx, hy, hz)
         }
 
         while out.count < 8 {
             out.append(f.reduce(0.0) { $0 + Double($1 * $1) } / Double(f.count))
 
-            let (hx, hy, hz) = (max(nx / 2, 1), max(ny / 2, 1), max(nz / 2, 1)); var g = [Float](repeating: 0, count: hx * hy * hz)
+            let (hx, hy, hz) = (max(nx / 2, 1), max(ny / 2, 1), max(nz / 2, 1))
+            var g = [Float](repeating: 0, count: hx * hy * hz)
             let w = Float(hx * hy * hz) / Float(nx * ny * nz)
-
             for z in 0..<nz { for y in 0..<ny { for x in 0..<nx { g[((z * hz / nz) * hy + y * hy / ny) * hx + x * hx / nx] += f[(z * ny + y) * nx + x] * w } } }
 
-            f = g; (nx, ny, nz) = (hx, hy, hz)
+            f = g
+            (nx, ny, nz) = (hx, hy, hz)
         }
 
         return out
@@ -116,29 +127,35 @@ enum Clouds {
     /// handed straight back once done: freed the usual way, it would stay on hand for good.
     static func make() -> (bytes: [Int8], variance: [Double]) {
         let n = N, L = CORR / 0.747, count = n * n * n, size = count * MemoryLayout<Double>.size
-
         func scratch() -> UnsafeMutableBufferPointer<Double> { UnsafeMutableBufferPointer(start: mmap(nil, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)!.assumingMemoryBound(to: Double.self), count: count) }   // (zeroed)
         var re = scratch(), im = scratch(), seed: UInt64 = 0x9E3779B97F4A7C15
 
-        defer { munmap(re.baseAddress, size); munmap(im.baseAddress, size) }
+        defer {
+            munmap(re.baseAddress, size)
+            munmap(im.baseAddress, size)
+        }
 
-        func rnd() -> Double { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (Double(seed >> 11) + 0.5) / 9007199254740992 }
+        func rnd() -> Double {
+            seed ^= seed << 13
+            seed ^= seed >> 7
+            seed ^= seed << 17
+            return (Double(seed >> 11) + 0.5) / 9007199254740992
+        }
 
         for z in 0..<n { for y in 0..<n { for x in 0..<n {
             func k(_ i: Int) -> Double { Double(i < n / 2 ? i : i - n) * 2 * .pi / Double(n) }
             let k2 = k(x) * k(x) + k(y) * k(y) + k(z) * k(z)
-
             if k2 == 0 { continue }
 
             let a = pow(1 + k2 * L * L, -11.0 / 12) * sqrt(-2 * log(rnd())), t = 2 * .pi * rnd(), i = (z * n + y) * n + x
-            re[i] = a * cos(t); im[i] = a * sin(t)
-        } } }
 
+            re[i] = a * cos(t)
+            im[i] = a * sin(t)
+        } } }
         for s in [1, n, n * n] { for i in 0..<count where (i / s) % n == 0 { fft(re.baseAddress! + i, im.baseAddress! + i, s) } }
 
         let sd = sqrt(re.reduce(0) { $0 + $1 * $1 } / Double(count))
         let f = UnsafeMutableBufferPointer(start: im.baseAddress!.withMemoryRebound(to: Float.self, capacity: count) { $0 }, count: count)   // (in the imaginary part's place: done with)
-
         for i in 0..<count { f[i] = Float(re[i] / sd) }
 
         return (f.map { Int8(max(-127, min(127, ($0 * 127 / 4).rounded()))) }, variance(UnsafeBufferPointer(f)))   // (±4σ)
@@ -152,11 +169,17 @@ enum Clouds {
         for i in 1..<N {
             var b = N >> 1
 
-            while j & b != 0 { j ^= b; b >>= 1 }
+            while j & b != 0 {
+                j ^= b
+                b >>= 1
+            }
 
             j |= b
 
-            if i < j { swap(&r[i * s], &r[j * s]); swap(&m[i * s], &m[j * s]) }
+            if i < j {
+                swap(&r[i * s], &r[j * s])
+                swap(&m[i * s], &m[j * s])
+            }
         }
 
         tw.withUnsafeBufferPointer { w in
@@ -166,7 +189,10 @@ enum Clouds {
                     let (c, d) = w[k * (N / len)], p = (a + k) * s, q = p + len / 2 * s
                     let x = r[q] * c - m[q] * d, y = r[q] * d + m[q] * c
 
-                    r[q] = r[p] - x; m[q] = m[p] - y; r[p] += x; m[p] += y
+                    r[q] = r[p] - x
+                    m[q] = m[p] - y
+                    r[p] += x
+                    m[p] += y
                 } }
 
                 len *= 2
@@ -180,17 +206,16 @@ enum Clouds {
 
         while true {
             let first = out.isEmpty, level = f   // (the first level is read straight from f0)
-
             func at(_ i: Int) -> Float { first ? f0[i] : level[i] }
             out.append((0..<n * n * n).reduce(0.0) { $0 + Double(at($1) * at($1)) } / Double(n * n * n))
-
             if n == 1 { return out }
 
-            let h = n / 2; var g = [Float](repeating: 0, count: h * h * h)
-
+            let h = n / 2
+            var g = [Float](repeating: 0, count: h * h * h)
             for z in 0..<n { for y in 0..<n { for x in 0..<n { g[((z / 2) * h + y / 2) * h + x / 2] += at((z * n + y) * n + x) / 8 } } }
 
-            f = g; n = h
+            f = g
+            n = h
         }
     }
 }

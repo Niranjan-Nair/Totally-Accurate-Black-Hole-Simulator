@@ -10,7 +10,13 @@ import Foundation
 import Metal
 
 final class MHDDisc {
-    struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
+    struct D {
+        var n: SIMD4<Int32>
+        var g: SIMD4<Float>
+        var dt: Float, cs: Float, ch: Float, alpha: Float
+        var stage: Int32, va2: Float, bz0: Float, zone: Float
+        var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
+    }
 
     let queue: MTLCommandQueue, rowMeanK: MTLComputePipelineState, mapK: MTLComputePipelineState, means: MTLBuffer, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
     var lastRate = 0.0, wall = 0.0, gpu = 0.0, stepTime = 0.0, inFlight = false, lastMs = 0.0, lastK = 10   // lastMs: the latest batch's GPU time (the app's frame budget counts it)
@@ -27,8 +33,13 @@ final class MHDDisc {
     static var source: String { get throws { try String(contentsOf: resource("Gas3D").appendingPathComponent("disc.metal"), encoding: .utf8) } }
 
     init(dev: MTLDevice, n: (Int, Int, Int), r: (Double, Double), wedge: Double, Lz: Double, cs: Double) throws {
-        queue = dev.makeCommandQueue()!; self.n = n; self.cs = cs
-        r0 = r.0; dr = (r.1 - r.0) / Double(n.0); dphi = wedge / Double(n.1); dz = Lz / Double(n.2)
+        queue = dev.makeCommandQueue()!
+        self.n = n
+        self.cs = cs
+        r0 = r.0
+        dr = (r.1 - r.0) / Double(n.0)
+        dphi = wedge / Double(n.1)
+        dz = Lz / Double(n.2)
 
         let lib = try dev.makeLibrary(source: MHDDisc.source, options: nil)
 
@@ -43,7 +54,6 @@ final class MHDDisc {
     }
 
     var cells: UnsafeMutablePointer<SIMD8<Float>> { buf[cur].contents().bindMemory(to: SIMD8<Float>.self, capacity: n.0 * n.1 * n.2) }
-
     func r(_ i: Int) -> Double { r0 + (Double(i) + 0.5) * dr }
 
     static let warmOrbitsThick = 8.0   // (β = 1600: the MRI peaks at orbits 5–9, step 30)
@@ -80,17 +90,18 @@ final class MHDDisc {
             buf[cur].contents().copyMemory(from: raw.baseAddress! + 8, byteCount: buf[cur].length)
         }
 
-        saved = true; lastRate = 0
+        saved = true
+        lastRate = 0
         return t.isFinite
     }
 
     var warm: Bool { t >= (thick ? MHDDisc.warmOrbitsThick : MHDDisc.warmOrbits) * 2 * Double.pi / MHDDisc.omega(10) }
-
     static func omega(_ r: Double) -> Double { 1 / (r.squareRoot() * (r - 2)) }   // (Paczyński–Wiita: v_φ² = r/(r − 2)²)
 
     /// the fastest signal crossing a cell, per unit time, over the grid
     func maxRate() -> Double {
-        var m = 0.0; let u = cells
+        var m = 0.0
+        let u = cells
 
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let c = u[(k * n.1 + j) * n.0 + i], d = Double(max(c[0], 1e-6))
@@ -122,28 +133,39 @@ final class MHDDisc {
             let (a, b, c) = (cur, (cur + 1) % 3, (cur + 2) % 3)
 
             p.stage = 0
-            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[a], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[b], offset: 0, index: 3)
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0)
+            e.setBuffer(buf[a], offset: 0, index: 1)
+            e.setBuffer(buf[a], offset: 0, index: 2)
+            e.setBuffer(buf[b], offset: 0, index: 3)
             e.dispatchThreads(g, threadsPerThreadgroup: tg)
             p.stage = 1
-            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[b], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 2); e.setBuffer(buf[c], offset: 0, index: 3)
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0)
+            e.setBuffer(buf[b], offset: 0, index: 1)
+            e.setBuffer(buf[a], offset: 0, index: 2)
+            e.setBuffer(buf[c], offset: 0, index: 3)
             e.dispatchThreads(g, threadsPerThreadgroup: tg)
             cur = c
 
             if fargo {   // (into a, free now: it was only the stages' base)
                 e.setComputePipelineState(shift)
-                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[c], offset: 0, index: 1); e.setBuffer(buf[a], offset: 0, index: 3)
+                e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0)
+                e.setBuffer(buf[c], offset: 0, index: 1)
+                e.setBuffer(buf[a], offset: 0, index: 3)
                 e.dispatchThreads(g, threadsPerThreadgroup: tg)
                 e.setComputePipelineState(step)
                 cur = a
             }
 
-            t += dt; steps += 1
+            t += dt
+            steps += 1
         }
 
         if !MHDDisc.cpuRate {   // (the next chunk's rate, worked out on the GPU as this one's last pass)
             best.contents().storeBytes(of: UInt32(0), as: UInt32.self)
             e.setComputePipelineState(rateK)
-            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(best, offset: 0, index: 4)
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0)
+            e.setBuffer(buf[cur], offset: 0, index: 1)
+            e.setBuffer(best, offset: 0, index: 4)
             e.dispatchThreads(g, threadsPerThreadgroup: tg)
         }
     }
@@ -161,17 +183,27 @@ final class MHDDisc {
             var p = D(n: SIMD4(Int32(n.0), Int32(n.1), Int32(n.2), 0), g: SIMD4(Float(r0), Float(dr), Float(dphi), Float(dz)), dt: 0, cs: Float(cs), ch: 0, alpha: 0, stage: 0, va2: 0, bz0: 0, zone: 0, fargo: 0, pad0: 0)
 
             // (the long-run mean's weight: τ = 5 orbits at R = 10; 1 on the first map)
-            p.alpha = lastMapT.isFinite ? Float(min(1, max(0, t - lastMapT) / (5 * 2 * Double.pi / MHDDisc.omega(10)))) : 1; lastMapT = t
-            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0); e.setBuffer(buf[cur], offset: 0, index: 1); e.setBuffer(means, offset: 0, index: 4)
-            e.setComputePipelineState(rowMeanK); e.dispatchThreads(MTLSize(width: n.0, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
-            e.setComputePipelineState(mapK); e.setTexture(map, index: 0); e.setTexture(fieldMap ?? map, index: 1)
+            p.alpha = lastMapT.isFinite ? Float(min(1, max(0, t - lastMapT) / (5 * 2 * Double.pi / MHDDisc.omega(10)))) : 1
+            lastMapT = t
+            e.setBytes(&p, length: MemoryLayout<D>.stride, index: 0)
+            e.setBuffer(buf[cur], offset: 0, index: 1)
+            e.setBuffer(means, offset: 0, index: 4)
+            e.setComputePipelineState(rowMeanK)
+            e.dispatchThreads(MTLSize(width: n.0, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+            e.setComputePipelineState(mapK)
+            e.setTexture(map, index: 0)
+            e.setTexture(fieldMap ?? map, index: 1)
             e.dispatchThreads(MTLSize(width: map.width, height: map.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
-            e.endEncoding(); cb.commit()
+            e.endEncoding()
+            cb.commit()
         }
 
         let rate = lastRate == 0 ? maxRate() : lastRate
 
-        guard rate.isFinite, rate > 0 else { t = .infinity; return false }
+        guard rate.isFinite, rate > 0 else {
+            t = .infinity
+            return false
+        }
 
         // (the time a step smoothed over batches, and a batch at most twice the last: the GPU is shared, and one batch that ran
         // unusually fast would otherwise size the next far past the budget)
@@ -185,7 +217,9 @@ final class MHDDisc {
         cb.addCompletedHandler { [self] cb in
             let g = cb.gpuEndTime - cb.gpuStartTime
             DispatchQueue.main.async { [self] in
-                stepTime = stepTime > 0 ? 0.7 * stepTime + 0.3 * g / Double(k) : g / Double(k); gpu += g; lastMs = g * 1e3
+                stepTime = stepTime > 0 ? 0.7 * stepTime + 0.3 * g / Double(k) : g / Double(k)
+                gpu += g
+                lastMs = g * 1e3
                 lastRate = Double(Float(bitPattern: best.contents().load(as: UInt32.self)))
                 inFlight = false
             }
@@ -202,15 +236,36 @@ final class MHDDisc {
             let rate = MHDDisc.cpuRate || lastRate == 0 ? maxRate() : lastRate
 
             if Env.isSet("BH_DBG") {
-                let u = cells; var best = [Float](repeating: 0, count: 8), wh = [(Int, Int, Int)](repeating: (0, 0, 0), count: 8)
+                let u = cells
+                var best = [Float](repeating: 0, count: 8), wh = [(Int, Int, Int)](repeating: (0, 0, 0), count: 8)
 
-                for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let c = u[(k * n.1 + j) * n.0 + i]
-                    for m in 0..<8 { var v = abs(c[m]); if m == 2 { v = abs(c[2] / c[0] - Float(r(i) * MHDDisc.omega(r(i)))) }; if m == 0 { v = abs(c[0] - 1) }
-                        if !(v <= best[m]) { best[m] = v.isFinite ? v : .infinity; wh[m] = (i, j, k) } } } } }
+                for k in 0..<n.2 {
+                    for j in 0..<n.1 {
+                        for i in 0..<n.0 {
+                            let c = u[(k * n.1 + j) * n.0 + i]
+
+                            for m in 0..<8 {
+                                var v = abs(c[m])
+                                if m == 2 { v = abs(c[2] / c[0] - Float(r(i) * MHDDisc.omega(r(i)))) }
+                                if m == 0 { v = abs(c[0] - 1) }
+
+                                if !(v <= best[m]) {
+                                    best[m] = v.isFinite ? v : .infinity
+                                    wh[m] = (i, j, k)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 print("dbg t \(t) steps \(steps) rate \(rate):", (0..<8).map { String(format: "%.2e@%d,%d,%d", best[$0], wh[$0].0, wh[$0].1, wh[$0].2) }.joined(separator: " "))
             }
 
-            guard rate.isFinite, rate > 0 else { print(String(format: "mridisc: the gas went bad at t = %.1f (after %d steps)", t, steps)); t = .infinity; return }
+            guard rate.isFinite, rate > 0 else {
+                print(String(format: "mridisc: the gas went bad at t = %.1f (after %d steps)", t, steps))
+                t = .infinity
+                return
+            }
 
             let dt0 = cfl / rate, left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
@@ -218,19 +273,30 @@ final class MHDDisc {
             encode(e, count: min(k, Env.int("BH_CHUNK") ?? 10), dt: dt, cfl: cfl, hmin: hmin)   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
             let w0 = Date()
 
-            e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            e.endEncoding()
+            cb.commit()
+            cb.waitUntilCompleted()
             wall += Date().timeIntervalSince(w0)
             gpu += cb.gpuEndTime - cb.gpuStartTime
-
             if !MHDDisc.cpuRate { lastRate = Double(Float(bitPattern: best.contents().load(as: UInt32.self))) }
         }
     }
 
     /// rms of component c over the cells with r in [a, b]
     func rms(_ c: Int, _ a: Double, _ b: Double) -> Double {
-        var s = 0.0, m = 0; let u = cells
+        var s = 0.0, m = 0
+        let u = cells
 
-        for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 where r(i) >= a && r(i) <= b { let v = Double(u[(k * n.1 + j) * n.0 + i][c]); s += v * v; m += 1 } } }
+        for k in 0..<n.2 {
+            for j in 0..<n.1 {
+                for i in 0..<n.0 where r(i) >= a && r(i) <= b {
+                    let v = Double(u[(k * n.1 + j) * n.0 + i][c])
+
+                    s += v * v
+                    m += 1
+                }
+            }
+        }
 
         return (s / Double(max(m, 1))).squareRoot()
     }
@@ -243,12 +309,20 @@ final class MHDDisc {
         let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = Env.double("BH_DISCVA").map { $0 * cs } ?? 0.158 * cs, q = 0.5 + rT / (rT - 2)
         let n = (96, 64, 32)
 
-        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { print("mridisc: could not build"); return }
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else {
+            print("mridisc: could not build")
+            return
+        }
 
         var seed: UInt64 = 99
 
-        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        disc.bz0 = vA; if let z = Env.double("BH_ZONE") { disc.zone = z }
+        func rnd() -> Float {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5
+        }
+
+        disc.bz0 = vA
+        if let z = Env.double("BH_ZONE") { disc.zone = z }
 
         let u = disc.cells, eps = 1e-4 * cs, kz = 2 * Double.pi / Lz   // (well above float32's rounding of B_z, ~10⁻⁷ of it)
 
@@ -256,12 +330,16 @@ final class MHDDisc {
             let r = disc.r(i)
 
             // one mode, k = 2π/L_z (as in the box test: v_r ∝ sin kz, δv_φ ∝ cos kz), so each radius grows at its own rate from the start
-            let z = (Double(k) + 0.5) * Lz / Double(n.2); _ = rnd()
+            let z = (Double(k) + 0.5) * Lz / Double(n.2)
+
+            _ = rnd()
 
             u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(eps * sin(kz * z)), Float(r * omega(r) + eps * cos(kz * z)), 0, 0, 0, Float(vA), 0)
         } } }
 
-        let orbit = 2 * Double.pi / om; _ = q
+        let orbit = 2 * Double.pi / om
+        _ = q
+
         let rs = [8.0, 10.0, 12.0, 14.0], clock = Date()
         var ts: [Double] = [], bs: [[Double]] = [], firstOrbit = 0
 
@@ -269,10 +347,13 @@ final class MHDDisc {
             disc.advance(by: orbit / 32)
             let b = ([rs[0] - 1.5] + rs).map { disc.rms(4, $0 - 0.2, $0 + 0.2) }
 
-            if !b[2].isFinite { print("mridisc: blew up"); return }
+            if !b[2].isFinite {
+                print("mridisc: blew up")
+                return
+            }
 
-            ts.append(disc.t); bs.append(b)
-
+            ts.append(disc.t)
+            bs.append(b)
             if firstOrbit == 0 && disc.t >= orbit - 1e-6 { firstOrbit = disc.steps }
         }
 
@@ -285,15 +366,27 @@ final class MHDDisc {
 
             for (t, b) in zip(ts, bs) {
                 if b[n] > 0.1 * vA { break }
-                if b[n + 1] > 3 * bs[0][n + 1] && b[n + 1] < 0.05 * vA { xs.append(t); ys.append(log(b[n + 1])) }
+
+                if b[n + 1] > 3 * bs[0][n + 1] && b[n + 1] < 0.05 * vA {
+                    xs.append(t)
+                    ys.append(log(b[n + 1]))
+                }
             }
 
-            guard xs.count >= 3 else { print(String(format: "mridisc: r = %.1f: no clean linear stage", r)); continue }
+            guard xs.count >= 3 else {
+                print(String(format: "mridisc: r = %.1f: no clean linear stage", r))
+                continue
+            }
 
             let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
             var sxy = 0.0, sxx = 0.0
 
-            for (x, y) in zip(xs, ys) { let a: Double = x - mx, c: Double = y - my; sxy += a * c; sxx += a * a }
+            for (x, y) in zip(xs, ys) {
+                let a: Double = x - mx, c: Double = y - my
+
+                sxy += a * c
+                sxx += a * a
+            }
 
             let got = sxy / sxx / o
             print(String(format: "mridisc: r = %4.1f (q %.2f): B_r grows at %.3f Ω over %d points; Balbus & Hawley for this mode: %.3f Ω (%+.1f%%)",
@@ -322,19 +415,24 @@ final class MHDDisc {
         let g = (Env.string("BH_GRID") ?? (strat ? "96,64,64" : "96,64,32")).split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
 
         print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
-
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (Env.double("BH_RIN") ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
 
         let steady = strat && Env.isSet("BH_STEADY")
-
         if let v = Env.double("BH_VAMAX") { disc.vAmax = v }
 
-        disc.bz0 = vA; disc.strat = strat; disc.steady = steady; if let z = Env.double("BH_ZONE") { disc.zone = z }
+        disc.bz0 = vA
+        disc.strat = strat
+        disc.steady = steady
+        if let z = Env.double("BH_ZONE") { disc.zone = z }
+
         var seed: UInt64 = 5
 
-        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float((Env.double("BH_SEED") ?? 1e-3) * cs)
+        func rnd() -> Float {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5
+        }
 
+        let u = disc.cells, eps = Float((Env.double("BH_SEED") ?? 1e-3) * cs)
         func zc(_ k: Int) -> Double { (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz }
 
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
@@ -355,42 +453,76 @@ final class MHDDisc {
         while disc.t < orbits * orbit {
             disc.advance(by: orbit / 8)
 
-            if disc.t > 1e300 { print("mridiscturb: went bad"); return }
+            if disc.t > 1e300 {
+                print("mridiscturb: went bad")
+                return
+            }
 
-            let c = disc.cells; var now = [[Double]](repeating: [0, 0, 0, 0], count: 3), strict = [0.0, 0.0, 0.0], bzSum = 0.0, cnt = 0.0
+            let c = disc.cells
+            var now = [[Double]](repeating: [0, 0, 0, 0], count: 3), strict = [0.0, 0.0, 0.0], bzSum = 0.0, cnt = 0.0
 
             for i in 0..<n.0 {
-                let r = disc.r(i); guard let b = bands.firstIndex(where: { r >= $0.0 && r < $0.1 }) else { continue }
+                let r = disc.r(i)
+                guard let b = bands.firstIndex(where: { r >= $0.0 && r < $0.1 }) else { continue }
 
                 for k in 0..<n.2 {
                     var mv = 0.0, mr = 0.0
 
-                    for j in 0..<n.1 { let x = c[(k * n.1 + j) * n.0 + i]; mv += Double(x[2] / x[0]); mr += Double(x[1] / x[0]) }
+                    for j in 0..<n.1 {
+                        let x = c[(k * n.1 + j) * n.0 + i]
 
-                    mv /= Double(n.1); mr /= Double(n.1)
+                        mv += Double(x[2] / x[0])
+                        mr += Double(x[1] / x[0])
+                    }
+
+                    mv /= Double(n.1)
+                    mr /= Double(n.1)
 
                     for j in 0..<n.1 {
                         let x = c[(k * n.1 + j) * n.0 + i], d = Double(x[0]), br = Double(x[4]), bp = Double(x[5]), bz = Double(x[6])
 
-                        now[b][0] -= br * bp; now[b][1] += d * Double(x[1]) / d * (Double(x[2]) / d - mv)
+                        now[b][0] -= br * bp
+                        now[b][1] += d * Double(x[1]) / d * (Double(x[2]) / d - mv)
                         strict[b] += d * (Double(x[1]) / d - mr) * (Double(x[2]) / d - mv)   // (ρ δv_r δv_φ: both means taken out)
-                        now[b][2] += cs * cs * d; now[b][3] += 0.5 * (br * br + bp * bp + bz * bz)
+                        now[b][2] += cs * cs * d
+                        now[b][3] += 0.5 * (br * br + bp * bp + bz * bz)
 
-                        if b == 1 { bzSum += bz; cnt += 1 }
-                        if strat && b == 1 && disc.t / orbit > 3 { let z = abs(zc(k)) * om / cs; if z < 1 { midB += 0.5 * (br * br + bp * bp + bz * bz); midP += cs * cs * d } else if z > 1.5 { topB += 0.5 * (br * br + bp * bp + bz * bz); topP += cs * cs * d } }
+                        if b == 1 {
+                            bzSum += bz
+                            cnt += 1
+                        }
+
+                        if strat && b == 1 && disc.t / orbit > 3 {
+                            let z = abs(zc(k)) * om / cs
+
+                            if z < 1 {
+                                midB += 0.5 * (br * br + bp * bp + bz * bz)
+                                midP += cs * cs * d
+                            } else if z > 1.5 {
+                                topB += 0.5 * (br * br + bp * bp + bz * bz)
+                                topP += cs * cs * d
+                            }
+                        }
                     }
                 }
             }
 
             let o = disc.t / orbit
-
             if mass0 == 0 { mass0 = now[1][2] }
 
             if Env.isSet("BH_MASSPROF"), Int((o * 8).rounded()) % 32 == 0 || prof0.isEmpty {
                 // (the gas mass by radius, each bin over its own at the start, and the whole ring's: where the gas goes)
-                let edges = [6.0, 7.0, 7.5, 9.5, 12, 15.5, 17, 18.01]; var m = [Double](repeating: 0, count: edges.count - 1)
+                let edges = [6.0, 7.0, 7.5, 9.5, 12, 15.5, 17, 18.01]
+                var m = [Double](repeating: 0, count: edges.count - 1)
 
-                for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let r = disc.r(i); if let b = (0..<m.count).first(where: { r >= edges[$0] && r < edges[$0 + 1] }) { m[b] += Double(c[(k * n.1 + j) * n.0 + i][0]) * r } } } }
+                for k in 0..<n.2 {
+                    for j in 0..<n.1 {
+                        for i in 0..<n.0 {
+                            let r = disc.r(i)
+                            if let b = (0..<m.count).first(where: { r >= edges[$0] && r < edges[$0 + 1] }) { m[b] += Double(c[(k * n.1 + j) * n.0 + i][0]) * r }
+                        }
+                    }
+                }
                 if prof0.isEmpty { prof0 = m }
 
                 print(String(format: "  mass %5.1f orbits:", o), zip(m, prof0).map { String(format: "%.2f", $0 / $1) }.joined(separator: " "), String(format: " total %.2f", m.reduce(0, +) / prof0.reduce(0, +)))
@@ -401,13 +533,19 @@ final class MHDDisc {
                              now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2], now[1][2] / mass0, now[1][2] / max(now[1][3], 1e-30), bzSum / max(cnt, 1) / vA))
             }
 
-            if o > Env.double("BH_AVGFROM") ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] }; strictSum[b] += strict[b] }; samples += 1 }
-        }
+            if o > Env.double("BH_AVGFROM") ?? 3 {
+                for b in 0..<3 {
+                    for m in 0..<4 { sums[b][m] += now[b][m] }
 
+                    strictSum[b] += strict[b]
+                }
+
+                samples += 1
+            }
+        }
         guard samples > 0 else { return }
 
         print("mridiscturb: Maxwell/Reynolds with ρ δv_r δv_φ (both means out):", (0..<3).map { String(format: "%.1f", sums[$0][0] / max(strictSum[$0], 1e-30)) }.joined(separator: ", "))
-
         if strat && midB > 0 && topB > 0 { print(String(format: "mridiscturb: β (gas over magnetic pressure), r 9.5–12, orbits 3+: |z| < H %.1f, |z| > 1.5H %.2f", midP / midB, topP / topB)) }
 
         for (b, band) in bands.enumerated() {
@@ -416,30 +554,42 @@ final class MHDDisc {
                          band.0, band.1, m + r, m, r, m / r, sums[b][0] / sums[b][3]))
         }
 
-        print(String(format: "mridiscturb: %d steps, %.1f s (%.1f s waiting on the GPU)", disc.steps, Date().timeIntervalSince(clock), disc.wall)); clock = Date()
+        print(String(format: "mridiscturb: %d steps, %.1f s (%.1f s waiting on the GPU)", disc.steps, Date().timeIntervalSince(clock), disc.wall))
+        clock = Date()
     }
 
     /// --mridiscbench: GPU time a step on the turbulent ring's grid (a few orbits in, so the field and flow are turbulent), 5 runs of
     /// 100 steps at a fixed dt, median
     static func bench(dev: MTLDevice) {
         let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = 0.158 * cs, n = (96, 64, 32)
-
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return }
 
         disc.bz0 = vA
         var seed: UInt64 = 5
 
-        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        func rnd() -> Float {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5
+        }
+
         let u = disc.cells
 
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
-            let r = disc.r(i); u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(1e-3 * cs) * rnd(), Float(r * omega(r)) + Float(1e-3 * cs) * rnd(), Float(1e-3 * cs) * rnd(), 0, 0, Float(vA), 0)
+            let r = disc.r(i)
+            u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(1, Float(1e-3 * cs) * rnd(), Float(r * omega(r)) + Float(1e-3 * cs) * rnd(), Float(1e-3 * cs) * rnd(), 0, 0, Float(vA), 0)
         } } }
 
         disc.advance(by: 3 * 2 * Double.pi / om)
         var ts: [Double] = []
 
-        for _ in 0..<5 { let g0 = disc.gpu; let t0 = disc.t; disc.advance(by: 0.05 * 100); _ = t0; ts.append((disc.gpu - g0)) }
+        for _ in 0..<5 {
+            let g0 = disc.gpu
+            let t0 = disc.t
+
+            disc.advance(by: 0.05 * 100)
+            _ = t0
+            ts.append((disc.gpu - g0))
+        }
 
         ts.sort()
         print(String(format: "mridiscbench: %.3f ms of GPU an M of simulated time (median of 5), %d steps in all", ts[2] / 5 * 1e3, disc.steps))
@@ -450,7 +600,6 @@ final class MHDDisc {
     static func ticks(dev: MTLDevice) {
         // (the app's own ring, MHDDisc.forApp: stratified unless BH_DEEPFLAT; advanced 4 orbits first, so past its growth)
         let om = omega(10.0)
-
         guard let disc = forApp(dev: dev, thick: Env.isSet("BH_THICKTICK")) else { return }   // (BH_THICKTICK: the radio view's thick ring)
 
         let s0 = disc.steps
@@ -465,14 +614,17 @@ final class MHDDisc {
                 let va = (b2 / d).squareRoot(), f = (cs * cs + b2 / d).squareRoot(), vk = r.squareRoot() / (r - 2)
                 let v = [Double(x[1]) / d, Double(x[2]) / d - vk, Double(x[3]) / d], h = [dr, r * dphi, dz]
 
-                for a in 0..<3 { let rate = (abs(v[a]) + f) / h[a]; if rate > best[a].0 { best[a] = (rate, String(format: "|v| %.1f, v_A %.1f, ρ %.2g, z/H %.1f at r %.1f", abs(v[a]) / cs, va / cs, d, (Double(k) + 0.5 - Double(n.2) / 2) * dz * omega(r) / cs, r)) } }
+                for a in 0..<3 {
+                    let rate = (abs(v[a]) + f) / h[a]
+                    if rate > best[a].0 { best[a] = (rate, String(format: "|v| %.1f, v_A %.1f, ρ %.2g, z/H %.1f at r %.1f", abs(v[a]) / cs, va / cs, d, (Double(k) + 0.5 - Double(n.2) / 2) * dz * omega(r) / cs, r)) }
+                }
             } } }
-
             for (a, nm) in ["r", "φ", "z"].enumerated() { print(String(format: "mriticks: fastest %@ rate %.3g (%@)", nm, best[a].0, best[a].1)) }
         }
 
         let budget = (Env.double("BH_BUDGET") ?? 4) / 1000
-        let t0 = disc.t, g0 = disc.gpu, w0 = Date(), st0 = disc.steps; var frames = 0, queued = 0
+        let t0 = disc.t, g0 = disc.gpu, w0 = Date(), st0 = disc.steps
+        var frames = 0, queued = 0
 
         _ = s0
 
@@ -482,12 +634,14 @@ final class MHDDisc {
             frames += 1
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.0 / 60))
         }
-
         while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
 
         let wall = Date().timeIntervalSince(w0)
 
-        guard disc.t.isFinite else { print("mriticks: went bad"); return }
+        guard disc.t.isFinite else {
+            print("mriticks: went bad")
+            return
+        }
 
         print(String(format: "mriticks: %.1f M a second (%.2f orbits at r = 10 a minute), %.2f ms of GPU a frame, %d of %d frames queued a batch, %.0f steps a batch",
                      (disc.t - t0) / wall, (disc.t - t0) / wall * 60 / (2 * Double.pi / om), (disc.gpu - g0) / Double(frames) * 1e3, queued, frames,
@@ -507,20 +661,24 @@ final class MHDDisc {
         let beta0 = thick ? (Env.double("BH_THICKBETA") ?? 1600) : 400   // (BH_THICKBETA: the thick ring's start)
         let vA = (2.0 / beta0).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
         let n = (96, 64, Env.int("BH_DEEPNZ") ?? (flat ? 16 : thick ? 64 : 32))
-
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
 
-        disc.bz0 = vA; disc.strat = !flat; disc.thick = thick
+        disc.bz0 = vA
+        disc.strat = !flat
+        disc.thick = thick
 
         // (the Alfvén-speed ceiling, 3 c_s rather than 10 (step 33): the thin corona above the inner edge, where it binds, set the
         // step; at 3 the ring takes half the steps for the same orbits, its stresses within run-to-run scatter)
         disc.vAmax = 3
-
         if let v = Env.double("BH_VAMAX") { disc.vAmax = v }
 
         var seed: UInt64 = 5
 
-        func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
+        func rnd() -> Float {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5
+        }
+
         let u = disc.cells, eps = Float((Env.double("BH_SEED") ?? 1e-2) * cs)   // (1% of c_s: still linear)
 
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {

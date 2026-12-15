@@ -31,8 +31,9 @@ struct Disc {
         guard settings.returning else { return nil }
 
         let key = [settings.spin, settings.charge, settings.edge, settings.torque]
-        lock.lock(); defer { lock.unlock() }
 
+        lock.lock()
+        defer { lock.unlock() }
         if let r = returned, r.key == key { return r.value }
 
         let r = Returning.compute(a: settings.spin, q: settings.charge, rOut: settings.edge, torque: settings.torque)
@@ -47,7 +48,10 @@ struct Disc {
         let a = settings.spin, q = settings.charge, j = settings.torque
         returned = Disc.returning()
 
-        if let r = returned { let rin = Kerr.isco(a: a, q: q); back = { $0 >= rin ? r.at($0) : 0 } }
+        if let r = returned {
+            let rin = Kerr.isco(a: a, q: q)
+            back = { $0 >= rin ? r.at($0) : 0 }
+        }
 
         RIN = Kerr.isco(a: a, q: q)
 
@@ -58,12 +62,21 @@ struct Disc {
             state = Accretion.state(supply: settings.fed[0] * Accretion.eddingtonRate(mSun: settings.mass), mSun: settings.mass, a: a, q: q, j: j, rOut: settings.edge)
         }
 
-        RTR = state.map { min($0.truncation, 1e6) } ?? RIN; MDOT = state?.mdot ?? 0
+        RTR = state.map { min($0.truncation, 1e6) } ?? RIN
+        MDOT = state?.mdot ?? 0
 
-        let el = Kerr.circularEL(RIN, a: a, q: q); EI = el.e; LI = el.l; ETA = Kerr.efficiency(a: a, q: q, j: j)
+        let el = Kerr.circularEL(RIN, a: a, q: q)
+
+        EI = el.e
+        LI = el.l
+        ETA = Kerr.efficiency(a: a, q: q, j: j)
+
         var peak = 0.0, r = RIN
 
-        while r < max(settings.edge, 40 * RIN) { peak = max(peak, Kerr.diskFlux(r, a: a, q: q, j: j)); r *= 1.002 }
+        while r < max(settings.edge, 40 * RIN) {
+            peak = max(peak, Kerr.diskFlux(r, a: a, q: q, j: j))
+            r *= 1.002
+        }
 
         FPEAK = peak
 
@@ -73,7 +86,10 @@ struct Disc {
         refY = Disc.blackbody(TPEAK).y
     }
 
-    private func radius(_ i: Int) -> Double { let u = Double(i) / Double(Disc.N - 1); return RH + (settings.edge - RH) * u * u }
+    private func radius(_ i: Int) -> Double {
+        let u = Double(i) / Double(Disc.N - 1)
+        return RH + (settings.edge - RH) * u * u
+    }
     private func flux(_ r: Double) -> Double { Kerr.diskFlux(r, a: settings.spin, q: settings.charge, j: settings.torque) + (back?(r) ?? 0) }
 
     /// effective temperature, K, from the horizon out
@@ -92,7 +108,12 @@ struct Disc {
     var boost: Double { back == nil ? 1 : pow((0..<400).map { flux(RIN * pow(40, Double($0) / 399)) }.max()! / FPEAK, 0.25) }
 
     // tables for the GPU: (colour temperature, dilution f⁻⁴) against radius, and ln XYZ against ln T
-    var radialTable: [Float] { (0..<Disc.N).flatMap { i -> [Float] in let T = teff(radius(i)), f = fcol(T); return [Float(f * T), Float(pow(f, -4))] } }
+    var radialTable: [Float] {
+        (0..<Disc.N).flatMap { i -> [Float] in
+            let T = teff(radius(i)), f = fcol(T)
+            return [Float(f * T), Float(pow(f, -4))]
+        }
+    }
 
     /// CIE 1931 XYZ of a blackbody (Planck's law × colour matching functions at 10 wavelengths)
     static let lam = [0.395, 0.427, 0.459, 0.491, 0.523, 0.555, 0.587, 0.619, 0.651, 0.683]   // µm
@@ -103,7 +124,10 @@ struct Disc {
     static func blackbody(_ T: Double) -> D3 {
         var s = D3()
 
-        for i in 0..<10 { let l: Double = lam[i], l5: Double = l * l * l * l * l, e: Double = exp(min(14387.77 / (l * T), 80)) - 1; s += cmfW[i] / (l5 * e) }
+        for i in 0..<10 {
+            let l: Double = lam[i], l5: Double = l * l * l * l * l, e: Double = exp(min(14387.77 / (l * T), 80)) - 1
+            s += cmfW[i] / (l5 * e)
+        }
 
         return s
     }
@@ -113,7 +137,6 @@ struct Disc {
     /// spectrum shown as the blackbodies are (I(kν)/k³) is k⁴ fainter.
     var perInverseLambda: D3 {
         var s = D3()
-
         for i in 0..<10 { s += Disc.cmfW[i] * (1e4 / Disc.lam[i]) }
 
         return s / (1.191e15 * refY * pow(settings.band, 4))
@@ -127,7 +150,10 @@ struct Disc {
             let T = exp(mix(Disc.BLO, Disc.BHI, Double($0) / Double(Disc.N - 1))), like = clamp(7500 * pow(T / TPEAK, 1.5), 1500, 20000)
             var c = Disc.blackbody(T / settings.band) / refY   // (seen in a band k times the visible's frequency: as T/k looks to the eye)
 
-            if hot > 0 { let k = Disc.blackbody(exp(mix(log(T), log(like), hot))); c = k * (c.y / k.y) }
+            if hot > 0 {
+                let k = Disc.blackbody(exp(mix(log(T), log(like), hot)))
+                c = k * (c.y / k.y)
+            }
 
             return SIMD4(Float(log(max(c.x, 1e-30))), Float(log(max(c.y, 1e-30))), Float(log(max(c.z, 1e-30))), 0)
         }

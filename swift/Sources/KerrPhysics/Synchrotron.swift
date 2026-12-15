@@ -104,7 +104,6 @@ public enum Synchrotron {
 
         /// Electron temperature Θ_e = kT_e/(m_e c²).
         public var thetaE: Double
-
         public init(n: Double, b: Double, thetaE: Double) { (self.n, self.b, self.thetaE) = (n, b, thetaE) }
     }
 

@@ -9,14 +9,20 @@ final class DiscSpectrumTests: XCTestCase {
         var total = 0.0
         let lo = log(1e11), hi = log(1e18), n = 1400, dl = (hi - lo) / Double(n)
 
-        for i in 0..<n { let nu = exp(lo + (Double(i) + 0.5) * dl); total += Accretion.discLnu(nu, supply: sup, mSun: m, a: a, rOut: rOut) * nu * dl }
+        for i in 0..<n {
+            let nu = exp(lo + (Double(i) + 0.5) * dl)
+            total += Accretion.discLnu(nu, supply: sup, mSun: m, a: a, rOut: rOut) * nu * dl
+        }
 
         let s = Accretion.state(supply: sup, mSun: m, a: a)
         let rg = 6.674e-8 * m * 1.989e33 / (2.998e10 * 2.998e10)
         var flux = 0.0
         let k = 4000, dr = log(rOut / s.truncation) / Double(k)
 
-        for i in 0..<k { let r = s.truncation * exp((Double(i) + 0.5) * dr), R = r * rg; flux += 2 * Accretion.surfaceFlux(r, s: s, supply: sup, mSun: m, a: a, q: 0, j: 0) * 2 * .pi * R * R * dr }
+        for i in 0..<k {
+            let r = s.truncation * exp((Double(i) + 0.5) * dr), R = r * rg
+            flux += 2 * Accretion.surfaceFlux(r, s: s, supply: sup, mSun: m, a: a, q: 0, j: 0) * 2 * .pi * R * R * dr
+        }
 
         XCTAssertEqual(total / flux, 1, accuracy: 0.01)
 

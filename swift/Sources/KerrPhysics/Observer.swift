@@ -84,13 +84,11 @@ public struct Observer {
 
         return qnorm(q)
     }
-
     @inline(__always) static func allFinite(_ v: V3) -> Bool { v.x.isFinite && v.y.isFinite && v.z.isFinite }
 
     /// Rust's `(x.ceil() as usize).clamp(lo, hi)`: NaN and negatives saturate to lo.
     @inline(__always) static func stepCount(_ v: Double, _ lo: Int, _ hi: Int) -> Int {
         let c = v.rounded(.up)
-
         if !(c >= Double(lo)) { return lo }
         if c >= Double(hi) { return hi }
 
@@ -126,7 +124,6 @@ public struct Observer {
 
         /// Reached the inner horizon (or the singularity when there is neither spin nor charge).
         public var ended: Bool
-
         public init(u: V4, cam: [V4], ended: Bool) { (self.u, self.cam, self.ended) = (u, cam, ended) }
     }
 
@@ -212,7 +209,6 @@ public struct Observer {
         pendingPitch = 0
         aim(-pos)
     }
-
     public static func lookingAtHole(_ pos: V3) -> Observer { Observer(lookingAtHole: pos) }
 
     /// Point the camera along `dir` with the spin axis as "up".
@@ -360,7 +356,6 @@ public struct Observer {
         for j in 0..<3 {
             for k in 0..<4 {
                 var s = 0.0
-
                 for i in 0..<3 { s += m[i][j] * e[i][k] }
 
                 v[j + 1][k] = s
@@ -383,7 +378,6 @@ public struct Observer {
 
         let fr = Kerr.referenceFrame(pos, a: a, q: q)
         let (e, g) = (restTriad(fr), Kerr.metric(pos, a: -a, q: q))
-
         func col(_ j: Int) -> V3 { V3(Kerr.dot(g, v[j + 1], e[0]), Kerr.dot(g, v[j + 1], e[1]), Kerr.dot(g, v[j + 1], e[2])) }
         orientation = Observer.quatFromColumns(Observer.unit(col(0)), Observer.unit(col(1)), Observer.unit(col(2)))
     }
@@ -584,7 +578,6 @@ public struct Observer {
 
                 for j in 0..<3 {
                     var v = V4.zero
-
                     for i in 0..<3 { v += m[i][j] * old[i] }
 
                     pl.cam[j] = v
@@ -695,7 +688,6 @@ public struct Observer {
 
             return (u, fr.omega)
         }
-
         func shift(_ x: V3, _ u: V4, _ h: Double) -> V3 { V3(x[0] + h * u[1], x[1] + h * u[2], x[2] + h * u[3]) }
 
         let (k1, dragNow) = vel(pos)

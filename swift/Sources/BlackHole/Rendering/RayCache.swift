@@ -16,7 +16,8 @@ final class RayCache {
 
     /// room: pieces to make room for at first (by default about one a pixel; a view that has been traced before knows better)
     init(_ dev: MTLDevice, pixels: Int, room: UInt32? = nil) {
-        self.dev = dev; capacity = max(pixels, 1)
+        self.dev = dev
+        capacity = max(pixels, 1)
         recs = dev.makeBuffer(length: capacity * Renderer.recordSize, options: .storageModePrivate)!
         self.room = max(min(room ?? UInt32(capacity), UInt32(capacity * RayCache.piecesPerPixel)), 1)
         pool = dev.makeBuffer(length: Int(self.room) * Renderer.pieceSize, options: .storageModePrivate)!

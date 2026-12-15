@@ -30,7 +30,11 @@ final class ViscosityTests: XCTestCase {
 
         // Area of cell i (per radian): r² dl.
         let area = { (i: Int) in rc(i) * rc(i) * dl }
-        let ring = { (i: Int) -> Double in let z = (rc(i) - 15.0) / 1.5; return exp(-(z * z)) }
+        let ring = { (i: Int) -> Double in
+            let z = (rc(i) - 15.0) / 1.5
+            return exp(-(z * z))
+        }
+
         var sig: [Double] = (0..<n).map(ring)
         let total = { (s: [Double]) in (0..<n).map { s[$0] * area($0) }.reduce(0, +) }
         let ang = { (s: [Double]) in (0..<n).map { s[$0] * j(rc($0)) * area($0) }.reduce(0, +) }

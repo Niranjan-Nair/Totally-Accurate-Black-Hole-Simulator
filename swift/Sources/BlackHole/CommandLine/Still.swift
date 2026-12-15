@@ -20,22 +20,21 @@ final class Still {
         preferences.gas = min(max(Int(number("--gas", Double(preferences.gas))), 0), 3)
 
         let size = (option("--size") ?? "3024x1964").split(separator: "x").compactMap { Int($0) }
-
         guard size.count == 2, size[0] > 0, size[1] > 0 else { fail("--size wants WIDTHxHEIGHT") }
 
         let supersample = max(1, Int(number("--ss", 2)))
-        self.size = size; width = size[0] * supersample; height = size[1] * supersample
 
+        self.size = size
+        width = size[0] * supersample
+        height = size[1] * supersample
         guard max(width, height) <= 16384 else { fail("too big: size × ss must stay within 16384") }
 
         flight = start.wallpaper?.flight ?? Flight(dist: number("--dist", Tuning.startDistance), tilt: number("--tilt", Tuning.startTilt))
-
         if let f = start.preset, option("--dist") == nil { flight = f }   // (--dist, --tilt: a preset seen from elsewhere)
     }
 
     func run() -> Never {
         placeCamera()
-
         if windTest { seedWindingTest() }
 
         applyGasOptions()
@@ -58,15 +57,25 @@ final class Still {
     private func placeCamera() {
         let fall = number("--fall", 0)
 
-        if fall > 0 { var k = Input(); k.fall = true; for _ in 0..<Int(fall * 60) { flight.step(1 / 60, k, renderer.disc) } }
+        if fall > 0 {
+            var k = Input()
+            k.fall = true
+            for _ in 0..<Int(fall * 60) { flight.step(1 / 60, k, renderer.disc) }
+        }
         if let seconds = option("--slingpath").flatMap(Double.init) { printSlingshotPath(seconds) }
 
         let sling = number("--slingshot", 0)
 
-        if sling > 0 { flight = Flight.slingshot(renderer.disc); for _ in 0..<Int(sling * 60) { flight.step(1 / 60, Input(), renderer.disc) }; renderer.bars = 1 }
+        if sling > 0 {
+            flight = Flight.slingshot(renderer.disc)
+            for _ in 0..<Int(sling * 60) { flight.step(1 / 60, Input(), renderer.disc) }
 
-        flight.yaw += number("--yaw", 0); flight.pitch += number("--pitch", 0)   // (turned from where the camera looks by itself, radians)
+            renderer.bars = 1
+        }
 
+        // (turned from where the camera looks by itself, radians)
+        flight.yaw += number("--yaw", 0)
+        flight.pitch += number("--pitch", 0)
         if flight.mode == .free { flight.beta = number("--speed", 0) * D3(cos(flight.pitch) * cos(flight.yaw), cos(flight.pitch) * sin(flight.yaw), sin(flight.pitch)) }
     }
 
@@ -79,13 +88,16 @@ final class Still {
         var rMin = 1e9
 
         for i in 1...Int(seconds * fps) {
-            f.step(1 / fps, Input(), renderer.disc); rMin = min(rMin, rKS(f.P))
+            f.step(1 / fps, Input(), renderer.disc)
+            rMin = min(rMin, rKS(f.P))
 
-            if f.mode == .free { print(String(format: "%.1f s: out at r %.0f, handed over (closest %.2f M)", Double(i) / fps, length(f.P), rMin)); break }
+            if f.mode == .free {
+                print(String(format: "%.1f s: out at r %.0f, handed over (closest %.2f M)", Double(i) / fps, length(f.P), rMin))
+                break
+            }
             if (f.P.z > 0) != (lastZ > 0) { print(String(format: "%.2f s: crosses the plane at r %.1f", Double(i) / fps, rKS(f.P))) }
 
             lastZ = f.P.z
-
             if i % every == 0 { print(String(format: "%.0f s: r %.1f  z %.1f", Double(i) / fps, rKS(f.P), f.P.z)) }
         }
 
@@ -95,12 +107,19 @@ final class Still {
     /// --windtest: a weak field, A = ε cos 2φ (purely radial, B_φ = 0), wound up by the shear with nothing else going on: no dynamo,
     /// stirring, viscosity or resistivity. Frozen in, A(r, φ, t) = A₀(φ − Ω(r) t) exactly, so rms B_φ / rms B_r = |r dΩ/dr| t.
     private func seedWindingTest() {
-        settings.magnet = -1; settings.stir = 0; settings.alpha = 0; settings.resist = 0
+        settings.magnet = -1
+        settings.stir = 0
+        settings.alpha = 0
+        settings.resist = 0
+
         let f = renderer.flow, Wf = FlowGrid.W, Hf = FlowGrid.H
-        f.seed(renderer.disc); f.dirty = false; f.debt = 0
+
+        f.seed(renderer.disc)
+        f.dirty = false
+        f.debt = 0
+
         var px = [Float](repeating: 0, count: Wf * Hf * 4)
         f.now.getBytes(&px, bytesPerRow: Wf * 16, from: MTLRegionMake2D(0, 0, Wf, Hf), mipmapLevel: 0)
-
         for j in 0..<Hf { for i in 0..<Wf { px[(j * Wf + i) * 4 + 3] = Float(1e-6 * cos(2 * 2 * Double.pi * (Double(i) + 0.5) / Double(Wf))) } }
 
         f.now.replace(region: MTLRegionMake2D(0, 0, Wf, Hf), mipmapLevel: 0, withBytes: px, bytesPerRow: Wf * 16)
@@ -109,8 +128,17 @@ final class Still {
     /// --bump amp,r0,w: a ring of extra density (FlowGrid.bump); --quiet: nothing put into the flow but 10⁻³ noise at the start (no
     /// stirring, no field loops), so whatever eddies there are, it made; --untiled: the flow's plain step, not its tiled one
     private func applyGasOptions() {
-        if let b = option("--bump")?.split(separator: ",").compactMap({ Double($0) }), b.count == 3 { FlowGrid.bump = (b[0], b[1], b[2]); renderer.flow.dirty = true }
-        if arguments.contains("--quiet") { settings.stir = 0; settings.magnet = settings.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
+        if let b = option("--bump")?.split(separator: ",").compactMap({ Double($0) }), b.count == 3 {
+            FlowGrid.bump = (b[0], b[1], b[2])
+            renderer.flow.dirty = true
+        }
+
+        if arguments.contains("--quiet") {
+            settings.stir = 0
+            settings.magnet = settings.magnet > 0 ? -1 : 0
+            FlowGrid.seedNoise = 1e-3
+            renderer.flow.dirty = true
+        }
         if arguments.contains("--untiled") { Renderer.tiled = false }
     }
 
@@ -123,17 +151,18 @@ final class Still {
             // turbulence differs; 14 s of a still's start-up was the ring's first 4 orbits. Saved once past its warm-up if not)
             let orbits = number("--deep", 4), t0 = Date(), target = orbits * 2 * Double.pi / MHDDisc.omega(10)
             disc.loadState()
-
             if disc.t < target { disc.advance(by: target - disc.t) }
             if disc.warm { disc.saveState() }
 
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: disc.n.0, height: disc.n.1 * 4, mipmapped: false)
 
-            d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
+            d.usage = [.shaderRead, .shaderWrite]
+            d.storageMode = .private
             renderer.deepMap = renderer.dev.makeTexture(descriptor: d)
-            d.pixelFormat = .rgba16Float; d.width = 2 * disc.n.0; renderer.deepField = renderer.dev.makeTexture(descriptor: d)
+            d.pixelFormat = .rgba16Float
+            d.width = 2 * disc.n.0
+            renderer.deepField = renderer.dev.makeTexture(descriptor: d)
             disc.tick(budget: 0, map: renderer.deepMap, fieldMap: renderer.deepField)
-
             while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
 
             disc.inFlight = true   // (held: the picture keeps this map, no more steps)
@@ -151,22 +180,30 @@ final class Still {
 
         while renderer.flow.time < want - 1e-6 {
             renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(4, next - renderer.flow.time) : 4, often > 0 ? nextTrack - renderer.flow.time : 20)
-            let cb = renderer.queue.makeCommandBuffer()!; renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: arguments.contains("--boundstep") ? nil : renderer.ratePSO); renderer.measureFlow(cb); cb.commit(); cb.waitUntilCompleted()
+            let cb = renderer.queue.makeCommandBuffer()!
+
+            renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: arguments.contains("--boundstep") ? nil : renderer.ratePSO)
+            renderer.measureFlow(cb)
+            cb.commit()
+            cb.waitUntilCompleted()
             renderer.noteInflow()
 
             if often > 0 && renderer.flow.time >= nextTrack - 1e-6 {
-                let ff = FlowField(renderer.flow, renderer.disc); tracker.update(ff, ff.census(), time: renderer.flow.time); nextTrack += often
+                let ff = FlowField(renderer.flow, renderer.disc)
+
+                tracker.update(ff, ff.census(), time: renderer.flow.time)
+                nextTrack += often
             }
 
             if every > 0 && renderer.flow.time >= next - 1e-6 {   // --vortices M: the eddy census every M
                 let ff = FlowField(renderer.flow, renderer.disc)
-                print(ff.report(time: renderer.flow.time)); next += every
 
+                print(ff.report(time: renderer.flow.time))
+                next += every
                 if often > 0 { print(tracker.report()) }
                 if let r0 = option("--modes").flatMap(Double.init) { print("   modes at r \(r0): " + ff.modes(at: r0).enumerated().map { String(format: "m%d %.2e", $0.offset + 1, $0.element) }.joined(separator: "  ")) }
             }
         }
-
         if every > 0 || arguments.contains("--flowbench") { print(String(format: "(%.0f M of flow in %.1f s: %d steps, %.3f GPU ms a step, mean dt %.4f M)", renderer.flow.time, Date().timeIntervalSince(t0), renderer.flow.steps, renderer.flow.gpuMs / Double(max(renderer.flow.steps, 1)), renderer.flow.time / Double(max(renderer.flow.steps, 1)))) }
 
         if arguments.contains("--inflow") {   // the gas reaching the hole, as it varied (what powers the corona's flicker)
@@ -176,7 +213,6 @@ final class Still {
             print(String(format: "inflow at the inner edge: mean %.3g, rms %.0f%% over the last 600 M (%d samples)", m, 100 * rms, xs.count))
             print("  every ~10 M:", stride(from: 0, to: xs.count, by: max(1, xs.count / 60)).map { String(format: "%.2f", xs[$0]) }.joined(separator: " "))
         }
-
         if arguments.contains("--profile") { print(FlowField(renderer.flow, renderer.disc).profile()) }
         if let m = option("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
     }
@@ -189,14 +225,22 @@ final class Still {
         var from = flight
 
         if let v = option("--applefrom")?.split(separator: ",").compactMap({ Double($0) }), v.count == 3 {
-            let az = v[2] + atan2(flight.P.y, flight.P.x); from = Flight(dist: v[0], tilt: v[1]); let l = hypot(from.P.x, from.P.y)
-            from.P = D3(l * cos(az), l * sin(az), from.P.z); from.yaw += az
+            let az = v[2] + atan2(flight.P.y, flight.P.x)
+            from = Flight(dist: v[0], tilt: v[1])
+            let l = hypot(from.P.x, from.P.y)
+
+            from.P = D3(l * cos(az), l * sin(az), from.P.z)
+            from.yaw += az
         }
 
         for m in a.split(separator: ",").compactMap({ Double($0) }) {
-            renderer.appleTime = -m; renderer.drop({ from }, wait: true)
+            renderer.appleTime = -m
+            renderer.drop({ from }, wait: true)
 
-            if let x = renderer.apples.last { let e = x.errors(); print(String(format: "apple: radius %.2f M, let go at r = %.2f M, %@; now %@   (path: %d steps, |u·u + 1| ≤ %.1e, axes ≤ %.1e)", x.size, rKS(x.path[0].x), x.crossed.map { String(format: "at the horizon after %.1f M (%.2f M of its own time)", $0 - x.born, x.path.first { rKS($0.x) < renderer.disc.RH * 1.02 }?.tau ?? 0) } ?? "never at the horizon", x.radius(at: 0).map { String(format: "r = %.2f M", $0) } ?? "past the end of its path", x.path.count, e.unit, e.axes)) }
+            if let x = renderer.apples.last {
+                let e = x.errors()
+                print(String(format: "apple: radius %.2f M, let go at r = %.2f M, %@; now %@   (path: %d steps, |u·u + 1| ≤ %.1e, axes ≤ %.1e)", x.size, rKS(x.path[0].x), x.crossed.map { String(format: "at the horizon after %.1f M (%.2f M of its own time)", $0 - x.born, x.path.first { rKS($0.x) < renderer.disc.RH * 1.02 }?.tau ?? 0) } ?? "never at the horizon", x.radius(at: 0).map { String(format: "r = %.2f M", $0) } ?? "past the end of its path", x.path.count, e.unit, e.axes))
+            }
         }
 
         renderer.appleTime = 0
@@ -206,11 +250,14 @@ final class Still {
     private func draw() {
         camera = flight.camera()
         uniforms = renderer.uniforms(camera, time: number("--time", 0) * settings.speed, refWidth: number("--ref", Double(size[0])))
-        cache = RayCache(renderer.dev, pixels: width * height); cache.w = width; cache.h = height
+        cache = RayCache(renderer.dev, pixels: width * height)
+        cache.w = width
+        cache.h = height
 
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
 
-        d.usage = [.renderTarget]; d.storageMode = .shared
+        d.usage = [.renderTarget]
+        d.storageMode = .shared
         target = renderer.dev.makeTexture(descriptor: d)!
 
         if arguments.contains("--bench") {   // the disc's map is made every frame: time it at a few moments (the picture is of --time)
@@ -218,7 +265,9 @@ final class Still {
                 let cb = renderer.queue.makeCommandBuffer()!
 
                 renderer.bake(cb, renderer.uniforms(camera, time: (number("--time", 0) + 0.37 * Double(i)) * settings.speed, refWidth: number("--ref", Double(size[0]))))
-                cb.commit(); cb.waitUntilCompleted(); bakeMs = min(bakeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3)
+                cb.commit()
+                cb.waitUntilCompleted()
+                bakeMs = min(bakeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3)
             }
         }
 
@@ -228,9 +277,15 @@ final class Still {
             do {   // --stale M: the gas map made M of disc time earlier, as the app's every-other-frame maps are (to check the rays allow for it)
                 let cb = renderer.queue.makeCommandBuffer()!, st = number("--stale", 0)
 
-                if st > 0 { renderer.bake(cb, renderer.uniforms(camera, time: number("--time", 0) * settings.speed - st, refWidth: number("--ref", Double(size[0])))); uniforms.stale.x = Float(st) } else { renderer.bake(cb, uniforms) }
+                if st > 0 {
+                    renderer.bake(cb, renderer.uniforms(camera, time: number("--time", 0) * settings.speed - st, refWidth: number("--ref", Double(size[0]))))
+                    uniforms.stale.x = Float(st)
+                } else {
+                    renderer.bake(cb, uniforms)
+                }
 
-                cb.commit(); cb.waitUntilCompleted()
+                cb.commit()
+                cb.waitUntilCompleted()
             }
 
             var wanted: MTLBuffer!
@@ -242,26 +297,41 @@ final class Still {
                     let cb = renderer.queue.makeCommandBuffer()!
 
                     wanted = renderer.trace(cb, uniforms, into: cache, rows: y..<min(y + 1024, height))
-                    cb.commit(); cb.waitUntilCompleted(); t += cb.gpuEndTime - cb.gpuStartTime
+                    cb.commit()
+                    cb.waitUntilCompleted()
+                    t += cb.gpuEndTime - cb.gpuStartTime
                 }
-
                 if pass == 0 && arguments.contains("--rooms") { print("overflow pieces wanted:", wanted.contents().load(as: UInt32.self), "room:", cache.room, "pixels:", width * height) }
             } while cache.grow(wanted.contents().load(as: UInt32.self))
 
             traceMs = min(traceMs, t * 1e3)
             let p = MTLRenderPassDescriptor(), frames = arguments.contains("--bench") ? 2 : 1
-            p.colorAttachments[0].texture = target; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+
+            p.colorAttachments[0].texture = target
+            p.colorAttachments[0].loadAction = .dontCare
+            p.colorAttachments[0].storeAction = .store
+
             var sums: MTLBuffer!, error: Error?
             for _ in 0..<frames {
                 let cb = renderer.queue.makeCommandBuffer()!
 
                 sums = renderer.shade(cb, uniforms, cache, canvas: (width, height), samples: number("--samples", 20), newSky: true, to: p)
-                cb.commit(); cb.waitUntilCompleted(); shadeMs = min(shadeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3); error = error ?? cb.error
+                cb.commit()
+                cb.waitUntilCompleted()
+                shadeMs = min(shadeMs, (cb.gpuEndTime - cb.gpuStartTime) * 1e3)
+                error = error ?? cb.error
+            }
+            if settings.hot { renderer.noteRadio(sums) }
+
+            if pass == 0 {
+                renderer.expose(renderer.reading(sums), dt: 0)
+                uniforms = renderer.uniforms(camera, time: number("--time", 0) * settings.speed, refWidth: number("--ref", Double(size[0])))
             }
 
-            if settings.hot { renderer.noteRadio(sums) }
-            if pass == 0 { renderer.expose(renderer.reading(sums), dt: 0); uniforms = renderer.uniforms(camera, time: number("--time", 0) * settings.speed, refWidth: number("--ref", Double(size[0]))) }
-            if let e = error { fputs("GPU error: \(e)\n", stderr); exit(1) }
+            if let e = error {
+                fputs("GPU error: \(e)\n", stderr)
+                exit(1)
+            }
         }
     }
 
@@ -271,7 +341,12 @@ final class Still {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
         d.storageMode = .shared
         let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
-        b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+
+        b.copy(from: h, to: s)
+        b.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+
         var px = [Float16](repeating: 0, count: h.width * h.height * 4)
 
         s.getBytes(&px, bytesPerRow: h.width * 8, from: MTLRegionMake2D(0, 0, h.width, h.height), mipmapLevel: 0)
@@ -287,7 +362,13 @@ final class Still {
 
         func flux() -> Double {
             let h = renderer.hdr!, px = pixels(of: h)
-            var tb = 0.0; for i in 0..<(h.width * h.height) { let v = Double(px[i * 4]); if v.isFinite { tb += v } }
+            var tb = 0.0
+
+            for i in 0..<(h.width * h.height) {
+                let v = Double(px[i * 4])
+                if v.isFinite { tb += v }
+            }
+
             let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, pix = settings.fov * Double.pi / 180 * camera.dist / Double(h.width) * tg
 
             return 2 * 1.380_649e-16 * settings.nu * settings.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
@@ -298,31 +379,56 @@ final class Still {
         var ts = [0.0], fs = [flux()]
 
         for k in 1...Int(lc[0]) {
-            disc.inFlight = false; disc.advance(by: lc[1] * orbit)
+            disc.inFlight = false
+            disc.advance(by: lc[1] * orbit)
             disc.tick(budget: 0, map: renderer.deepMap, fieldMap: renderer.deepField)
-
             while disc.inFlight { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
 
             disc.inFlight = true
-            let cb = renderer.queue.makeCommandBuffer()!; renderer.bake(cb, uniforms); cb.commit(); cb.waitUntilCompleted()
+            let cb = renderer.queue.makeCommandBuffer()!
 
-            for y in stride(from: 0, to: height, by: 1024) { let cb = renderer.queue.makeCommandBuffer()!; _ = renderer.trace(cb, uniforms, into: cache, rows: y..<min(y + 1024, height)); cb.commit(); cb.waitUntilCompleted() }
+            renderer.bake(cb, uniforms)
+            cb.commit()
+            cb.waitUntilCompleted()
 
-            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = target; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
-            let cb2 = renderer.queue.makeCommandBuffer()!; _ = renderer.shade(cb2, uniforms, cache, canvas: (width, height), samples: number("--samples", 20), newSky: true, to: p); cb2.commit(); cb2.waitUntilCompleted()
+            for y in stride(from: 0, to: height, by: 1024) {
+                let cb = renderer.queue.makeCommandBuffer()!
 
-            ts.append(Double(k) * lc[1] * orbit * scale); fs.append(flux())
+                _ = renderer.trace(cb, uniforms, into: cache, rows: y..<min(y + 1024, height))
+                cb.commit()
+                cb.waitUntilCompleted()
+            }
+
+            let p = MTLRenderPassDescriptor()
+
+            p.colorAttachments[0].texture = target
+            p.colorAttachments[0].loadAction = .dontCare
+            p.colorAttachments[0].storeAction = .store
+
+            let cb2 = renderer.queue.makeCommandBuffer()!
+
+            _ = renderer.shade(cb2, uniforms, cache, canvas: (width, height), samples: number("--samples", 20), newSky: true, to: p)
+            cb2.commit()
+            cb2.waitUntilCompleted()
+
+            ts.append(Double(k) * lc[1] * orbit * scale)
+            fs.append(flux())
         }
 
         print("lightcurve (t real M, flux Jy):", zip(ts, fs).map { String(format: "%.0f %.3f", $0, $1) }.joined(separator: ", "))
 
         let mu = fs.reduce(0, +) / Double(fs.count), sd = (fs.map { ($0 - mu) * ($0 - mu) }.reduce(0, +) / Double(fs.count)).squareRoot()
-        var m3s = [Double](); var i0 = 0
+        var m3s = [Double]()
+        var i0 = 0
 
         while i0 < ts.count {
-            var i1 = i0; while i1 + 1 < ts.count && ts[i1 + 1] - ts[i0] <= 530 { i1 += 1 }
+            var i1 = i0
+            while i1 + 1 < ts.count && ts[i1 + 1] - ts[i0] <= 530 { i1 += 1 }
 
-            if i1 - i0 >= 3 { let w = Array(fs[i0...i1]), m = w.reduce(0, +) / Double(w.count); m3s.append((w.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(w.count)).squareRoot() / m) }
+            if i1 - i0 >= 3 {
+                let w = Array(fs[i0...i1]), m = w.reduce(0, +) / Double(w.count)
+                m3s.append((w.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(w.count)).squareRoot() / m)
+            }
 
             i0 = i1 + 1
         }
@@ -335,7 +441,9 @@ final class Still {
     private func printFlowStatistics() {
         guard arguments.contains("--flowstats") else { return }
 
-        let t = renderer.flow.now, W = FlowGrid.W, H = FlowGrid.H; var px = [Float](repeating: 0, count: W * H * 4)
+        let t = renderer.flow.now, W = FlowGrid.W, H = FlowGrid.H
+        var px = [Float](repeating: 0, count: W * H * 4)
+
         t.getBytes(&px, bytesPerRow: W * 16, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)
         let g = FlowGrid.grid(renderer.disc)
 
@@ -343,14 +451,22 @@ final class Still {
             let r = g.rmin * exp((Double(j) + 0.5) * g.dl), s0 = pow(max(r, g.rmin) / renderer.disc.RIN, -0.5)
             var m = 0.0, v = 0.0, lo = 1e9, hi = -1e9, vr = 0.0
 
-            for i in 0..<W { let o = (j * W + i) * 4, x = Double(px[o]) / s0; m += x; v += x * x; lo = min(lo, x); hi = max(hi, x); vr += Double(px[o + 1] / px[o]) }
+            for i in 0..<W {
+                let o = (j * W + i) * 4, x = Double(px[o]) / s0
 
-            m /= Double(W); print(String(format: "r %6.2f  mean %.3f  rms %.3f  min %.3f  max %.3f  v_r %+.4f", r, m, sqrt(max(v / Double(W) - m * m, 0)), lo, hi, vr / Double(W)))
+                m += x
+                v += x * x
+                lo = min(lo, x)
+                hi = max(hi, x)
+                vr += Double(px[o + 1] / px[o])
+            }
+
+            m /= Double(W)
+            print(String(format: "r %6.2f  mean %.3f  rms %.3f  min %.3f  max %.3f  v_r %+.4f", r, m, sqrt(max(v / Double(W) - m * m, 0)), lo, hi, vr / Double(W)))
         }
 
         // the field: from the vector potential in the fourth channel, as the shader works it out
         let d = renderer.disc, dphi = 2 * Double.pi / Double(W), cs0 = max(settings.height, 0.05)
-
         func A(_ i: Int, _ j: Int) -> Double { Double(px[(min(max(j, 0), H - 1) * W + (i + W) % W) * 4 + 3]) }
         func grav(_ r: Double) -> Double { FlowGrid.gravity(r, rh: d.RH, beta: g.beta, spin: settings.spin, epi: settings.epicycles) }
         print("  r      β (gas/field)   α_Maxwell   α_Reynolds   B_φ/B_r (rms)")
@@ -359,7 +475,12 @@ final class Still {
             let r = g.rmin * exp((Double(j) + 0.5) * g.dl), vk = sqrt(r * grav(r)), cs = cs0 * vk
             var pg = 0.0, pb = 0.0, mx = 0.0, rey = 0.0, br2 = 0.0, bp2 = 0.0, vpm = 0.0, sm = 0.0
 
-            for i in 0..<W { let o = (j * W + i) * 4; vpm += Double(px[o + 2] / px[o]) / r; sm += Double(px[o]) }
+            for i in 0..<W {
+                let o = (j * W + i) * 4
+
+                vpm += Double(px[o + 2] / px[o]) / r
+                sm += Double(px[o])
+            }
 
             vpm /= Double(W)
 
@@ -367,7 +488,12 @@ final class Still {
                 let o = (j * W + i) * 4, sig = Double(px[o]), vr = Double(px[o + 1]) / sig, vp = Double(px[o + 2]) / (sig * r)
                 let br = (A(i + 1, j) - A(i - 1, j)) / (2 * r * dphi), bp = -(A(i, j + 1) - A(i, j - 1)) / (2 * r * g.dl)
 
-                pg += sig * cs * cs; pb += 0.5 * (br * br + bp * bp); mx -= br * bp; rey += sig * vr * (vp - vpm); br2 += br * br; bp2 += bp * bp
+                pg += sig * cs * cs
+                pb += 0.5 * (br * br + bp * bp)
+                mx -= br * bp
+                rey += sig * vr * (vp - vpm)
+                br2 += br * br
+                bp2 += bp * bp
             }
 
             print(String(format: "%6.2f   %10.3g   %10.3g   %10.3g   %8.2f", r, pb > 0 ? pg / pb : .infinity, mx / pg, rey / pg, sqrt(bp2 / max(br2, 1e-300))))
@@ -376,13 +502,28 @@ final class Still {
         if windTest {   // the measured winding against |r dΩ/dr| t, Ω from the gas's own mean orbit
             print("  r     B_φ/B_r measured   |r dΩ/dr| t")
 
-            func om(_ j: Int) -> Double { let r = g.rmin * exp((Double(j) + 0.5) * g.dl); var m = 0.0; for i in 0..<W { let o = (j * W + i) * 4; m += Double(px[o + 2] / px[o]) / (r * r) }; return m / Double(W) }
+            func om(_ j: Int) -> Double {
+                let r = g.rmin * exp((Double(j) + 0.5) * g.dl)
+                var m = 0.0
+
+                for i in 0..<W {
+                    let o = (j * W + i) * 4
+                    m += Double(px[o + 2] / px[o]) / (r * r)
+                }
+
+                return m / Double(W)
+            }
 
             for j in stride(from: 96, to: H - 40, by: 32) {
                 let r = g.rmin * exp((Double(j) + 0.5) * g.dl)
                 var br2 = 0.0, bp2 = 0.0
 
-                for i in 0..<W { let br = (A(i + 1, j) - A(i - 1, j)) / (2 * r * dphi), bp = -(A(i, j + 1) - A(i, j - 1)) / (2 * r * g.dl); br2 += br * br; bp2 += bp * bp }
+                for i in 0..<W {
+                    let br = (A(i + 1, j) - A(i - 1, j)) / (2 * r * dphi), bp = -(A(i, j + 1) - A(i, j - 1)) / (2 * r * g.dl)
+
+                    br2 += br * br
+                    bp2 += bp * bp
+                }
 
                 let want = abs((om(j + 2) - om(j - 2)) / (4 * g.dl)) * renderer.flow.time   // r dΩ/dr = dΩ/d ln r
                 print(String(format: "%6.2f   %10.3f   %10.3f   (%+.1f%%)", r, sqrt(bp2 / br2), want, 100 * (sqrt(bp2 / br2) / want - 1)))
@@ -397,17 +538,37 @@ final class Still {
             let r = g.rmin * exp((Double(j) + 0.5) * g.dl), cs = cs0 * sqrt(r * grav(r))
             var s = 0.0, mr = 0.0, mp = 0.0
 
-            for i in 0..<W { let o = (j * W + i) * 4, sig = Double(px[o]); s += sig; mr += Double(px[o + 1]); mp += Double(px[o + 2]) / r }
+            for i in 0..<W {
+                let o = (j * W + i) * 4, sig = Double(px[o])
 
-            mr /= s; mp /= s
+                s += sig
+                mr += Double(px[o + 1])
+                mp += Double(px[o + 2]) / r
+            }
+
+            mr /= s
+            mp /= s
+
             var dr = 0.0, dp = 0.0
 
-            for i in 0..<W { let o = (j * W + i) * 4, sig = Double(px[o]), vr = Double(px[o + 1]) / sig, vp = Double(px[o + 2]) / (sig * r); dr += sig * (vr - mr) * (vr - mr); dp += sig * (vp - mp) * (vp - mp) }
+            for i in 0..<W {
+                let o = (j * W + i) * 4, sig = Double(px[o]), vr = Double(px[o + 1]) / sig, vp = Double(px[o + 2]) / (sig * r)
 
-            dr = (dr / s).squareRoot(); dp = (dp / s).squareRoot()
+                dr += sig * (vr - mr) * (vr - mr)
+                dp += sig * (vp - mp) * (vp - mp)
+            }
+
+            dr = (dr / s).squareRoot()
+            dp = (dp / s).squareRoot()
+
             var xp = 0.0, xr = 0.0
 
-            for i in 0..<W { let o = (j * W + i) * 4, sig = Double(px[o]); xp = max(xp, abs(Double(px[o + 2]) / (sig * r) - mp)); xr = max(xr, abs(Double(px[o + 1]) / sig - mr)) }
+            for i in 0..<W {
+                let o = (j * W + i) * 4, sig = Double(px[o])
+
+                xp = max(xp, abs(Double(px[o + 2]) / (sig * r) - mp))
+                xr = max(xr, abs(Double(px[o + 1]) / sig - mr))
+            }
 
             print(String(format: "%6.2f   %10.4f   %10.4f      (%.2f, %.2f)   most %.4f %.4f", r, dp / mp, dr / mp, dp / cs, dr / cs, xp / mp, xr / mp))
         }
@@ -422,8 +583,8 @@ final class Still {
         let g = FlowGrid.grid(renderer.disc), p = renderer.flow.rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
         let top = (0..<FlowGrid.H).max { p[$0] < p[$1] }!
 
-        print(String(format: "inner rings split at %d, stepping %d× as often", renderer.flow.split.j, renderer.flow.split.k)); print(String(format: "fastest ring %d (r %.2f M): %.1f /M   isco %.2f", top, g.rmin * exp((Double(top) + 0.5) * g.dl), p[top], renderer.disc.RIN))
-
+        print(String(format: "inner rings split at %d, stepping %d× as often", renderer.flow.split.j, renderer.flow.split.k))
+        print(String(format: "fastest ring %d (r %.2f M): %.1f /M   isco %.2f", top, g.rmin * exp((Double(top) + 0.5) * g.dl), p[top], renderer.disc.RIN))
         for j in [0, 5, 10, 20, 30, 45, 60, 100, 200, 300] { print(String(format: "  r %6.2f  %.1f", g.rmin * exp((Double(j) + 0.5) * g.dl), p[j])) }
     }
 
@@ -431,17 +592,25 @@ final class Still {
     private func benchmarkShading() {
         guard let n = option("--shadebench").flatMap(Int.init) else { return }
 
-        let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = target; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+        let p = MTLRenderPassDescriptor()
+
+        p.colorAttachments[0].texture = target
+        p.colorAttachments[0].loadAction = .dontCare
+        p.colorAttachments[0].storeAction = .store
+
         var ts: [Double] = []
 
         for _ in 0..<n {
             let cb = renderer.queue.makeCommandBuffer()!
 
             _ = renderer.shade(cb, uniforms, cache, canvas: (width, height), samples: number("--samples", 20), newSky: false, to: p)
-            cb.commit(); cb.waitUntilCompleted(); ts.append((cb.gpuEndTime - cb.gpuStartTime) * 1e3)
+            cb.commit()
+            cb.waitUntilCompleted()
+            ts.append((cb.gpuEndTime - cb.gpuStartTime) * 1e3)
         }
 
-        ts.sort(); print(String(format: "shadebench: median %.2f ms  (quartiles %.2f–%.2f, min %.2f) over %d frames", ts[n / 2], ts[n / 4], ts[3 * n / 4], ts[0], n))
+        ts.sort()
+        print(String(format: "shadebench: median %.2f ms  (quartiles %.2f–%.2f, min %.2f) over %d frames", ts[n / 2], ts[n / 4], ts[3 * n / 4], ts[0], n))
     }
 
     /// --flux (the radio view of a --preset): the picture's total flux, S = Σ (2kν²/c²) T_b dΩ (T_b as the EHT defines it, Rayleigh–Jeans), at the source's distance
@@ -451,7 +620,14 @@ final class Still {
         let px = pixels(of: h)
         var tb = 0.0, peak = 0.0
 
-        for i in 0..<(h.width * h.height) { let v = Double(px[i * 4]); if v.isFinite { tb += v; peak = max(peak, v) } }
+        for i in 0..<(h.width * h.height) {
+            let v = Double(px[i * 4])
+
+            if v.isFinite {
+                tb += v
+                peak = max(peak, v)
+            }
+        }
 
         let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12   // rad per M
         let pix = settings.fov * Double.pi / 180 * camera.dist / Double(h.width) * tg                       // rad per pixel, at the source
@@ -480,16 +656,19 @@ final class Still {
 
         // --kappa [--kappa-eps ε] [--kappa-rinj r] [--kappa-where all|jet]: κ electrons (Comptonization.Kappa) where 3 < κ ≤ 8
         let kap = arguments.contains("--kappa") || option("--kappa-eps") != nil
-
         if kap { flow.kappa = Comptonization.KappaModel(eps: number("--kappa-eps", 0), rInj: number("--kappa-rinj", 10), jetOnly: option("--kappa-where") == "jet") }
 
         var o = Comptonization.Options()
 
-        if let v = option("--sedgrid") { let p = v.split(separator: ",").compactMap { Int($0) }; if p.count == 3 { (o.nR, o.nTh, o.nDir) = (p[0], p[1], p[2]) } }   // (nR,nTh,nDir)
+        if let v = option("--sedgrid") {   // (nR,nTh,nDir)
+            let p = v.split(separator: ",").compactMap { Int($0) }
+            if p.count == 3 { (o.nR, o.nTh, o.nDir) = (p[0], p[1], p[2]) }
+        }
         if let v = option("--sedpackets").flatMap(Int.init) { o.packets = v }
         if let v = option("--sedseed").flatMap(UInt64.init) { o.seed = v }
 
-        o.inclination = src.incl.v; o.printTimings = Env.isSet("BH_CTIME")
+        o.inclination = src.incl.v
+        o.printTimings = Env.isSet("BH_CTIME")
 
         let t0 = Date(), sp = Comptonization.spectrum(flow.medium, o)
         let D = src.distance.v * Sources.parsec, area = 4 * Double.pi * D * D, kev = 1.602_176_634e-9 / Synchrotron.h, tot = sp.total
@@ -539,7 +718,15 @@ final class Still {
         let w = h.width, hh = h.height, px = pixels(of: h)
         var I = [Double](repeating: 0, count: w * hh), Q = I, U = I
 
-        for i in 0..<(w * hh) { let a = Double(px[4 * i]), q = Double(px[4 * i + 1]), u = Double(px[4 * i + 2]); if a.isFinite && q.isFinite && u.isFinite { I[i] = a; Q[i] = q; U[i] = u } }
+        for i in 0..<(w * hh) {
+            let a = Double(px[4 * i]), q = Double(px[4 * i + 1]), u = Double(px[4 * i + 2])
+
+            if a.isFinite && q.isFinite && u.isFinite {
+                I[i] = a
+                Q[i] = q
+                U[i] = u
+            }
+        }
 
         func stats(_ I: [Double], _ Q: [Double], _ U: [Double]) -> (Double, Double) {
             let si = I.reduce(0, +), sq = Q.reduce(0, +), su = U.reduce(0, +)
@@ -555,8 +742,31 @@ final class Still {
         func blur(_ a: [Double]) -> [Double] {
             var t = [Double](repeating: 0, count: w * hh), o = t
 
-            for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let xx = x + k; if xx >= 0 && xx < w { v += ker[k + rad] * a[y * w + xx] } }; t[y * w + x] = v / ks } }
-            for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let yy = y + k; if yy >= 0 && yy < hh { v += ker[k + rad] * t[yy * w + x] } }; o[y * w + x] = v / ks } }
+            for y in 0..<hh {
+                for x in 0..<w {
+                    var v = 0.0
+
+                    for k in -rad...rad {
+                        let xx = x + k
+                        if xx >= 0 && xx < w { v += ker[k + rad] * a[y * w + xx] }
+                    }
+
+                    t[y * w + x] = v / ks
+                }
+            }
+
+            for y in 0..<hh {
+                for x in 0..<w {
+                    var v = 0.0
+
+                    for k in -rad...rad {
+                        let yy = y + k
+                        if yy >= 0 && yy < hh { v += ker[k + rad] * t[yy * w + x] }
+                    }
+
+                    o[y * w + x] = v / ks
+                }
+            }
 
             return o
         }
@@ -577,10 +787,14 @@ final class Still {
         let rmax = 40 / pixUas, cx = Double(w) / 2, cy = Double(hh) / 2
 
         for y in 0..<hh { for x in 0..<w {
-            let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), rho = (dx * dx + dy * dy).squareRoot(); guard rho <= rmax else { continue }
+            let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), rho = (dx * dx + dy * dy).squareRoot()
+            guard rho <= rmax else { continue }
+
             let i = y * w + x, ph = atan2(dy, dx), c = cos(2 * ph), sn = sin(2 * ph)
 
-            br += bQ[i] * c + bU[i] * sn; bi += bU[i] * c - bQ[i] * sn; si += bI[i]
+            br += bQ[i] * c + bU[i] * sn
+            bi += bU[i] * c - bQ[i] * sn
+            si += bI[i]
         } }
 
         let b2 = (br * br + bi * bi).squareRoot() / max(si, 1e-30), b2arg = atan2(bi, br) * 180 / Double.pi
@@ -588,19 +802,28 @@ final class Still {
 
         do {   // the ring's diameter: twice the radius where the 20 µas image, averaged round the hole, peaks (in 0.5 µas bins, to 60 µas);
                // EHT: M87* 42 ± 3 µas (2019 Paper VI), Sgr A* 51.8 ± 2.3 µas (2022 Paper IV)
-            let nb = 120; var sum = [Double](repeating: 0, count: nb), cnt = sum
+            let nb = 120
+            var sum = [Double](repeating: 0, count: nb), cnt = sum
 
             for y in 0..<hh { for x in 0..<w {
                 let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), ru = (dx * dx + dy * dy).squareRoot() * pixUas, b = Int(ru / 0.5)
 
-                if b < nb { sum[b] += bI[y * w + x]; cnt[b] += 1 }
+                if b < nb {
+                    sum[b] += bI[y * w + x]
+                    cnt[b] += 1
+                }
             } }
 
             // the diameter from the image itself (the photon ring and the emission at it), and the central dip at 20 µas: its depth as
             // f_c, the 20 µas image's brightness at the centre over that at the ring's radius (EHT 2019 Paper VI: M87* f_c < 0.1)
             var rawS = [Double](repeating: 0, count: nb)
 
-            for y in 0..<hh { for x in 0..<w { let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5); if b < nb { rawS[b] += I[y * w + x] } } }
+            for y in 0..<hh {
+                for x in 0..<w {
+                    let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5)
+                    if b < nb { rawS[b] += I[y * w + x] }
+                }
+            }
 
             let rawP = (0..<nb).map { cnt[$0] > 0 ? rawS[$0] / cnt[$0] : 0 }, kr = (4..<nb).max { rawP[$0] < rawP[$1] }!
             let blurP = (0..<nb).map { cnt[$0] > 0 ? sum[$0] / cnt[$0] : 0 }, fc = blurP[0...3].reduce(0, +) / 4 / max(blurP[kr], 1e-30)
@@ -610,13 +833,21 @@ final class Still {
             let prof = blurP, k = prof.indices.max { prof[$0] < prof[$1] }!
             var rp = (Double(k) + 0.5) * 0.5   // (refined by a parabola through the peak and its neighbours)
 
-            if k > 0 && k < nb - 1 { let a = prof[k - 1], b = prof[k], c = prof[k + 1], d = a - 2 * b + c; if d < 0 { rp += 0.25 * (a - c) / d } }
+            if k > 0 && k < nb - 1 {
+                let a = prof[k - 1], b = prof[k], c = prof[k + 1], d = a - 2 * b + c
+                if d < 0 { rp += 0.25 * (a - c) / d }
+            }
             if Env.isSet("BH_RINGPROF") { print(String(format: "(peak of the 20 µas image's profile: %.1f µas across)", 2 * rp)) }
 
             if Env.isSet("BH_RINGPROF") {
                 var raw = [Double](repeating: 0, count: nb)
 
-                for y in 0..<hh { for x in 0..<w { let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5); if b < nb { raw[b] += I[y * w + x] } } }
+                for y in 0..<hh {
+                    for x in 0..<w {
+                        let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5)
+                        if b < nb { raw[b] += I[y * w + x] }
+                    }
+                }
 
                 print("ring profile (r µas: blurred, raw):", stride(from: 0, to: nb, by: 8).map { String(format: "%.0f: %.2f %.2f", Double($0) * 0.5, prof[$0], cnt[$0] > 0 ? raw[$0] / cnt[$0] : 0) }.joined(separator: "  "))
             }
@@ -629,7 +860,6 @@ final class Still {
     private func printSummary() {
         print(String(format: "r = %.2f M   gas %.1f ms   trace %.1f ms   shade %.1f ms", camera.dist, bakeMs < 1e9 ? bakeMs : 0, traceMs, shadeMs))
         coronaPrefill(settings.supply, settings.mass, settings.spin, settings.charge, settings.torque)   // (a still prints once: solved now, not in the background)
-
         for f in holeFacts(renderer.disc) + (tide(camera, renderer.disc).map { [Fact("Tides, head to foot", sci($0) + " g")] } ?? []) + flowFacts(renderer.disc) { print("\(f.name): \(f.value)") }
     }
 

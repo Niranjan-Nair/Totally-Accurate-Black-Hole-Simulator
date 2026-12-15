@@ -15,8 +15,9 @@ func runReportIfAsked() {
 // --preset; the supply sets the disc as `sane` does). With no supply, the one that gives the disc its brightness setting.
 private func printQuasarSpectrum() -> Never {
     let sup = settings.supply > 0 ? settings.supply : Accretion.supply(forEddington: settings.light, mSun: settings.mass, a: settings.spin, q: settings.charge, j: settings.torque)
-    let tq = Date(); _ = Corona.sed(supply: sup, mSun: settings.mass, a: settings.spin, q: settings.charge, j: settings.torque, kTe: number("--kte", Corona.assumedKTe))
+    let tq = Date()
 
+    _ = Corona.sed(supply: sup, mSun: settings.mass, a: settings.spin, q: settings.charge, j: settings.torque, kTe: number("--kte", Corona.assumedKTe))
     if Renderer.verbose { print(String(format: "corona solve: %.0f ms", Date().timeIntervalSince(tq) * 1000)) }
 
     // --lamp h,R_s: a compact corona, a sphere of radius R_s at height h (r_g), instead of the slab
@@ -24,7 +25,8 @@ private func printQuasarSpectrum() -> Never {
     let lamp: (h: Double, rs: Double)? = lampV.flatMap { $0.count == 2 ? (h: $0[0], rs: $0[1]) : nil }
 
     guard let q = Corona.sed(supply: sup, mSun: settings.mass, a: settings.spin, q: settings.charge, j: settings.torque, kTe: number("--kte", Corona.assumedKTe), lamp: lamp, bending: !CommandLine.arguments.contains("--flatlamp")) else {
-        print(String(format: "No thin disc reaches inside %.0f M at %.3g M☉/yr onto %.3g M☉: no disc–corona spectrum (a hot flow isn't modelled here)", Corona.size, sup, settings.mass)); exit(0)
+        print(String(format: "No thin disc reaches inside %.0f M at %.3g M☉/yr onto %.3g M☉: no disc–corona spectrum (a hot flow isn't modelled here)", Corona.size, sup, settings.mass))
+        exit(0)
     }
 
     print(String(format: "Quasar SED: %.3g M☉, spin %.2f, fed %.3g M☉/yr: L = %.3g erg/s (rings), %.3g L_Edd", settings.mass, settings.spin, sup, q.lDisc, q.eddington))
@@ -34,7 +36,9 @@ private func printQuasarSpectrum() -> Never {
 
     while lnu <= log10(2.5e20) + 1e-9 {
         let nu = pow(10, lnu), v = nu * q.lnu(nu)
-        print(String(format: "  %10.3e  %10.3e  %9.3g   %10.3e", nu, nu * 6.62607e-27 / 1.602176634e-9, 2.998e18 / nu, v)); lnu += 0.25
+
+        print(String(format: "  %10.3e  %10.3e  %9.3g   %10.3e", nu, nu * 6.62607e-27 / 1.602176634e-9, 2.998e18 / nu, v))
+        lnu += 0.25
     }
 
     print(String(format: "Corona: f = %.3f of the power (Duras et al. 2020), R_c = %.1f M, amplification A = %.3f", q.fraction, q.radius, q.amplification))
@@ -54,11 +58,13 @@ private func printQuasarSpectrum() -> Never {
 // --presets: what each preset sets, and what its physics then gives (the disc's thickness and opacity, the jets' power)
 private func printPresets() -> Never {
     var all = Sources.all.map { ($0.name, Settings().preset($0).0) }
-    all.append(("3C 273", Settings().quasar3C273().0)); all.append(("Template quasar", Settings().quasarTemplate().0)); all.append(("Gargantua", Settings().gargantua().0))
+
+    all.append(("3C 273", Settings().quasar3C273().0))
+    all.append(("Template quasar", Settings().quasarTemplate().0))
+    all.append(("Gargantua", Settings().gargantua().0))
 
     for (n, s) in all {
         print(String(format: "%@: M %.3g, a %.3f, supply %.3g M☉/yr, L/L_Edd %.3g, H/R %.3f, opacity %.1f, edge %.0f M, torque %.2f, flux %.1f (on the hole %.1f)", n, s.mass, s.spin, s.supply, s.light, s.height, s.depth, s.edge, s.torque, s.flux, s.holeFlux))
-
         if s.supply > 0 { print(String(format: "   jets %.3g erg/s", Jet.power(supply: s.supply, a: s.spin, q: s.charge, flux: s.holeFlux))) }
         if s.hot { print(String(format: "   radio: n_e0 %.3g, β %.1f, R_high %.0f, fed %@ Eddington", s.ne0, s.beta0, s.rHigh, s.fed.first.map { String(format: "%.2g", $0) } ?? "-")) }
     }
@@ -68,20 +74,54 @@ private func printPresets() -> Never {
 
 /// The 3-D gas models' own checks and benchmarks (MHD3D.swift, MHDDisc.swift)
 private func runGasModelCheckIfAsked() {
-    if arguments.contains("--mriturb") { MHDBox.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: number("--orbits", 30)); exit(0) }
-    if arguments.contains("--mribench") { MHDBox.bench(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
-    if arguments.contains("--mriticks") { MHDDisc.ticks(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
-    if arguments.contains("--mridiscbench") { MHDDisc.bench(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
-    if arguments.contains("--mridiscturb") { MHDDisc.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: number("--orbits", 8)); exit(0) }
-    if arguments.contains("--mridisc") { MHDDisc.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }
-    if arguments.contains("--mritest") { MHDBox.test(dev: MTLCreateSystemDefaultDevice()!); exit(0) }   // (the 3-D gas's check: MHD3D.swift)
+    if arguments.contains("--mriturb") {
+        MHDBox.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: number("--orbits", 30))
+        exit(0)
+    }
+
+    if arguments.contains("--mribench") {
+        MHDBox.bench(dev: MTLCreateSystemDefaultDevice()!)
+        exit(0)
+    }
+
+    if arguments.contains("--mriticks") {
+        MHDDisc.ticks(dev: MTLCreateSystemDefaultDevice()!)
+        exit(0)
+    }
+
+    if arguments.contains("--mridiscbench") {
+        MHDDisc.bench(dev: MTLCreateSystemDefaultDevice()!)
+        exit(0)
+    }
+
+    if arguments.contains("--mridiscturb") {
+        MHDDisc.turbulence(dev: MTLCreateSystemDefaultDevice()!, orbits: number("--orbits", 8))
+        exit(0)
+    }
+
+    if arguments.contains("--mridisc") {
+        MHDDisc.test(dev: MTLCreateSystemDefaultDevice()!)
+        exit(0)
+    }
+
+    if arguments.contains("--mritest") {   // (the 3-D gas's check: MHD3D.swift)
+        MHDBox.test(dev: MTLCreateSystemDefaultDevice()!)
+        exit(0)
+    }
 
     if arguments.contains("--statecheck"), let dev = MTLCreateSystemDefaultDevice() {   // (the 3-D gas's saved state: written and read back the same)
         let a = MHDDisc.forApp(dev: dev)!
-        a.advance(by: (MHDDisc.warmOrbits + 0.1) * 2 * Double.pi / MHDDisc.omega(10)); a.saveState()
+
+        a.advance(by: (MHDDisc.warmOrbits + 0.1) * 2 * Double.pi / MHDDisc.omega(10))
+        a.saveState()
 
         let b = MHDDisc.forApp(dev: dev)!, ok = b.loadState(), N = a.n.0 * a.n.1 * a.n.2
-        var diff: Float = 0; for i in 0..<N { let d = a.cells[i] - b.cells[i]; diff = max(diff, (d * d).sum()) }
+        var diff: Float = 0
+
+        for i in 0..<N {
+            let d = a.cells[i] - b.cells[i]
+            diff = max(diff, (d * d).sum())
+        }
 
         print("statecheck: saved \(a.saved), loaded \(ok), t \(a.t) vs \(b.t), warm \(b.warm), max cell difference² \(diff), file \(a.stateURL?.lastPathComponent ?? "-")")
         exit(0)

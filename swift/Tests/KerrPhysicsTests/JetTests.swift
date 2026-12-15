@@ -6,7 +6,8 @@ final class JetTests: XCTestCase {
         // Tchekhovskoy, Narayan & McKinney 2011: φ ≈ 47 round a = 0.99 gives η ≈ 140% on average (peaks over 300%)
         let e = Jet.efficiency(a: 0.99, flux: Jet.madFlux)
 
-        XCTAssertGreaterThan(e, 1.2); XCTAssertLessThan(e, 1.8)
+        XCTAssertGreaterThan(e, 1.2)
+        XCTAssertLessThan(e, 1.8)
 
         // a = 0.9: still ~90% (Ω_H = 0.31)
         XCTAssertEqual(Jet.efficiency(a: 0.9, flux: Jet.madFlux), 0.88, accuracy: 0.05)
@@ -55,7 +56,8 @@ final class JetTests: XCTestCase {
         // I_λ = k ds/(z R² Γ λ) at g = 1: as j_ν = I_ν/ds, 4π ∫ j'_ν dν = 4π k span/(z R² Γ) erg s⁻¹ cm⁻³ (R, z in M; k has r_g² in it);
         // times Γ for the lab, over πR² r_g² dz, z from zFrom to zTo, two jets
         let rg = 1.476625e5 * m
-        var L = 0.0; let n = 4000
+        var L = 0.0
+        let n = 4000
 
         for i in 0..<n {
             let z0 = Jet.zFrom * pow(Jet.zTo / Jet.zFrom, Double(i) / Double(n)), z1 = Jet.zFrom * pow(Jet.zTo / Jet.zFrom, Double(i + 1) / Double(n)), z = (z0 * z1).squareRoot()
@@ -66,7 +68,10 @@ final class JetTests: XCTestCase {
         }
 
         XCTAssertEqual(L / (Jet.radiated * P), 1, accuracy: 0.01)
-        XCTAssertGreaterThan(span, 20); XCTAssertLessThan(span, 40)   // ~13–17 decades
+
+        // ~13–17 decades
+        XCTAssertGreaterThan(span, 20)
+        XCTAssertLessThan(span, 40)
     }
 
     func testSelfAbsorbedJetShowsItsElectronsTemperature() {
@@ -79,7 +84,8 @@ final class JetTests: XCTestCase {
             let tb = (j / a) * 2.998e10 * 2.998e10 / (2 * 1.380649e-16 * nu * nu)
             let gamma = (nu / (2.8e6 * B)).squareRoot(), tk = gamma * 9.1094e-28 * 2.998e10 * 2.998e10 / (3 * 1.380649e-16)
 
-            XCTAssertGreaterThan(tb / tk, 0.3); XCTAssertLessThan(tb / tk, 3)
+            XCTAssertGreaterThan(tb / tk, 0.3)
+            XCTAssertLessThan(tb / tk, 3)
         }
 
         // and the emissivity matches the jet's spectrum: νj_ν doesn't depend on ν

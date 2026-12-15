@@ -72,7 +72,9 @@ public enum Corona {
 
             for i in 0..<(N - 1) {
                 let dx = x[i + 1] - x[i], xf = 0.5 * (x[i] + x[i + 1]), x4 = xf * xf * xf * xf
-                B[i] = x4 / expm1(dx); A[i] = B[i] + x4
+
+                B[i] = x4 / expm1(dx)
+                A[i] = B[i] + x4
             }
 
             // θ(F_{i+½} − F_{i−½}) − V_i n_i / T = −q_i, V_i = x_i³ Δu; no flux through the ends
@@ -81,7 +83,6 @@ public enum Corona {
             for i in 0..<N {
                 let V = x[i] * x[i] * x[i] * du
                 di[i] = -V / T - theta * B[i] - (i > 0 ? theta * A[i - 1] : 0)
-
                 if i < N - 1 { up[i] = theta * A[i] } else { di[i] += theta * B[i] }   // (B[N−1] = 0)
                 if i > 0 { lo[i] = theta * B[i - 1] }
 
@@ -89,11 +90,15 @@ public enum Corona {
             }
 
             // Thomas algorithm (the matrix is column diagonally dominant)
-            for i in 1..<N { let w = lo[i] / di[i - 1]; di[i] -= w * up[i - 1]; rhs[i] -= w * rhs[i - 1] }
+            for i in 1..<N {
+                let w = lo[i] / di[i - 1]
+
+                di[i] -= w * up[i - 1]
+                rhs[i] -= w * rhs[i - 1]
+            }
 
             var n = [Double](repeating: 0, count: N)
             n[N - 1] = rhs[N - 1] / di[N - 1]
-
             for i in stride(from: N - 2, through: 0, by: -1) { n[i] = (rhs[i] - up[i] * n[i + 1]) / di[i] }
 
             return (0..<N).map { max(n[$0], 0) * x[$0] * x[$0] * x[$0] * du / T }
@@ -108,7 +113,6 @@ public enum Corona {
         /// The optical depth that amplifies the seed by `gain` (bisection in ln τ; A grows with τ)
         public func depth(for gain: Double, _ q: [Double], theta: Double) -> Double {
             var lo = log(1e-4), hi = log(100.0)
-
             if amplification(q, theta: theta, tau: exp(lo)) >= gain { return exp(lo) }
             if amplification(q, theta: theta, tau: exp(hi)) <= gain { return exp(hi) }
 
@@ -119,9 +123,21 @@ public enum Corona {
 
             for _ in 0..<100 {
                 let m = (lo * fh - hi * fl) / (fh - fl), fm = log(amplification(q, theta: theta, tau: exp(m))) - g
-
                 if abs(fm) < 1e-13 || hi - lo < 1e-13 { return exp(m) }
-                if fm < 0 { lo = m; fl = fm; if side == -1 { fh *= 0.5 }; side = -1 } else { hi = m; fh = fm; if side == 1 { fl *= 0.5 }; side = 1 }
+
+                if fm < 0 {
+                    lo = m
+                    fl = fm
+                    if side == -1 { fh *= 0.5 }
+
+                    side = -1
+                } else {
+                    hi = m
+                    fh = fm
+                    if side == 1 { fl *= 0.5 }
+
+                    side = 1
+                }
             }
 
             return exp(0.5 * (lo + hi))
@@ -155,7 +171,10 @@ public enum Corona {
         public func lnu(_ nu: Double) -> Double {
             var L = 0.0
 
-            for r in outer { let x = Accretion.hP * nu / (Accretion.kB * r.t); if x < 100 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w } }
+            for r in outer {
+                let x = Accretion.hP * nu / (Accretion.kB * r.t)
+                if x < 100 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w }
+            }
 
             let u = log(Accretion.hP * nu / (kTe * Corona.keV)), u0 = log(grid.x[0]), k = (u - u0) / grid.du
 
@@ -174,7 +193,10 @@ public enum Corona {
     static func ringLnu(_ nu: Double, _ rings: [(t: Double, w: Double)]) -> Double {
         var L = 0.0
 
-        for r in rings { let x = Accretion.hP * nu / (Accretion.kB * r.t); if x < 100 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w } }
+        for r in rings {
+            let x = Accretion.hP * nu / (Accretion.kB * r.t)
+            if x < 100 { L += .pi * 2 * Accretion.hP * nu * nu * nu / (Accretion.c * Accretion.c) / expm1(x) * r.w }
+        }
 
         return L
     }
@@ -184,7 +206,6 @@ public enum Corona {
     public static func sed(supply: Double, mSun m: Double, a: Double, q: Double = 0, j: Double = 0, kTe: Double = assumedKTe,
                            size rMin: Double = size, albedo alb: Double = albedo, lamp: (h: Double, rs: Double)? = nil, bending: Bool = true) -> SED? {
         let s = Accretion.state(supply: supply, mSun: m, a: a, q: q, j: j)
-
         guard s.thinDisc, s.truncation < rMin, supply > 0 else { return nil }
 
         let G = Accretion.G, c = Accretion.c, rg = G * m * Accretion.mSun / (c * c)
@@ -195,7 +216,6 @@ public enum Corona {
 
         for i in 0..<n {
             let r = r0 * exp((Double(i) + 0.5) * dl), F = flux(r)
-
             guard F > 0 else { continue }
 
             let R = r * rg, w = 2 * 2 * Double.pi * R * R * dl
@@ -211,7 +231,14 @@ public enum Corona {
         if rings.filter({ $0.r <= rMin }).reduce(0, { $0 + $1.l }) < f * L {
             var cum = 0.0
 
-            for g in rings { cum += g.l; if cum >= f * L { rc = g.r; break } }
+            for g in rings {
+                cum += g.l
+
+                if cum >= f * L {
+                    rc = g.r
+                    break
+                }
+            }
         }
 
         let inner = rings.filter { $0.r <= rc }, outer = rings.filter { $0.r > rc }
@@ -237,7 +264,6 @@ public enum Corona {
             // with `bending`, the corona's light onto the disc is traced along Kerr geodesics (Lamppost): its share per unit area
             // and its energy in the gas's frame, in place of flat space's h/4πd³; what the disc sends back up stays flat-space
             let lpost = bending ? Lamppost(h: lp.h, a: a, q: q, rIn: r0, rOut: min(r1, 1e5)) : nil
-
             func irr(_ r: Double, _ d3: Double) -> Double { lpost.map { $0.depositPerArea(r) / (rg * rg) } ?? H / (4 * Double.pi * d3) }
 
             var s1 = 0.0, s2 = 0.0
@@ -249,7 +275,6 @@ public enum Corona {
                 s1 += own[i] * a1 * cap
                 s2 += (1 - alb) * irr(g.r, d3) * a1 * cap
             }
-
             guard s2 < 1 else { return nil }
 
             let lo = (s1 + f * L / 2) / (1 - s2), ls = s1 + s2 * lo
@@ -284,13 +309,23 @@ public enum Corona {
         let l2 = sed0.lnu(2 * nuK), l25 = sed0.lnu(c / 2500e-8)
         var l210 = 0.0
 
-        for i in 0..<200 { let nu = 2 * nuK * pow(5, (Double(i) + 0.5) / 200); l210 += sed0.lnu(nu) * nu * log(5.0) / 200 }
+        for i in 0..<200 {
+            let nu = 2 * nuK * pow(5, (Double(i) + 0.5) / 200)
+            l210 += sed0.lnu(nu) * nu * log(5.0) / 200
+        }
 
         // the cutoff: where L_ν falls to 1/e of the 2–10 keV power law
         var ec = Double.nan, e = 10.0
         let pl = { (E: Double) in sed0.lnu(10 * nuK) * pow(E / 10, 1 - gam) }
 
-        while e < 40 * kTe { if sed0.lnu(e * nuK) < pl(e) / M_E { ec = e; break }; e *= 1.01 }
+        while e < 40 * kTe {
+            if sed0.lnu(e * nuK) < pl(e) / M_E {
+                ec = e
+                break
+            }
+
+            e *= 1.01
+        }
 
         return SED(kTe: kTe, tau: tau, theta: theta, gamma: gam, gammaAnalytic: photonIndex(tau: tau, theta: theta), y: comptonY(tau: tau, theta: theta),
                    fraction: f, amplification: gainU, radius: rc, eddington: s.eddington, lDisc: L, lSeed: lSeedU, lOut: lOutU, lReflected: alb * lOutU / 2,

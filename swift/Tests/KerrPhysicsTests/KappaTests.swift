@@ -36,7 +36,12 @@ final class KappaTests: XCTestCase {
             let n = 400_000
             var s = 0.0, s2 = 0.0
 
-            for _ in 0..<n { let x = KA.sampleGamma(kappa: k, w: w, &g); s += x; s2 += x * x }
+            for _ in 0..<n {
+                let x = KA.sampleGamma(kappa: k, w: w, &g)
+
+                s += x
+                s2 += x * x
+            }
 
             let m = s / Double(n), sd = ((s2 / Double(n) - m * m) / Double(n)).squareRoot()
             XCTAssertEqual(m, KA.meanGamma(kappa: k, w: w), accuracy: 5 * sd, "κ \(k), w \(w)")
@@ -46,7 +51,6 @@ final class KappaTests: XCTestCase {
         let k = 3.5, w = 10.0
         var above = 0
         let n = 2_000_000
-
         for _ in 0..<n { if KA.sampleGamma(kappa: k, w: w, &g) > 1 + 100 * k * w { above += 1 } }
 
         let exact = { () -> Double in   // ∫ over t > 100κw / ∫ all, by quadrature in ln t
@@ -59,7 +63,8 @@ final class KappaTests: XCTestCase {
                 let root: Double = (t * (t + 2)).squareRoot(), tail: Double = exp(-(k + 1) * log1p(t / K))
                 let f: Double = (1 + t) * root * tail * t
 
-                b += f; if t > 100 * K { a += f }
+                b += f
+                if t > 100 * K { a += f }
             }
 
             return a / b
@@ -94,7 +99,6 @@ final class KappaTests: XCTestCase {
             let S = s * KA.jLo(k) * cbrt(x) / (KA.aLo(k, w: w) * pow(x, -2.0 / 3)) / nuOverNuc
 
             XCTAssertEqual(S / (2 * w), 1, accuracy: 0.025, "κ \(k), w \(w)")
-
             if w > 100 { XCTAssertEqual(S / (2 * w), 0.9788, accuracy: 0.002) }   // (4π·3·41/(20·3^{5/2}πΓ(5/3)Γ(4/3))/2)
         } }
     }
@@ -161,10 +165,16 @@ final class KappaTests: XCTestCase {
         let th = 10.0, b = 30.0, ne = 1e5, R = 1e15, k = 4.0, w = 7.5
         var m = CO.Medium(rIn: 0, rOut: 1, lengthCm: R) { x in
             guard (x * x).sum() <= 1 else { return CO.Cell() }
-            var c = CO.Cell(n: ne, theta: th, b: b); c.k0 = k; c.w0 = w; return c
+            var c = CO.Cell(n: ne, theta: th, b: b)
+
+            c.k0 = k
+            c.w0 = w
+            return c
         }
 
-        m.bremsstrahlung = false; m.minStep = 0.01
+        m.bremsstrahlung = false
+        m.minStep = 0.01
+
         var o = CO.Options()
         (o.nR, o.nTh, o.nDir, o.packets, o.nMu, o.nB, o.nPsi) = (1, 1, 1, 1, 4, 32, 8)
 
@@ -175,13 +185,16 @@ final class KappaTests: XCTestCase {
             let q = KA.coefficients(pre, nu: f), tau = q.a * R
 
             if tau > 300 {
-                XCTAssertEqual(sp.synch[i] / (4 * .pi * .pi * R * R * q.j4 / (4 * .pi) / q.a), 1, accuracy: 0.03, "ν \(f)"); thick += 1
+                XCTAssertEqual(sp.synch[i] / (4 * .pi * .pi * R * R * q.j4 / (4 * .pi) / q.a), 1, accuracy: 0.03, "ν \(f)")
+                thick += 1
             } else if tau < 1e-3 && tau > 0 {
-                XCTAssertEqual(sp.synch[i] / (4.0 / 3 * .pi * pow(R, 3) * q.j4), 1, accuracy: 0.03, "ν \(f)"); thin += 1
+                XCTAssertEqual(sp.synch[i] / (4.0 / 3 * .pi * pow(R, 3) * q.j4), 1, accuracy: 0.03, "ν \(f)")
+                thin += 1
             }
         }
 
-        XCTAssertGreaterThan(thick, 0); XCTAssertGreaterThan(thin, 0)
+        XCTAssertGreaterThan(thick, 0)
+        XCTAssertGreaterThan(thin, 0)
     }
 
     /// The hot flow: thermal unless asked; with κ, only where 3 < κ ≤ 8, the sheath alone when `jetOnly`
@@ -189,7 +202,12 @@ final class KappaTests: XCTestCase {
         var f = CO.HotFlow(ne0: 2.4e6, rHigh: 160, a: 0.94, jet: 1, mSun: 6.5e9)
         let pts: [SIMD3<Double>] = [SIMD3(4, 0, 0), SIMD3(10, 0, 0), SIMD3(4, 0, 6), SIMD3(5.5, 0, 10), SIMD3(3, 0, 3)]
 
-        for x in pts { let c = f.cell(x); XCTAssertEqual(c.k0, 0); XCTAssertEqual(c.k1, 0) }
+        for x in pts {
+            let c = f.cell(x)
+
+            XCTAssertEqual(c.k0, 0)
+            XCTAssertEqual(c.k1, 0)
+        }
 
         f.kappa = CO.KappaModel(eps: 0)
         var any = 0
@@ -199,13 +217,13 @@ final class KappaTests: XCTestCase {
 
             for (k, w, th) in [(c.k0, c.w0, c.th0), (c.k1, c.w1, c.th1)] where k > 0 {
                 any += 1
-                XCTAssertTrue(k > 3 && k <= 8); XCTAssertEqual(w, (k - 3) / k * th, accuracy: 1e-12 * th)
+                XCTAssertTrue(k > 3 && k <= 8)
+                XCTAssertEqual(w, (k - 3) / k * th, accuracy: 1e-12 * th)
             }
         }
 
         XCTAssertGreaterThan(any, 0)
         f.kappa = CO.KappaModel(eps: 0, jetOnly: true)
-
         for x in pts { XCTAssertEqual(f.cell(x).k0, 0) }
     }
 }

@@ -1,19 +1,24 @@
 // ─────────────────────────── the film look ───────────────────────────
 // Widescreen film was shot through cylindrical lenses, which smear bright light out sideways. First the picture in small, then the smear.
 kernel void streakIn(texture2d<float> hdr [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant Uniforms &u [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
-    uint2 dim = uint2(out.get_width(), out.get_height()), lo = id * u.size.xy / dim, hi = max((id + 1) * u.size.xy / dim, lo + 1); float3 c = 0.0;
+    uint2 dim = uint2(out.get_width(), out.get_height()), lo = id * u.size.xy / dim, hi = max((id + 1) * u.size.xy / dim, lo + 1);
+    float3 c = 0.0;
 
-    for (uint y = lo.y; y < hi.y; y++) for (uint x = lo.x; x < hi.x; x += 2) { float3 p = min(hdr.read(uint2(x, y)).xyz, 60.0); c += p * smoothstep(1.0, 4.0, p.y); }
+    for (uint y = lo.y; y < hi.y; y++) for (uint x = lo.x; x < hi.x; x += 2) {
+        float3 p = min(hdr.read(uint2(x, y)).xyz, 60.0);
+        c += p * smoothstep(1.0, 4.0, p.y);
+    }
 
     out.write(float4(c / float((hi.y - lo.y) * ((hi.x - lo.x + 1) / 2)), 1), id);
 }
 
 kernel void streak(texture2d<float> src [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
-    float3 s = 0.0; int W = int(src.get_width());
+    float3 s = 0.0;
+    int W = int(src.get_width());
 
     for (int y = -5; y <= 5; y++) {   // (and a little up and down, or every bright cloud would draw a line)
-        uint row = uint(clamp(int(id.y) + y, 0, int(src.get_height()) - 1)); float w = exp(-0.12 * float(y * y)) / 5.1;
-
+        uint row = uint(clamp(int(id.y) + y, 0, int(src.get_height()) - 1));
+        float w = exp(-0.12 * float(y * y)) / 5.1;
         for (int x = 0; x < W; x++) s += w * src.read(uint2(x, row)).xyz * exp(-6.0 * float(abs(x - int(id.x))) / float(W));
     }
 
@@ -47,11 +52,11 @@ kernel void tone(texture2d<float> smear [[texture(3)]], texture2d<float> hdr [[t
         }
 
         c = select(1.055 * pow(c, 1.0 / 2.4) - 0.055, 12.92 * c, c < 0.0031308);
-        out.write(float4(c, 1.0), id); return;
+        out.write(float4(c, 1.0), id);
+        return;
     }
 
     float3 rgb = mix(px.xyz, halo.sample(lin, (float2(id) + 0.5) / size).xyz, GLARE);
-
     if (FLARE > 0.0) rgb += 0.06 * FLARE * smear.sample(lin, (float2(id) + 0.5) / size).xyz;
     rgb *= pow(1.0 + 0.35 * dot(scr, scr), -2.0);   // lens vignetting, cos⁴
 
@@ -63,14 +68,17 @@ kernel void tone(texture2d<float> smear [[texture(3)]], texture2d<float> hdr [[t
 
     rgb *= Yt / max(Y, 1e-6);
     float mx = max3(rgb.r, rgb.g, rgb.b);
-
     if (mx > 1.0) rgb = Yt + (rgb - Yt) * (1.0 - Yt) / (mx - Yt);
     rgb = saturate(rgb);
     rgb = select(1.055 * pow(rgb, 1.0 / 2.4) - 0.055, 12.92 * rgb, rgb < 0.0031308);   // sRGB
     out.write(float4(rgb, guide), id);
 }
 
-struct VOut { float4 pos [[position]]; float2 uv; };
+struct VOut {
+    float4 pos [[position]];
+    float2 uv;
+};
+
 vertex VOut fullscreen(uint i [[vertex_id]]) {
     float2 p = float2(i == 1 ? 3 : -1, i == 2 ? 3 : -1);
     return { float4(p, 0, 1), float2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y) };
@@ -98,12 +106,12 @@ fragment float4 present(VOut in [[stage_in]], texture2d<float> img [[texture(0)]
     }
 
     if (film.x > 0.0) {   // grain: most in the mid-tones
-        uint s = uint(film.y); uint2 q = uint2(in.pos.xy);
+        uint s = uint(film.y);
+        uint2 q = uint2(in.pos.xy);
         float n = h21(q, s) + h21(q / 2, s + 1u) + h21((q + 1) / 2, s + 2u) - 1.5, Y = dot(rgb, float3(0.3, 0.6, 0.1));
 
         rgb += film.x * 0.12 * n * sqrt(saturate(Y)) * (1.0 - 0.8 * saturate(Y));
     }
-
     if (abs(in.uv.y - 0.5) > mix(0.5, min(0.5, 0.5 * film.w / 2.39), film.z)) return float4(0, 0, 0, 1);   // (2.39 : 1)
     return float4(rgb + (h21(uint2(in.pos.xy), 99u) - 0.5) / 255.0, 1.0);   // dithered, so the halo doesn't band
 }

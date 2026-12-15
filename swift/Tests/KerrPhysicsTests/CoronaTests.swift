@@ -34,7 +34,6 @@ final class CoronaTests: XCTestCase {
 
         for (tau, theta) in [(0.3, 0.2), (1.0, 0.2), (2.0, 0.1), (0.5, 0.4)] {
             let e = g.escape(q, theta: theta, tau: tau)
-
             func at(_ x: Double) -> Double { e[Int((log(x / g.x[0]) / g.du).rounded())] }
 
             let x1 = 1e-4, x2 = 1e-2   // photons per ln x ∝ x^{1−Γ}
@@ -80,7 +79,10 @@ final class CoronaTests: XCTestCase {
         var total = 0.0
         let lo = log(1e11), hi = log(1e21), n = 3000, dl = (hi - lo) / Double(n)
 
-        for i in 0..<n { let nu = exp(lo + (Double(i) + 0.5) * dl); total += s.lnu(nu) * nu * dl }
+        for i in 0..<n {
+            let nu = exp(lo + (Double(i) + 0.5) * dl)
+            total += s.lnu(nu) * nu * dl
+        }
 
         XCTAssertEqual((total + s.lReflected) / s.lDisc, 1, accuracy: 0.01)
     }
@@ -96,10 +98,14 @@ final class CoronaTests: XCTestCase {
         let lo = log(1e11), hi = log(1e18), n = 1400, dl = (hi - lo) / Double(n)
         let rOut = min(Accretion.selfGravityRadius(supply: sup, mSun: m, a: a), 1e6)
 
-        for i in 0..<n { let nu = exp(lo + (Double(i) + 0.5) * dl); total += Accretion.discLnu(nu, supply: sup, mSun: m, a: a, rOut: rOut) * nu * dl }
+        for i in 0..<n {
+            let nu = exp(lo + (Double(i) + 0.5) * dl)
+            total += Accretion.discLnu(nu, supply: sup, mSun: m, a: a, rOut: rOut) * nu * dl
+        }
 
         XCTAssertEqual(total / s.lDisc, 1, accuracy: 0.01)
-        XCTAssertGreaterThan(s.tau, 0); XCTAssertGreaterThan(s.amplification, 1)
+        XCTAssertGreaterThan(s.tau, 0)
+        XCTAssertGreaterThan(s.amplification, 1)
 
         // the measured index is the analytic one for the τ, θ found
         XCTAssertEqual(s.gamma, s.gammaAnalytic, accuracy: 0.03)
@@ -128,7 +134,10 @@ final class CoronaTests: XCTestCase {
         for m in [1e6, 1e7, 1e8, 1e9, 1e10] { for sup in [0.001, 0.05, 0.5, 5, 50] { for a in [-0.9, 0.0, 0.6, 0.998] {
             let f = Accretion.selfGravityRadius(supply: sup, mSun: m, a: a), w = Accretion.selfGravityRadiusWalk(supply: sup, mSun: m, a: a)
 
-            if w.isInfinite { XCTAssertTrue(f.isInfinite, "m \(m) sup \(sup) a \(a)"); continue }
+            if w.isInfinite {
+                XCTAssertTrue(f.isInfinite, "m \(m) sup \(sup) a \(a)")
+                continue
+            }
 
             XCTAssertEqual(f, w, accuracy: 0.003 * w, "m \(m) sup \(sup) a \(a)")
         } } }

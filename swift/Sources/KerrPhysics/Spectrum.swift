@@ -51,7 +51,6 @@ public enum Spectrum {
 
         if lo < 0.0 {
             let k = y / (y - lo)
-
             for i in 0..<3 { rgb[i] = y + (rgb[i] - y) * k }
         }
 
@@ -73,7 +72,11 @@ public enum Spectrum {
         public var x1: Double
         public var lnT: [Double]
 
-        public init(x0: Double, x1: Double, lnT: [Double]) { self.x0 = x0; self.x1 = x1; self.lnT = lnT }
+        public init(x0: Double, x1: Double, lnT: [Double]) {
+            self.x0 = x0
+            self.x1 = x1
+            self.lnT = lnT
+        }
     }
 
     public static func colourTemperatureTable() -> ColourTemperatureTable {
@@ -91,7 +94,6 @@ public enum Spectrum {
 
             for _ in 0..<60 {
                 let mid = 0.5 * (lo + hi)
-
                 if xOf(exp(mid)) < x { lo = mid } else { hi = mid }
             }
 

@@ -52,7 +52,6 @@ public enum Accretion {
         if mdot >= crit { rtr = rin }
         else {   // beyond 10³ R_S, ṁ_crit ∝ r^−½: the radius where it has fallen to ṁ
             rtr = max(2e3 * (crit / max(mdot, 1e-300)) * (crit / max(mdot, 1e-300)), 2e3)
-
             if rtr > rOut { rtr = .infinity }
         }
 
@@ -65,7 +64,6 @@ public enum Accretion {
         // light's pressure blows part of the gas off and the rest carries its heat in with it, so L = L_Edd (1 + ln(L₀/L_Edd)) for the
         // luminosity L₀ it would have had (Shakura & Sunyaev 1973; Poutanen et al. 2007)
         let L0 = eff * mdotCgs * c * c
-
         if L0 > LE { eff *= LE * (1 + log(L0 / LE)) / L0 }
 
         let L = eff * mdotCgs * c * c
@@ -110,7 +108,6 @@ public enum Accretion {
 
             for _ in 0..<60 {
                 let t = exp(0.5 * (lo + hi)), kap = kappaES + 5e24 * rho * pow(t, -3.5)
-
                 if pow(t, 4) > 3 * kap * sig * D / (4 * sb) { hi = 0.5 * (lo + hi) } else { lo = 0.5 * (lo + hi) }
             }
 
@@ -124,9 +121,12 @@ public enum Accretion {
 
         // more Σ, less c_s² from the viscosity but hotter and denser: the pressure needed and the pressure there cross once
         var lo = log(1e-3), hi = log(1e9)
-
         guard residual(lo).0 > 0, residual(hi).0 < 0 else { return nil }
-        for _ in 0..<80 { let mid = 0.5 * (lo + hi); if residual(mid).0 > 0 { lo = mid } else { hi = mid } }
+
+        for _ in 0..<80 {
+            let mid = 0.5 * (lo + hi)
+            if residual(mid).0 > 0 { lo = mid } else { hi = mid }
+        }
 
         let (_, t, H, cs2) = residual(0.5 * (lo + hi)), sig = exp(0.5 * (lo + hi))
         return (sig, t, H / R, cs2.squareRoot() * om / (.pi * G * sig))
@@ -139,20 +139,29 @@ public enum Accretion {
         // α-disc falls monotonically outward past its first crossing; a test checks this finds the same radius as the ×1.05 walk)
         let rin = Kerr.isco(a: a, q: q)
 
-        func sg(_ r: Double) -> Bool { if let t = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha) { return t.q < 1 }; return false }
+        func sg(_ r: Double) -> Bool {
+            if let t = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha) { return t.q < 1 }
+
+            return false
+        }
+
         var prev = 20.0 / 1.05, r = 20.0
 
         while r < 1e7 {
             if sg(r) {
                 var lo = max(prev, 20.0 / 1.05), hi = r
-
                 if lo >= hi || sg(lo) { return selfGravityRadiusWalk(supply: supply, mSun: m, a: a, q: q, alpha: alpha) }   // (not bracketed: the old walk)
-                while hi / lo > 1.001 { let mid = (lo * hi).squareRoot(); if sg(mid) { hi = mid } else { lo = mid } }
+
+                while hi / lo > 1.001 {
+                    let mid = (lo * hi).squareRoot()
+                    if sg(mid) { hi = mid } else { lo = mid }
+                }
 
                 return hi
             }
 
-            prev = r; r *= 2
+            prev = r
+            r *= 2
         }
 
         return .infinity
@@ -167,7 +176,10 @@ public enum Accretion {
             if let s = ring(r: r, supply: supply, mSun: m, rIn: rin, alpha: alpha), s.q < 1 {
                 var lo = r / 1.05, hi = r   // (to 0.1%)
 
-                for _ in 0..<20 { let mid = (lo * hi).squareRoot(); if let t = ring(r: mid, supply: supply, mSun: m, rIn: rin, alpha: alpha), t.q < 1 { hi = mid } else { lo = mid } }
+                for _ in 0..<20 {
+                    let mid = (lo * hi).squareRoot()
+                    if let t = ring(r: mid, supply: supply, mSun: m, rIn: rin, alpha: alpha), t.q < 1 { hi = mid } else { lo = mid }
+                }
 
                 return hi
             }

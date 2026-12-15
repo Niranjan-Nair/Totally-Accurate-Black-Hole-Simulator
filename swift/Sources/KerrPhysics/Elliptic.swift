@@ -123,12 +123,10 @@ public enum Elliptic {
         if q == 0 {
             // r³ + p r + q = 0, trigonometric form.
             let qc = 2.0 * c
-
             if p >= 0.0 { return nil }
 
             let m = 2.0 * (-p / 3.0).squareRoot()
             let arg = 3.0 * qc / (p * m)
-
             if abs(arg) > 1.0 { return nil }
 
             let th = acos(arg) / 3.0
@@ -141,7 +139,6 @@ public enum Elliptic {
 
         // r⁴ + p r² + b r + s = 0.
         let (b, s) = (2.0 * c, -q * q * c)
-
         func quartic(_ r: Double) -> Double { ((r * r + p) * r + b) * r + s }
         func dquartic(_ r: Double) -> Double { (4.0 * r * r + 2.0 * p) * r + b }
 
@@ -150,11 +147,9 @@ public enum Elliptic {
         if b == 0 {
             // Biquadratic (λ = a).
             let d = p * p - 4.0 * s
-
             if d < 0 { return nil }
 
             let (u1, u2) = ((-p + d.squareRoot()) / 2.0, (-p - d.squareRoot()) / 2.0)
-
             if u1 < 0 || u2 < 0 { return nil }
 
             roots = [u1.squareRoot(), -u1.squareRoot(), u2.squareRoot(), -u2.squareRoot()]
@@ -162,12 +157,10 @@ public enum Elliptic {
             // Resolvent: 8m³ + 8p m² + (2p² − 8s) m − b² = 0 has a root m > 0.
             func res(_ m: Double) -> Double { ((8.0 * m + 8.0 * p) * m + 2.0 * p * p - 8.0 * s) * m - b * b }
             var (lo, hi) = (0.0, 1.0)
-
             while res(hi) <= 0 { hi *= 2 }
 
             for _ in 0..<200 {
                 let mid = 0.5 * (lo + hi)
-
                 if mid == lo || mid == hi { break }
                 if res(mid) > 0 { hi = mid } else { lo = mid }
             }
@@ -179,12 +172,10 @@ public enum Elliptic {
             for (sgn, c0) in [(-1.0, p / 2.0 + m + b / (2.0 * k)), (1.0, p / 2.0 + m - b / (2.0 * k))] {
                 let bq = sgn * k
                 let d = bq * bq - 4.0 * c0
-
                 if d < 0 { return nil }
 
                 // Numerically stable pair.
                 let t = -0.5 * (bq + (bq >= 0 ? 1.0 : -1.0) * d.squareRoot())
-
                 if t == 0 { roots += [0.0, 0.0] } else { roots += [t, c0 / t] }
             }
         }
@@ -194,11 +185,9 @@ public enum Elliptic {
             var r = r0
             for _ in 0..<3 {
                 let d = dquartic(r)
-
                 if d == 0 { break }
 
                 let step = quartic(r) / d
-
                 if !step.isFinite || abs(step) > 1e-6 * (1.0 + abs(r)) { break }
 
                 r -= step
@@ -218,7 +207,6 @@ public enum Elliptic {
         guard let roots = equatorialRoots(a: a, q: q, lam: lam) else { return nil }
 
         let rt = roots[3]
-
         if rt >= r0 || rt <= 1.0 + (1.0 - a * a - q * q).squareRoot() { return nil }
 
         let mino = 2.0 * quarticIntegral([roots[3], roots[2], roots[1], roots[0]], y: rt, x: r0)
@@ -237,7 +225,6 @@ public enum Elliptic {
         }
 
         let panels = 60
-
         func edge(_ k: Int) -> Double { umax * expm1((Double(k) / Double(panels)) * 12.0) / expm1(12.0) }
         var phi = 0.0
 
@@ -275,7 +262,6 @@ public enum Elliptic {
                 dp = Double(n) * (x * p1 - p0) / (x * x - 1.0)
                 let dx = p1 / dp
                 x -= dx
-
                 if abs(dx) < 1e-15 { break }
             }
 

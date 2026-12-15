@@ -7,10 +7,12 @@ import KerrPhysics
 private var mbCache: (key: [Double], value: Double)?
 func blueMagnitude(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j: Double) -> Double {
     let key = [supply, m, a, q, j]
-
     if let c = mbCache, c.key == key { return c.value }
 
-    let v = Accretion.absoluteMagnitude(supply: supply, mSun: m, a: a, q: q, j: j); mbCache = (key, v); return v
+    let v = Accretion.absoluteMagnitude(supply: supply, mSun: m, a: a, q: q, j: j)
+
+    mbCache = (key, v)
+    return v
 }
 
 /// The corona's X-rays (KerrPhysics Corona): its 2–10 keV luminosity and photon index, worked out once for each set of what they depend on
@@ -20,11 +22,9 @@ private var coronaCache: (key: [Double], value: Corona.SED?)?
 private var coronaBusy = false, coronaWanted: [Double]?
 func coronaSED(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j: Double) -> Corona.SED? {
     let key = [supply, m, a, q, j]
-
     if let c = coronaCache, c.key == key { return c.value }
 
     coronaWanted = key
-
     if !coronaBusy { coronaSolveNext() }
 
     return coronaCache?.value
@@ -37,15 +37,27 @@ func coronaPrefill(_ supply: Double, _ m: Double, _ a: Double, _ q: Double, _ j:
 private func coronaSolveNext() {
     guard let k = coronaWanted else { return }
 
-    coronaWanted = nil; coronaBusy = true
+    coronaWanted = nil
+    coronaBusy = true
     DispatchQueue.global(qos: .utility).async {
         let v = Corona.sed(supply: k[0], mSun: k[1], a: k[2], q: k[3], j: k[4])
-        DispatchQueue.main.async { coronaCache = (k, v); coronaBusy = false; coronaSolveNext() }
+        DispatchQueue.main.async {
+            coronaCache = (k, v)
+            coronaBusy = false
+            coronaSolveNext()
+        }
     }
 }
 
 /// One line of a readout
-struct Fact: Equatable { var name: String, value: String; init(_ n: String, _ v: String) { name = n; value = v } }
+struct Fact: Equatable {
+    var name: String, value: String
+
+    init(_ n: String, _ v: String) {
+        name = n
+        value = v
+    }
+}
 
 /// 1.23×10⁸ where it is too big or small to write out
 func sci(_ x: Double, _ digits: Int = 3) -> String {
@@ -53,7 +65,10 @@ func sci(_ x: Double, _ digits: Int = 3) -> String {
 
     var e = Int(floor(log10(abs(x)))), m = String(format: "%.\(digits - 1)f", x / pow(10, Double(e)))
 
-    if abs(Double(m)!) >= 10 { e += 1; m = String(format: "%.\(digits - 1)f", x / pow(10, Double(e))) }
+    if abs(Double(m)!) >= 10 {
+        e += 1
+        m = String(format: "%.\(digits - 1)f", x / pow(10, Double(e)))
+    }
 
     let up = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
     return m + "×10" + (e < 0 ? "⁻" : "") + String(String(abs(e)).map { up[$0.wholeNumberValue!] })
@@ -73,7 +88,6 @@ func tide(_ c: Cam, _ disc: Disc) -> Double? {
     let x = c.C, e = [c.eF, c.eB, c.eU]
     let sig = [-1.0, 1.0].min { abs(Kerr.dot(Kerr.metricS(x, a: settings.spin, q: settings.charge, sig: $0), c.uo, c.uo) + 1) < abs(Kerr.dot(Kerr.metricS(x, a: settings.spin, q: settings.charge, sig: $1), c.uo, c.uo) + 1) }!
     let ev = Kerr.sym3Eigenvalues(Kerr.tidalTensorS(x, u: c.uo, e: e, a: settings.spin, q: settings.charge, sig: sig))
-
     guard ev.x.isFinite, ev.z.isFinite else { return nil }
 
     let rg = 1476.625 * settings.mass
@@ -99,11 +113,9 @@ func flowFacts(_ disc: Disc) -> [Fact] {
         f.append(Fact("Heating by the corona", String(format: "%.0f%%", 100 * Accretion.coronaHeating(eddington: settings.light))))
 
         let sg = Settings.selfGravity(settings.supply, settings.mass, settings.spin, settings.charge), mb = blueMagnitude(settings.supply, settings.mass, settings.spin, settings.charge, settings.torque)
-
         if sg.isFinite { f.append(Fact("Self-gravity beyond", String(format: "%.0f M", sg))) }
         if mb < 0 { f.append(Fact("Absolute magnitude", String(format: "%.1f at 4400 Å (AB)", mb))) }
     }
-
     if let x = coronaSED(settings.supply, settings.mass, settings.spin, settings.charge, settings.torque) { f += [Fact("X-rays, 2–10 keV", sci(x.l2to10) + " erg/s"), Fact("Photon index Γ", String(format: "%.2f", x.gamma))] }
 
     if let ph = Wind.photosphere(supply: settings.supply, mSun: settings.mass, rIn: Kerr.isco(a: settings.spin, q: settings.charge), hr: settings.height, luminosity: st.luminosity) {
@@ -115,7 +127,6 @@ func flowFacts(_ disc: Disc) -> [Fact] {
 
         f.append(Fact("Flux on the hole", String(format: "φ = %.1f", hf) + (hf >= Jet.madFlux ? " (the most it can hold)" : String(format: " of %.0f", settings.flux))))
         f.append(Fact("Jet power", pj > 0 ? sci(pj) + " erg/s" : "None: no spin"))
-
         if pj > 0 { f.append(Fact("", String(format: "%.0f%% of Ṁc²", 100 * Jet.efficiency(a: settings.spin, q: settings.charge, flux: hf)))) }
     }
 

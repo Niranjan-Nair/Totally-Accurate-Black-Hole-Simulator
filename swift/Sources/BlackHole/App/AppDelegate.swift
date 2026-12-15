@@ -13,15 +13,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(savedChanged), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
         FlowGrid.budgetMs = 4   // (GPU ms a frame for the gas)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Black Hole"; window.center(); window.delegate = self; window.isReleasedWhenClosed = false
+        window.title = "Black Hole"
+        window.center()
+        window.delegate = self
+        window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
-        window.collectionBehavior = .fullScreenPrimary; window.contentMinSize = NSSize(width: 760, height: 440)
+        window.collectionBehavior = .fullScreenPrimary
+        window.contentMinSize = NSSize(width: 760, height: 440)
         view = SceneView(frame: window.contentLayoutRect, device: renderer.dev)
-        view.colorPixelFormat = .bgra8Unorm; view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        view.preferredFramesPerSecond = preferences.fps; view.delegate = viewport
+        view.colorPixelFormat = .bgra8Unorm
+        view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        view.preferredFramesPerSecond = preferences.fps
+        view.delegate = viewport
         model.press = { [unowned self] in view.tapped.insert($0) }
         model.focus = { [unowned self] in window.makeFirstResponder(view) }
-        root = RootView(view, model); window.contentView = root
+        root = RootView(view, model)
+        window.contentView = root
         readout = Readout(in: view)
         chrome = Chrome(model, viewport, window, root)
 
@@ -30,26 +37,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let logStats = Env.isSet("BH_STATS"), turning = Env.isSet("BH_TURN")
         var logged = Date()
 
-        viewport.input = { [unowned self] in var i = view.input(); if turning { i.yaw += 0.5 }; return i }
+        viewport.input = { [unowned self] in
+            var i = view.input()
+            if turning { i.yaw += 0.5 }
+
+            return i
+        }
+
         viewport.onFrame = { [unowned self] in
             readout.show(model.readout ? facts($0, $1) : $1.mode == .stopped ? [Fact("End of fall", "Press R to return")] : [], hint: model.readout)
-            if logStats && Date().timeIntervalSince(logged) >= 1 { logged = Date(); print($2); fflush(stdout) }
+            if logStats && Date().timeIntervalSince(logged) >= 1 {
+                logged = Date()
+                print($2)
+                fflush(stdout)
+            }
 
-            model.poll($0); chrome.follow()
+            model.poll($0)
+            chrome.follow()
         }
 
         view.onKey = { [unowned self] in chrome.key($0) }
         window.setFrameAutosaveName("Main")
-        window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func span(_ t: Double) -> String {
         let units: [(Double, String)] = [(31557600, "year"), (86400, "day"), (3600, "hour"), (60, "min"), (1, "s")]
         let i = units.firstIndex { t >= $0.0 } ?? 4, u = units[i]
-
         func name(_ n: Double, _ k: Int) -> String { String(format: "%.0f ", n) + units[k].1 + (k < 3 && n != 1 ? "s" : "") }
-
         if i == 4 { return String(format: t < 10 ? "%.1f s" : "%.0f s", t) }
 
         let low = units[i + 1], whole = floor(t / u.0), rest = floor((t - whole * u.0) / low.0)
@@ -65,18 +82,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else { s.append(Fact("Motion", f.mode == .stopped ? "End of fall: press R to return" : inside ? "Inside the event horizon" : f.sling ? "Slingshot" : "Free fall")) }
         if c.slow > 0 { s.append(Fact("1 hour here", span(3600 * c.slow) + " far away")) }
         if let g = tide(c, renderer.disc) { s.append(Fact("Tides", sci(g) + " g, head to foot")) }
-        if f.mode != .free { let m = 4.925e-6 * settings.mass; s += [Fact("Time on board", span(f.ship * m))] + (c.slow > 0 ? [Fact("Time far away", span(f.home * m))] : []) }   // (an M is that many seconds)
+
+        if f.mode != .free {   // (an M is that many seconds)
+            let m = 4.925e-6 * settings.mass
+            s += [Fact("Time on board", span(f.ship * m))] + (c.slow > 0 ? [Fact("Time far away", span(f.home * m))] : [])
+        }
 
         if let a = renderer.apples.last {   // (where it is now, in the chart's time; it is seen where it was when its light left)
             let r = a.radius(at: renderer.appleTime), RH = renderer.disc.RH
             s.append(Fact("Apple", r.map { $0 > RH ? String(format: "%.1f M", $0) : "Inside the event horizon" } ?? (a.crossed == nil ? "Gone" : "Inside the event horizon")))
         }
-
         if viewport.paused { s.append(Fact("Disc", "Paused")) }
 
         return s
     }
-
     func application(_ a: NSApplication, open urls: [URL]) { if let u = urls.last { model.open(u) } }   // (from the Finder, the Dock or Open Recent)
     func applicationWillTerminate(_ n: Notification) { model.flush() }
 
@@ -87,7 +106,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func savedChanged() {
         if NSRunningApplication.runningApplications(withBundleIdentifier: "local.blackhole.wallpaper").isEmpty { still.soon() }
     }
-
     func windowDidResignKey(_ n: Notification) { view.releaseAll() }
     func window(_ w: NSWindow, willUseFullScreenPresentationOptions o: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions { [.fullScreen, .autoHideToolbar, .autoHideMenuBar] }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }

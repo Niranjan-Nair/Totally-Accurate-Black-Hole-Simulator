@@ -1,5 +1,9 @@
 // ─────────────────────────── the disc's depth, and the corona's light on it ───────────────────────────
-static inline float rKS(float3 p) { float q = dot(p, p) - A * A; return sqrt(0.5 * (q + sqrt(q * q + 4.0 * A * A * p.z * p.z))); }
+static inline float rKS(float3 p) {
+    float q = dot(p, p) - A * A;
+    return sqrt(0.5 * (q + sqrt(q * q + 4.0 * A * A * p.z * p.z)));
+}
+
 static inline float depth(float r) {   // optical depth through the disc, top to bottom: thins out at both ends
     float t = mix(TAUP * min(TAU, 1.0), TAU, exp(-max(RIN - r, 0.0) / 0.3)) * rim(r);   // (no disc, no plunging gas either)
 
@@ -21,12 +25,16 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
     // One thread a height, side by side: each height takes only what the last column (radius) left at the heights above it, so all of
     // them can be worked out at once (where the light comes straight down, the one below too, but with no weight). A few rows a group.
     threadgroup float Ls[8][33];   // L[0] is the highest
-    int W = int(out.get_width()), D = int(out.get_depth()), N = D / 2, k = int(tid.x); uint H = out.get_height(), row = tg.x * tpg.y + tid.y, side = tg.y;
+    int W = int(out.get_width()), D = int(out.get_depth()), N = D / 2, k = int(tid.x);
+    uint H = out.get_height(), row = tg.x * tpg.y + tid.y, side = tg.y;
     bool live = k < N && row < H;
 
     threadgroup float *L = Ls[tid.y];
 
-    if (live) { L[k] = 1.0; if (k == N - 1) L[N] = 1.0; }
+    if (live) {
+        L[k] = 1.0;
+        if (k == N - 1) L[N] = 1.0;
+    }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
     float dl = RSPAN / float(W), dz = 8.0 / float(D);
@@ -37,7 +45,8 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
         if (live) {
             float r = exp(RLO + (float(x) + 0.5) * dl), Hs = hr(r) * swellAt(r, (float(row) + 0.5) / float(H) * 2.0 * M_PI_F, swell) * r;   // (its own thickness: swellAt)
             float down = min(dl * LAMP / Hs / dz, 8.0), full = r > RIN ? 0.5 * depth(r) / Hs * dl : 0.0;
-            float at = float(k) - down, z = 4.0 - (float(k) + 0.5) * dz, h = LAMP - z * Hs; int a = int(floor(at));
+            float at = float(k) - down, z = 4.0 - (float(k) + 0.5) * dz, h = LAMP - z * Hs;
+            int a = int(floor(at));
             float from = mix(a < 0 ? 1.0 : L[a], a + 1 < 0 ? 1.0 : L[a + 1], at - float(a));
             uint3 c = uint3(x, row, side == 0 ? D - 1 - k : k);
             float n = 0.5 * gasMap.read(c, level).x + 0.25 * (gasMap.read(uint3(x, (row + 1) % H, c.z), level).x + gasMap.read(uint3(x, (row + H - 1) % H, c.z), level).x), pass = full > 0.0 ? exp(-full * layer(z) * n * sqrt(r * r + h * h)) : 1.0;
@@ -47,7 +56,6 @@ kernel void bakeLight(constant uint &level [[buffer(1)]], texture3d<float, acces
         }
 
         threadgroup_barrier(mem_flags::mem_threadgroup);
-
         if (live) L[k] = next;
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }

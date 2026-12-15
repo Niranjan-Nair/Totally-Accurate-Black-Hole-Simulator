@@ -22,11 +22,13 @@
 // its κ, the restoring force of the waves and eddies the inner disc grows; its orbits run fast near the hole (Ω e^{F/2}: 1.6× at the
 // ISCO of a = 0, 2.5× at a = 0.9), where the other force's run 1.5× and 1.6× fast, with κ²/Ω² up to 5× Kerr's.
 static inline float flowGrav(float r, constant Flow &h) {
-    if (h.epi > 0.5) { float a = h.spin; return exp(6.0 / r - (16.0 / 3.0) * a * pow(r, -1.5) + 1.5 * a * a / (r * r)) / (r * r); }
+    if (h.epi > 0.5) {
+        float a = h.spin;
+        return exp(6.0 / r - (16.0 / 3.0) * a * pow(r, -1.5) + 1.5 * a * a / (r * r)) / (r * r);
+    }
 
     return 1.0 / (pow(r, 2.0 - h.beta) * pow(max(r - h.rh, 1e-4), h.beta));
 }
-
 static inline float flowRadius(float i, constant Flow &h) { return h.rmin * exp((i + 0.5) * h.dl); }
 static float3 flowPrim(int2 c, int2 size, texture2d<float, access::read> U, constant Flow &h) {
     if (c.y >= size.y) {   // outer edge: a reservoir feeding the disc
@@ -40,11 +42,9 @@ static float3 flowPrim(int2 c, int2 size, texture2d<float, access::read> U, cons
     float4 u = U.read(uint2(c));
     float r = flowRadius(float(c.y), h), sig = max(u.x, 1e-5);
     float3 w = float3(sig, u.y / sig, u.z / (sig * r));
-
     if (inner) w.y = min(w.y, 0.0);   // the hole only swallows
     return w;
 }
-
 static inline float3 minmod(float3 a, float3 b) { return 0.5 * (sign(a) + sign(b)) * min(abs(a), abs(b)); }
 static inline float minmod1(float a, float b) { return 0.5 * (sign(a) + sign(b)) * min(abs(a), abs(b)); }
 
@@ -96,7 +96,6 @@ static inline float3 mc(float3 a, float3 b) {   // monotonised-central limiter (
 static inline float2 hll(float sl, float ul, float sr, float ur, float c, float cs) {   // (Σ, Σu) flux; c: the fastest wave's speed
     float SL = min(ul, ur) - c, SR = max(ul, ur) + c;
     float2 FL = float2(sl * ul, sl * ul * ul + sl * cs * cs), FR = float2(sr * ur, sr * ur * ur + sr * cs * cs);
-
     if (SL >= 0.0) return FL;
     if (SR <= 0.0) return FR;
     return (SR * FL - SL * FR + SL * SR * (float2(sr, sr * ur) - float2(sl, sl * ul))) / (SR - SL);
@@ -118,7 +117,6 @@ kernel void stepFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::re
                      texture2d<float> noise [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], uint2 id0 [[thread_position_in_grid]]) {
     uint2 id = id0 + uint2(0, h.row0);
     int2 size = int2(U.get_width(), U.get_height()), c = int2(id);
-
     if (c.x >= size.x || c.y >= size.y) return;
     float dphi = 2.0 * M_PI_F / float(size.x), r = flowRadius(float(c.y), h), rp = r * exp(0.5 * h.dl), rm = r * exp(-0.5 * h.dl);
     float3 w0 = flowPrim(c, size, U, h);
@@ -164,12 +162,15 @@ kernel void stepFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::re
     float2 uv = float2((phi - omb * h.time) / (2.0 * M_PI_F) * 5.0 + band * 0.37, lr * 3.0 + h.time * om * 0.01);
     float2 kick = noise.sample(smp, uv).rg + noise.sample(smp, uv * 3.1 + 0.5).gr - 1.0, acc = h.force * cs * om * kick;
 
-    dU.y += sig * acc.x; dU.z += sig * acc.y * r;
+    dU.y += sig * acc.x;
+    dU.z += sig * acc.y * r;
+
     float dA = 0.0;
 
     if (h.field != 0.0) {
         // Lorentz force J ẑ × B = (−J B_φ, J B_r): on the radial momentum, and as a torque on the angular momentum
-        dU.y -= cap * bj.z * bj.y; dU.z += cap * bj.z * bj.x * r;
+        dU.y -= cap * bj.z * bj.y;
+        dU.z += cap * bj.z * bj.x * r;
 
         // induction: carried with the gas, from upwind
         float a0 = flowA(c, size, U);
@@ -188,14 +189,19 @@ kernel void stepFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::re
     }
 
     float4 un = U.read(id) + h.dt * float4(dU, dA);
-
     if (h.stage == 1) un = 0.5 * base.read(id) + 0.5 * un;
 
     // the outermost rings relax to the reservoir, so waves leave instead of reflecting
     float edge = smoothstep(float(size.y) * 0.93, float(size.y), float(c.y) + 0.5);
-    float3 res = float3(pow(r / h.isco, -0.5), 0.0, 0.0); res.yz = float2(-0.003 * res.x, res.x * r * vk * sqrt(1.0 - 1.5 * h.cs * h.cs));   // (the equilibrium orbit, as the seed's: a faster one would leave a shear layer to roll up)
 
-    un.xyz = mix(un.xyz, res, edge * min(1.0, h.dt * om * 4.0)); un.w *= 1.0 - edge * min(1.0, h.dt * om * 4.0);   // (the field leaves too)
+    // (the equilibrium orbit, as the seed's: a faster one would leave a shear layer to roll up)
+    float3 res = float3(pow(r / h.isco, -0.5), 0.0, 0.0);
+
+    res.yz = float2(-0.003 * res.x, res.x * r * vk * sqrt(1.0 - 1.5 * h.cs * h.cs));
+
+    // (the field leaves too)
+    un.xyz = mix(un.xyz, res, edge * min(1.0, h.dt * om * 4.0));
+    un.w *= 1.0 - edge * min(1.0, h.dt * om * 4.0);
     un.x = max(un.x, 1e-4);   // floors keep the scheme alive in the near-vacuum of the plunge
 
     float vr = clamp(un.y / un.x, -0.95, 0.95), vp = clamp(un.z / (un.x * r), -0.2, 0.98);
@@ -219,9 +225,11 @@ kernel void stepFlowT(constant Flow &h [[buffer(0)]], texture2d<float, access::r
 
         if (g.y >= size.y) p = float3(rowT[(g.y + 2) * 3 + 1].w, -0.003, rowT[(g.y + 2) * 3 + 2].x);
         else {
-            int y = max(g.y, 0); float4 u = U.read(uint2((g.x + size.x) % size.x, y));
-            float sg = max(u.x, 1e-5); p = float3(sg, u.y / sg, u.z / (sg * rowT[(y + 2) * 3].x));
+            int y = max(g.y, 0);
+            float4 u = U.read(uint2((g.x + size.x) % size.x, y));
+            float sg = max(u.x, 1e-5);
 
+            p = float3(sg, u.y / sg, u.z / (sg * rowT[(y + 2) * 3].x));
             if (g.y < 0) p.y = min(p.y, 0.0);
         }
 
@@ -282,12 +290,15 @@ kernel void stepFlowT(constant Flow &h [[buffer(0)]], texture2d<float, access::r
     float2 uv = float2((phi - omb * h.time) / (2.0 * M_PI_F) * 5.0 + band * 0.37, lr * 3.0 + h.time * om * 0.01);
     float2 kick = noise.sample(smp, uv).rg + noise.sample(smp, uv * 3.1 + 0.5).gr - 1.0, acc = h.force * cs * om * kick;
 
-    dU.y += sig * acc.x; dU.z += sig * acc.y * r;
+    dU.y += sig * acc.x;
+    dU.z += sig * acc.y * r;
+
     float dA = 0.0;
 
     if (h.field != 0.0) {
         // Lorentz force J ẑ × B = (−J B_φ, J B_r): on the radial momentum, and as a torque on the angular momentum
-        dU.y -= cap * bj.z * bj.y; dU.z += cap * bj.z * bj.x * r;
+        dU.y -= cap * bj.z * bj.y;
+        dU.z += cap * bj.z * bj.x * r;
 
         // induction: carried with the gas, from upwind
         float a0 = T(0, 0).w;
@@ -304,17 +315,21 @@ kernel void stepFlowT(constant Flow &h [[buffer(0)]], texture2d<float, access::r
 
         dA += max(h.field, 0.0) * bt * (h.cs * r) * om * 2.0 * (lv.x + 0.5 * lv.y);
     }
-
     if (c.x >= size.x || c.y >= size.y) return;
     float4 un = U.read(id) + h.dt * float4(dU, dA);
-
     if (h.stage == 1) un = 0.5 * base.read(id) + 0.5 * un;
 
     // the outermost rings relax to the reservoir, so waves leave instead of reflecting
     float edge = smoothstep(float(size.y) * 0.93, float(size.y), float(c.y) + 0.5);
-    float3 res = float3(RB.w, 0.0, 0.0); res.yz = float2(-0.003 * res.x, res.x * r * RC.x);   // (the equilibrium orbit, as the seed's: a faster one would leave a shear layer to roll up)
 
-    un.xyz = mix(un.xyz, res, edge * min(1.0, h.dt * om * 4.0)); un.w *= 1.0 - edge * min(1.0, h.dt * om * 4.0);   // (the field leaves too)
+    // (the equilibrium orbit, as the seed's: a faster one would leave a shear layer to roll up)
+    float3 res = float3(RB.w, 0.0, 0.0);
+
+    res.yz = float2(-0.003 * res.x, res.x * r * RC.x);
+
+    // (the field leaves too)
+    un.xyz = mix(un.xyz, res, edge * min(1.0, h.dt * om * 4.0));
+    un.w *= 1.0 - edge * min(1.0, h.dt * om * 4.0);
     un.x = max(un.x, 1e-4);   // floors keep the scheme alive in the near-vacuum of the plunge
 
     float vr = clamp(un.y / un.x, -0.95, 0.95), vp = clamp(un.z / (un.x * r), -0.2, 0.98);
@@ -332,14 +347,16 @@ kernel void shiftFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::r
                       uint2 id0 [[thread_position_in_grid]]) {
     uint2 id = id0 + uint2(0, h.row0);
     int W = int(U.get_width()), Hh = int(U.get_height());
-
     if (int(id.x) >= W || int(id.y) >= Hh) return;
     float r = flowRadius(float(id.y), h), dphi = 2.0 * M_PI_F / float(W), s = sqrt(r * flowGrav(r, h)) * h.dt / (r * dphi);
     float n = floor(s), f = s - n;
     int j0 = int(id.x) - int(n);
 
     auto q = [&](int k) { return U.read(uint2((k % W + W) % W, id.y)); };
-    auto lim = [&](float4 a, float4 b) { float4 m = min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b)); return select(float4(0.0), sign(a) * m, a * b > 0.0); };
+    auto lim = [&](float4 a, float4 b) {
+        float4 m = min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b));
+        return select(float4(0.0), sign(a) * m, a * b > 0.0);
+    };
 
     float4 qm2 = q(j0 - 2), qm1 = q(j0 - 1), q0 = q(j0), qp1 = q(j0 + 1);
     float4 flux0 = f * (q0 + 0.5 * (1.0 - f) * lim(q0 - qm1, qp1 - q0)), fluxm = f * (qm1 + 0.5 * (1.0 - f) * lim(qm1 - qm2, q0 - qm1));
@@ -353,7 +370,6 @@ kernel void shiftFlow(constant Flow &h [[buffer(0)]], texture2d<float, access::r
 // v_o the orbit the shift carries (FARGO). The next steps' length is set from it (the CFL condition), not from a bound for the worst case.
 kernel void flowRate(constant Flow &h [[buffer(0)]], texture2d<float, access::read> U [[texture(0)]], device float *out [[buffer(1)]], uint j [[thread_position_in_grid]]) {
     int W = int(U.get_width()), H = int(U.get_height());
-
     if (int(j) >= H) return;
     int2 size = int2(W, H);
     float r = flowRadius(float(j), h), dphi = 2.0 * M_PI_F / float(W), vk = sqrt(r * flowGrav(r, h)), cs = h.cs * vk, vo = h.fargo > 0.5 ? vk : 0.0, m = 0.0;
@@ -362,7 +378,12 @@ kernel void flowRate(constant Flow &h [[buffer(0)]], texture2d<float, access::re
         float3 w = flowPrim(int2(i, int(j)), size, U, h);
         float ca = 0.0;
 
-        if (h.field != 0.0) { float3 bj = flowB(int2(i, int(j)), size, U, h); float b2 = bj.x * bj.x + bj.y * bj.y; ca = sqrt(min(1.0, 0.01 * w.x / max(b2, 1e-30)) * b2 / w.x); }
+        if (h.field != 0.0) {
+            float3 bj = flowB(int2(i, int(j)), size, U, h);
+            float b2 = bj.x * bj.x + bj.y * bj.y;
+
+            ca = sqrt(min(1.0, 0.01 * w.x / max(b2, 1e-30)) * b2 / w.x);
+        }
 
         m = max(m, (abs(w.y) + cs + ca) / (r * h.dl) + (abs(w.z - vo) + cs + ca) / (r * dphi));
     }
@@ -372,31 +393,43 @@ kernel void flowRate(constant Flow &h [[buffer(0)]], texture2d<float, access::re
 
 kernel void flowMeans(texture2d<float, access::read> U [[texture(0)]], device float *out [[buffer(0)]], constant Flow &h [[buffer(1)]], uint j [[thread_position_in_grid]]) {
     uint W = U.get_width(), H = U.get_height();
-
     if (j >= H) return;
     float m = 0.0, b = 0.0, f = 0.0, s = 0.0, o = 0.0;
 
     for (uint i = 0; i < W; i++) {
-        m += U.read(uint2(i, j)).x; b += length(flowB(int2(i, j), int2(W, H), U, h).xy);
-        float3 w = flowPrim(int2(i, j), int2(W, H), U, h); f += w.x * w.y; s += w.x; o += w.x * w.z;   // Σ v_r; Σ, Σ v_φ (as the cells hold them)
+        m += U.read(uint2(i, j)).x;
+        b += length(flowB(int2(i, j), int2(W, H), U, h).xy);
+
+        // Σ v_r; Σ, Σ v_φ (as the cells hold them)
+        float3 w = flowPrim(int2(i, j), int2(W, H), U, h);
+
+        f += w.x * w.y;
+        s += w.x;
+        o += w.x * w.z;
     }
 
-    out[j] = m / float(W); out[H + j] = b / float(W); out[2 * H + j] = -2.0 * M_PI_F * flowRadius(float(j) + 0.5, h) * f / float(W);   // Ṁ inwards
-    out[3 * H + j] = f / max(s, 1e-20); out[4 * H + j] = o / max(s, 1e-20);   // the ring's mean motion (by mass): v_r, v_φ
+    // Ṁ inwards
+    out[j] = m / float(W);
+    out[H + j] = b / float(W);
+    out[2 * H + j] = -2.0 * M_PI_F * flowRadius(float(j) + 0.5, h) * f / float(W);
+
+    // the ring's mean motion (by mass): v_r, v_φ
+    out[3 * H + j] = f / max(s, 1e-20);
+    out[4 * H + j] = o / max(s, 1e-20);
 }
 
 // The field at a point of the disc (φ in the grid's frame), from the vector potential: (B_r, B_φ) and that ring's mean |B|; zero off the grid
 static float3 fieldAt(float phi, float r, texture2d<float> flow, constant Flow &fl, device const float *rowMean) {
     int H = int(flow.get_height());
     float v = log(r / fl.rmin) / (fl.dl * float(H));
-
     if (v < 0.01 || v > 0.93) return 0.0;   // (the outermost rings are where the field is let out)
     constexpr sampler fs(filter::linear, s_address::repeat, t_address::clamp_to_edge);
 
     float2 uv = float2(phi / (2.0 * M_PI_F), v), e = 1.0 / float2(flow.get_width(), H);
     float dAdphi = (flow.sample(fs, uv + float2(e.x, 0)).w - flow.sample(fs, uv - float2(e.x, 0)).w) / (2.0 * e.x * 2.0 * M_PI_F);
     float dAdl = (flow.sample(fs, uv + float2(0, e.y)).w - flow.sample(fs, uv - float2(0, e.y)).w) / (2.0 * e.y * fl.dl * float(H));
-    float y = v * float(H) - 0.5; int j = clamp(int(floor(y)), 0, H - 2);
+    float y = v * float(H) - 0.5;
+    int j = clamp(int(floor(y)), 0, H - 2);
 
     return float3(dAdphi / r, -dAdl / r, mix(rowMean[H + j], rowMean[H + j + 1], saturate(y - float(j))));
 }

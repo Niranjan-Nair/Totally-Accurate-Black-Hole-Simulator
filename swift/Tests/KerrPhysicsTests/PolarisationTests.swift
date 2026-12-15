@@ -68,13 +68,11 @@ final class PolarisationTests: XCTestCase {
             let g = Kerr.metric(start, a: ac, q: q)
             let n = dir / (dir * dir).sum().squareRoot()
             var k = fr.u
-
             for i in 0..<3 { k += n[i] * fr.e[i] }
 
             // f: the given direction made orthogonal to n in the frame.
             let pd = (pol * n).sum()
             var f = V4.zero
-
             for i in 0..<3 { f += (pol[i] - pd * n[i]) * fr.e[i] }
 
             XCTAssert(abs(Kerr.dot(g, k, k)) < 1e-9 && abs(Kerr.dot(g, k, f)) < 1e-9)
@@ -122,12 +120,10 @@ final class PolarisationTests: XCTestCase {
             let nn = V3(Kerr.dot(ge, kn, fe.e[0]), Kerr.dot(ge, kn, fe.e[1]), Kerr.dot(ge, kn, fe.e[2]))
             let ne = nn / (nn * nn).sum().squareRoot()
             let up = V3(0.0, 0.0, 1.0)
-
             func cross(_ a: V3, _ b: V3) -> V3 { V3(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) }
             var s1 = cross(up, ne)
             s1 /= (s1 * s1).sum().squareRoot()
             let s2 = cross(ne, s1)
-
             func to4(_ s: V3) -> V4 { s[0] * fe.e[0] + s[1] * fe.e[1] + s[2] * fe.e[2] }
 
             let (e1, e2) = (to4(s1), to4(s2))
@@ -183,7 +179,6 @@ final class PolarisationTests: XCTestCase {
         let cam = V3(0.0, -3000.0 * sin(th), 3000.0 * cos(th))
         let fc = Kerr.referenceFrame(cam, a: ap)
         let gc = Kerr.metric(cam, a: ac)
-
         func comp(_ v: V3, _ fr: Kerr.Frame) -> V4 { v[0] * fr.e[0] + v[1] * fr.e[1] + v[2] * fr.e[2] }
 
         // The camera ray towards a point of the scene (aimed in straight line: the
