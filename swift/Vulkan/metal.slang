@@ -31,6 +31,11 @@ float2 pick_(float2 a, float2 b, bool2 c) { return float2(c.x ? b.x : a.x, c.y ?
 float3 pick_(float3 a, float3 b, bool3 c) { return float3(c.x ? b.x : a.x, c.y ? b.y : a.y, c.z ? b.z : a.z); }
 float4 pick_(float4 a, float4 b, bool4 c) { return float4(c.x ? b.x : a.x, c.y ? b.y : a.y, c.z ? b.z : a.z, c.w ? b.w : a.w); }
 
+// (its own: SPIR-V's is undefined where the edges run downwards, as some here do)
+float smooth_(float a, float b, float x) { float t = saturate((x - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }
+float2 smooth_(float2 a, float2 b, float2 x) { float2 t = saturate((x - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }
+float3 smooth_(float3 a, float3 b, float3 x) { float3 t = saturate((x - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }
+
 float max3(float a, float b, float c) { return max(a, max(b, c)); }
 float min3(float a, float b, float c) { return min(a, min(b, c)); }
 float sincos_(float x, out float c) { c = cos(x); return sin(x); }

@@ -96,11 +96,11 @@ static std::string lacking(VkPhysicalDevice p) {
     auto need = [&](VkBool32 has, const char *what) { if (!has) no += (no.empty() ? "it has no " : ", ") + std::string(what); };
     need(f.features.shaderInt16, "16-bit integers");
     need(f2.shaderFloat16, "16-bit floats");
-    need(f1.storageBuffer16BitAccess, "16-bit storage");
-    need(f2.storageBuffer8BitAccess && f2.shaderInt8, "8-bit storage");
+    need(f1.storageBuffer16BitAccess && f1.uniformAndStorageBuffer16BitAccess, "16-bit storage");
+    need(f2.storageBuffer8BitAccess && f2.uniformAndStorageBuffer8BitAccess && f2.shaderInt8, "8-bit storage");
     need(f2.scalarBlockLayout, "scalar block layout");
     need(f3.dynamicRendering, "dynamic rendering");
-    need(f.features.shaderStorageImageWriteWithoutFormat, "untyped image writes");
+    need(f.features.shaderStorageImageReadWithoutFormat && f.features.shaderStorageImageWriteWithoutFormat, "untyped images");
     return no;
 }
 
@@ -184,11 +184,11 @@ bool gpu_start(void) {
     VkPhysicalDeviceVulkan13Features f3 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     f3.dynamicRendering = VK_TRUE;
     VkPhysicalDeviceVulkan12Features f2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f3 };
-    f2.shaderFloat16 = f2.shaderInt8 = f2.storageBuffer8BitAccess = f2.scalarBlockLayout = VK_TRUE;
+    f2.shaderFloat16 = f2.shaderInt8 = f2.storageBuffer8BitAccess = f2.uniformAndStorageBuffer8BitAccess = f2.scalarBlockLayout = VK_TRUE;
     VkPhysicalDeviceVulkan11Features f1 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f2 };
-    f1.storageBuffer16BitAccess = VK_TRUE;
+    f1.storageBuffer16BitAccess = f1.uniformAndStorageBuffer16BitAccess = VK_TRUE;
     VkPhysicalDeviceFeatures2 f = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f1 };
-    f.features.shaderInt16 = f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
+    f.features.shaderInt16 = f.features.shaderStorageImageReadWithoutFormat = f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
     f.features.textureCompressionBC = can.features.textureCompressionBC;
 
     float one = 1;

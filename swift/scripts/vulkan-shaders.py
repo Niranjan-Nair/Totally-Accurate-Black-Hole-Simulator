@@ -36,17 +36,17 @@ PATCHES = [
         return select(float4(0.0), sign(a) * m, a * b > 0.0);
     };
 """, ""),
-    ("01-flow", "// FARGO (Masset 2000): each ring moved", """static float4 lim(float4 a, float4 b) {
+    ("01-flow", "kernel void shiftFlow(", """static float4 lim(float4 a, float4 b) {
     float4 m = min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b));
     return select(float4(0.0), sign(a) * m, a * b > 0.0);
 }
-//"""),
+kernel void shiftFlow("""),
     ("01-flow", "qm2 = q(j0 - 2), qm1 = q(j0 - 1), q0 = q(j0), qp1 = q(j0 + 1)", "qm2 = Q(j0 - 2), qm1 = Q(j0 - 1), q0 = Q(j0), qp1 = Q(j0 + 1)"),
     ("02-disc", "template <typename R> static float clumps(float phi, float zeta, R c,", "static float clumps(float phi, float zeta, Ring c,"),
     ("02-disc", "template <typename R> static float clumpSum(float phi, float zeta, R c,", "static float clumpSum(float phi, float zeta, Ring c,"),
     ("05-corona", "    threadgroup float Ls[8][33];", ""),
     ("05-corona", "kernel void bakeLight(", "groupshared float Ls[8][33];\nkernel void bakeLight("),
-    ("05-corona", "threadgroup float *L = Ls[tid.y];", "\n#define L Ls[tid.y]"),
+    ("05-corona", "    threadgroup float *L = Ls[tid.y];\n", ""),
     ("07-ray-paths", "return { float3(s.a[0]", "Path made = { float3(s.a[0]"),
     ("07-ray-paths", "float(s.ta), float(s.tb) };", "float(s.ta), float(s.tb) };\n    return made;"),
     # Pieces holds a pointer to one of several kinds of memory: here, a type for each, which answer the same questions. The buffer's pieces
@@ -121,8 +121,14 @@ static Written of(Rec rec, RWStructuredBuffer<Point> pool) {
     ("07-ray-paths", "join(a, ps.hand ? ps.hand[k.y] : ps.pool[(ps.more[k.x] >> 4) + uint(k.y)])", "join(a, ps.point(k))"),
     ("07-ray-paths", "__attribute__((noinline)) static void lightNow(thread const Point *p, int n,", "static void lightNow(Point p[HELD], int n,"),
     ("07-ray-paths", "Point two[2] = { a, b };", "Point two[HELD];\n        two[0] = a;\n        two[1] = b;"),
+    ("11-apple", "appleAt(device const AppleMoment *tab, constant AppleInfo &a, float T) {", "appleAt(device const AppleMoment *tab, int from, constant AppleInfo &a, float T) {"),
+    ("11-apple", "AppleMoment p = tab[i], q = tab[i + 1], o;", "AppleMoment p = tab[from + i], q = tab[from + i + 1], o;"),
+    ("11-apple", "AppleMoment m = appleAt(tab + k * APPLES,", "AppleMoment m = appleAt(tab, k * APPLES,"),
+    ("11-apple", "AppleMoment by = appleAt(tab + k * APPLES,", "AppleMoment by = appleAt(tab, k * APPLES,"),
     ("12-film", "return { float4(p, 0, 1), float2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y) };", "VOut made = { float4(p, 0, 1), float2(0.5 + 0.5 * p.x, 0.5 + 0.5 * p.y) };\n    return made;"),   # (Vulkan's y goes down)
 ]
+# (an array handed over by pointer is of one size, 8, here; the eighth of these goes unused)
+PATCHES += [("disc:gas", a, a.replace("[7]", "[8]")) for a in ("float UL[7], UR[7], FL[7], FR[7];", "float UsL[7], UsR[7], Uc[7], dummy[7];", "float G[7];")]
 PATCHES += [(f, a, b) for f in ("box", "disc:gas") for a, b in [
     ("thread float *f = s == 0 ? FL : FR;", "float f[8], u[8];"), ("        thread float *u = s == 0 ? UL : UR;\n", ""),
     ("        u[7] = w.b.w;\n    }\n", "        u[7] = w.b.w;\n        if (s == 0) { FL = f; UL = u; } else { FR = f; UR = u; }\n    }\n")]]
@@ -156,6 +162,12 @@ def patched(name, text):
         if not name.startswith(file): continue
         if text.count(old) != 1: fail(f"{name}: expected once, found {text.count(old)} times:\n{old}")
         text = text.replace(old, new)
+
+    if name.startswith("05-corona"):   # (bakeLight's L: its row of Ls)
+        a = text.index("kernel void bakeLight(")
+        b = body_end(text, text.index(") {", a))
+        text = text[:a] + re.sub(r"\bL\[", "Ls[tid.y][", text[a:b]) + text[b:]
+
     return text
 
 
@@ -263,13 +275,13 @@ def translate(text, groups):
 
     text = re.sub(r"constexpr sampler (\w+)\(([^;]*)\);", lambda m: f"SamplerState {m.group(1)} = {SAMPLERS[m.group(2)]};", text)
 
-    for a, b in [(r"\.read\(", ".rd_("), (r"\.write\(", ".wr_("), (r"\.sample\(", ".smp_("), (r"\blevel\(", "lod_("), (r"\bselect\(", "pick_("), (r"\bsincos\(", "sincos_("),
+    for a, b in [(r"\.read\(", ".rd_("), (r"\.write\(", ".wr_("), (r"\.sample\(", ".smp_("), (r"\blevel\(", "lod_("), (r"\bselect\(", "pick_("), (r"\bsmoothstep\(", "smooth_("), (r"\bsincos\(", "sincos_("),
                  (r"\bas_type<(\w+)>\(", r"as_\1("), (r"\bfloat3x3\b", "Mat3"), (r"\btranspose\(", "transposed("), (r"\) const thread \{", ") {"),
                  (r"threadgroup_barrier\(mem_flags::mem_threadgroup\)", "GroupMemoryBarrierWithGroupSync()"),
                  (r"atomic_fetch_add_explicit\(&(\w+), (.*), memory_order_relaxed\)", r"\1[0].add(\2)"), (r"atomic_fetch_max_explicit\((\w+), (.*), memory_order_relaxed\)", r"\1[0].max(\2)"),
                  (r"\bmarch<(true|false)>\(", r"march(\1, "), (r"\bappleRay<(true|false)>\(", r"appleRay(\1, "),
                  (r"template <bool (\w+)> static (\w+) (\w+)\(", r"static \2 \3(bool \1, "),
-                 (r"constant AppleInfo &(\w+) = ", r"AppleInfo \1 = "), (r"static inline ", ""), (r"(?m)^(\s*)static (?!const)", r"\1")]:
+                 (r"constant AppleInfo &(\w+) = ", r"AppleInfo \1 = "), (r"device const Rec &(\w+) = ", r"Rec \1 = "), (r"static inline ", ""), (r"(?m)^(\s*)static (?!const)", r"\1")]:
         text = re.sub(a, b, text)
 
     text = re.sub(r"(?m)^constant ", "static const ", text)
@@ -288,7 +300,7 @@ def translate(text, groups):
                 out += f"#ifdef K_{key}\n{head}{text[close + 3:end]}\n#endif\n"
                 bindings[key] = (name, group, bound)
         elif name == "fullscreen":
-            out += '#ifdef K_fullscreen\n[shader("vertex")]\nVOut fullscreen(uint i : SV_VertexID) {' + text[close + 3:end] + "\n#endif\n"
+            out += '#ifdef K_fullscreen\n[shader("vertex")]\nVOut fullscreen(uint i : SV_VulkanVertexID) {' + text[close + 3:end] + "\n#endif\n"
             bindings[name] = (name, (0, 0, 0), [])
         else:
             out += ("#ifdef K_present\n[[vk::binding(16, 0)]] Texture2D<float4> img;\n[[vk::binding(0, 0)]] StructuredBuffer<float2> used_;\n[[vk::binding(1, 0)]] StructuredBuffer<float4> film_;\n"
@@ -327,8 +339,8 @@ def build():
 
     def compile(job):
         unit, key, entry = job
-        r = subprocess.run([SLANGC, work / f"{unit}.slang", f"-DK_{key}", "-entry", entry, "-target", "spirv", "-profile", "spirv_1_5", "-fvk-use-scalar-layout",
-                            "-fp-mode", "fast", "-O2", "-o", OUT / f"{key}.spv"], capture_output=True, text=True)
+        r = subprocess.run([SLANGC, work / f"{unit}.slang", f"-DK_{key}", "-entry", entry, "-target", "spirv", "-profile", "spirv_1_5", "-fvk-use-scalar-layout", "-fvk-use-entrypoint-name",
+                            "-fp-mode", "fast", "-O2", "-Wno-30081", "-o", OUT / f"{key}.spv"], capture_output=True, text=True)
         return key, r.returncode, r.stdout + r.stderr
 
     bad = 0
