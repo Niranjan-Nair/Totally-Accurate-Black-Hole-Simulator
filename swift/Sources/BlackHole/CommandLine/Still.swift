@@ -58,12 +58,12 @@ final class Still {
     }
 
     /// --slingpath seconds: where the slingshot goes, each second (r, height, crossing the plane); then stops
-    private func printSlingshotPath(_ lim: Double) -> Never {
+    private func printSlingshotPath(_ seconds: Double) -> Never {
         var f = Flight.slingshot(renderer.disc), lastZ = f.P.z
         print(String(format: "start r %.0f  z %.0f  edge %.0f", rKS(f.P), f.P.z, settings.edge))
         let fps = number("--fps", 60), every = Int(fps.rounded())
         var rMin = 1e9
-        for i in 1...Int(lim * fps) {
+        for i in 1...Int(seconds * fps) {
             f.step(1 / fps, Input(), renderer.disc); rMin = min(rMin, rKS(f.P))
             if f.mode == .free { print(String(format: "%.1f s: out at r %.0f, handed over (closest %.2f M)", Double(i) / fps, length(f.P), rMin)); break }
             if (f.P.z > 0) != (lastZ > 0) { print(String(format: "%.2f s: crosses the plane at r %.1f", Double(i) / fps, rKS(f.P))) }
@@ -73,9 +73,9 @@ final class Still {
         exit(0)
     }
 
+    /// --windtest: a weak field, A = ε cos 2φ (purely radial, B_φ = 0), wound up by the shear with nothing else going on: no dynamo,
+    /// stirring, viscosity or resistivity. Frozen in, A(r, φ, t) = A₀(φ − Ω(r) t) exactly, so rms B_φ / rms B_r = |r dΩ/dr| t.
     private func seedWindingTest() {
-        // --windtest: a weak field, A = ε cos 2φ (purely radial, B_φ = 0), wound up by the shear with nothing else going on: no dynamo,
-        // stirring, viscosity or resistivity. Frozen in, A(r, φ, t) = A₀(φ − Ω(r) t) exactly, so rms B_φ / rms B_r = |r dΩ/dr| t.
         settings.magnet = -1; settings.stir = 0; settings.alpha = 0; settings.resist = 0
         let f = renderer.flow, Wf = FlowGrid.W, Hf = FlowGrid.H
         f.seed(renderer.disc); f.dirty = false; f.debt = 0
@@ -85,15 +85,16 @@ final class Still {
         f.now.replace(region: MTLRegionMake2D(0, 0, Wf, Hf), mipmapLevel: 0, withBytes: px, bytesPerRow: Wf * 16)
     }
 
+    /// --bump amp,r0,w: a ring of extra density (FlowGrid.bump); --quiet: nothing put into the flow but 10⁻³ noise at the start (no
+    /// stirring, no field loops), so whatever eddies there are, it made; --untiled: the flow's plain step, not its tiled one
     private func applyGasOptions() {
-        // --quiet: nothing put into the flow but 10⁻³ noise at the start (no stirring, no field loops): whatever eddies there are, it made
         if let b = option("--bump")?.split(separator: ",").compactMap({ Double($0) }), b.count == 3 { FlowGrid.bump = (b[0], b[1], b[2]); renderer.flow.dirty = true }
         if arguments.contains("--quiet") { settings.stir = 0; settings.magnet = settings.magnet > 0 ? -1 : 0; FlowGrid.seedNoise = 1e-3; renderer.flow.dirty = true }
         if arguments.contains("--untiled") { Renderer.tiled = false }
     }
 
+    /// --deep N: the 3-D gas, N orbits at r = 10 M before the picture (4 by default: turbulent by 2–3)
     private func startDeepGas() {
-        // --deep N: the 3-D gas, N orbits at r = 10 M before the picture (4 by default: turbulent by 2–3)
         guard settings.deep else { return }
         if let disc = MHDDisc.forApp(dev: renderer.dev, thick: settings.hot) {
             // (from the warmed-up ring the app keeps, if there is one: the same ring, from the same seed, so only the moment of its
@@ -114,8 +115,8 @@ final class Still {
         }
     }
 
+    /// --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
     private func evolveGas() {
-        // --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
         let want = max(12, number("--evolve", 12)), pso = renderer.flowPSO, every = number("--vortices", 0), often = number("--track", 0)   // --track M: follow the eddies, a census every M
         var next = every, nextTrack = often
         let tracker = VortexTracker()
@@ -145,9 +146,9 @@ final class Still {
         if let m = option("--vortmap") { FlowField(renderer.flow, renderer.disc).map(m) }
     }
 
+    /// --apple M: an apple let go from here M ago (in the chart's time), or several, M,M,…; --applefrom dist,tilt,φ: from there instead
+    /// (φ round from here, radians: π is behind the hole); --alltiles: looked for in every pixel, to check that no image is missed
     private func dropApples() {
-        // --apple M: an apple let go from here M ago (in the chart's time), or several, M,M,…; --applefrom dist,tilt,φ: from there instead
-        // (φ round from here, radians: π is behind the hole); --alltiles: looked for in every pixel, to check that no image is missed
         guard let a = option("--apple") else { return }
         var from = flight
         if let v = option("--applefrom")?.split(separator: ",").compactMap({ Double($0) }), v.count == 3 {
@@ -161,6 +162,7 @@ final class Still {
         renderer.appleTime = 0
     }
 
+    /// Traces the rays and shades them: twice, as the first picture meters the exposure (--bench: many times, timed)
     private func draw() {
         camera = flight.camera()
         uniforms = renderer.uniforms(camera, time: number("--time", 0) * settings.speed, refWidth: number("--ref", Double(size[0])))
@@ -208,19 +210,25 @@ final class Still {
     }
 
     // ── measurements of the finished picture ──
+    /// The picture before its film look, as half floats, four a pixel (in the radio view: Stokes I as T_b in 10⁹ K, then Q and U)
+    private func pixels(of h: MTLTexture) -> [Float16] {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
+        d.storageMode = .shared
+        let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
+        b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+        var px = [Float16](repeating: 0, count: h.width * h.height * 4)
+        s.getBytes(&px, bytesPerRow: h.width * 8, from: MTLRegionMake2D(0, 0, h.width, h.height), mipmapLevel: 0)
+        return px
+    }
+
+    /// --lightcurve N,dt (with --deep, the radio view and --preset): the 230 GHz flux as the 3-D gas keeps evolving, N more pictures
+    /// dt ring orbits (at R = 10) apart. The ring's time is the real one scaled by the radius mapping (R = 6 r/r_isco: t ∝ (r_isco/6)^1.5).
+    /// M₃: σ/μ of the flux within windows of 530 M (3 h of Sgr A*), averaged (Wielgus et al. 2022; Sgr A* 2017: 0.03–0.05)
     private func printLightCurve() {
-        // --lightcurve N,dt (with --deep, the radio view and --preset): the 230 GHz flux as the 3-D gas keeps evolving, N more pictures
-        // dt ring orbits (at R = 10) apart. The ring's time is the real one scaled by the radius mapping (R = 6 r/r_isco: t ∝ (r_isco/6)^1.5).
-        // M₃: σ/μ of the flux within windows of 530 M (3 h of Sgr A*), averaged (Wielgus et al. 2022; Sgr A* 2017: 0.03–0.05)
         guard let lc = option("--lightcurve")?.split(separator: ",").compactMap({ Double($0) }), lc.count == 2, settings.hot, let disc = renderer.deep,
            let n = option("--preset"), let src = Sources.all.first(where: { $0.name == n }) else { return }
         func flux() -> Double {
-            let h = renderer.hdr!, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
-            d.storageMode = .shared
-            let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
-            b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
-            var px = [Float16](repeating: 0, count: h.width * h.height * 4)
-            s.getBytes(&px, bytesPerRow: h.width * 8, from: MTLRegionMake2D(0, 0, h.width, h.height), mipmapLevel: 0)
+            let h = renderer.hdr!, px = pixels(of: h)
             var tb = 0.0; for i in 0..<(h.width * h.height) { let v = Double(px[i * 4]); if v.isFinite { tb += v } }
             let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, pix = settings.fov * Double.pi / 180 * camera.dist / Double(h.width) * tg
             return 2 * 1.380_649e-16 * settings.nu * settings.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
@@ -251,8 +259,8 @@ final class Still {
                      ts.last!, scale, mu, sd / mu, m3s.isEmpty ? "n/a" : m3s.map { String(format: "%.3f", $0) }.joined(separator: " ")))
     }
 
+    /// --flowstats: the fluid grid's over-density Σ/Σ₀ by radius: how much structure the flow has grown
     private func printFlowStatistics() {
-        // the fluid grid's over-density Σ/Σ₀ by radius: how much structure the flow has grown
         guard arguments.contains("--flowstats") else { return }
         let t = renderer.flow.now, W = FlowGrid.W, H = FlowGrid.H; var px = [Float](repeating: 0, count: W * H * 4)
         t.getBytes(&px, bytesPerRow: W * 16, from: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0)
@@ -309,8 +317,8 @@ final class Still {
         print("flow time", renderer.flow.time)
     }
 
+    /// --rates: which rings set the gas's step length (flowRate, 1/M)
     private func printStepRates() {
-        // which rings set the gas's step length (flowRate, 1/M)
         guard arguments.contains("--rates") else { return }
         let g = FlowGrid.grid(renderer.disc), p = renderer.flow.rates.contents().bindMemory(to: Float.self, capacity: FlowGrid.H)
         let top = (0..<FlowGrid.H).max { p[$0] < p[$1] }!
@@ -318,8 +326,8 @@ final class Still {
         for j in [0, 5, 10, 20, 30, 45, 60, 100, 200, 300] { print(String(format: "  r %6.2f  %.1f", g.rmin * exp((Double(j) + 0.5) * g.dl), p[j])) }
     }
 
+    /// --shadebench N: shading alone, N frames in a row: median and quartiles (steadier than one min)
     private func benchmarkShading() {
-        // shading alone, n frames in a row: median and quartiles (steadier than one min)
         guard let n = option("--shadebench").flatMap(Int.init) else { return }
         let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = target; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
         var ts: [Double] = []
@@ -331,15 +339,10 @@ final class Still {
         ts.sort(); print(String(format: "shadebench: median %.2f ms  (quartiles %.2f–%.2f, min %.2f) over %d frames", ts[n / 2], ts[n / 4], ts[3 * n / 4], ts[0], n))
     }
 
+    /// --flux (the radio view of a --preset): the picture's total flux, S = Σ (2kν²/c²) T_b dΩ (T_b as the EHT defines it, Rayleigh–Jeans), at the source's distance
     private func printRadioFlux() {
         guard arguments.contains("--flux"), settings.hot, let n = option("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr else { return }
-        // the radio picture's total flux, S = Σ (2kν²/c²) T_b dΩ (T_b as the EHT defines it, Rayleigh–Jeans), at the source's distance
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
-        d.storageMode = .shared
-        let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
-        b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
-        var px = [Float16](repeating: 0, count: h.width * h.height * 4)
-        s.getBytes(&px, bytesPerRow: h.width * 8, from: MTLRegionMake2D(0, 0, h.width, h.height), mipmapLevel: 0)
+        let px = pixels(of: h)
         var tb = 0.0, peak = 0.0
         for i in 0..<(h.width * h.height) { let v = Double(px[i * 4]); if v.isFinite { tb += v; peak = max(peak, v) } }
         let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12   // rad per M
@@ -353,15 +356,15 @@ final class Still {
         }
     }
 
+    /// --sed (the radio view of a --preset): the hot flow's broadband spectrum (KerrPhysics Comptonization): thermal synchrotron and bremsstrahlung, Comptonized by the
+    /// same electrons, from the radio view's own plasma (the preset's, with --ne0/--rhigh/--jet applied), angle-averaged, flat space
     private func printHotFlowSpectrum() {
         guard arguments.contains("--sed"), settings.hot, let n = option("--preset"), let src = Sources.all.first(where: { $0.name == n }) else { return }
-        // the hot flow's broadband spectrum (KerrPhysics Comptonization): thermal synchrotron and bremsstrahlung, Comptonized by the
-        // same electrons, from the radio view's own plasma (the preset's, with --ne0/--rhigh/--jet applied), angle-averaged, flat space
         let d = renderer.disc
         var flow = Comptonization.HotFlow(ne0: settings.ne0, h: settings.hotH, beta0: settings.beta0, rHigh: settings.rHigh, rLow: 1, a: settings.spin, q: settings.charge,
                                           jet: settings.supply > 0 ? 0 : settings.jet * Synchrotron.bzPower(a: settings.spin, q: settings.charge),
                                           hotOut: d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9,
-                                          rMax: ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 60, mSun: settings.hotMass)
+                                          rMax: Env.double("BH_HOTRMAX") ?? 60, mSun: settings.hotMass)
         // --kappa [--kappa-eps ε] [--kappa-rinj r] [--kappa-where all|jet]: κ electrons (Comptonization.Kappa) where 3 < κ ≤ 8
         let kap = arguments.contains("--kappa") || option("--kappa-eps") != nil
         if kap { flow.kappa = Comptonization.KappaModel(eps: number("--kappa-eps", 0), rInj: number("--kappa-rinj", 10), jetOnly: option("--kappa-where") == "jet") }
@@ -369,7 +372,7 @@ final class Still {
         if let v = option("--sedgrid") { let p = v.split(separator: ",").compactMap { Int($0) }; if p.count == 3 { (o.nR, o.nTh, o.nDir) = (p[0], p[1], p[2]) } }   // (nR,nTh,nDir)
         if let v = option("--sedpackets").flatMap(Int.init) { o.packets = v }
         if let v = option("--sedseed").flatMap(UInt64.init) { o.seed = v }
-        o.inclination = src.incl.v
+        o.inclination = src.incl.v; o.printTimings = Env.isSet("BH_CTIME")
         let t0 = Date(), sp = Comptonization.spectrum(flow.medium, o)
         let D = src.distance.v * Sources.parsec, area = 4 * Double.pi * D * D, kev = 1.602_176_634e-9 / Synchrotron.h, tot = sp.total
         print(String(format: "SED of %@'s hot flow (n_e0 %.3g, R_high %.0f, β₀ %.3g, H/r %.2f, jet %.3g, r ≤ %.0f M): midplane τ_es %.2e  (%.1f s)",
@@ -402,17 +405,11 @@ final class Still {
         }
     }
 
+    /// --polstats (the radio view of a --preset): linear polarisation as the EHT measures it (EHT Collaboration 2021, Paper VII): net |m| = |ΣQ + iΣU|/ΣI, and the image average
+    /// ⟨|m|⟩ = Σ|P|/ΣI, the latter also after blurring to 20 µas (their 2017 M87*: |m_net| 1–3.7%, ⟨|m|⟩ 5.7–10.7%)
     private func printPolarisation() {
         guard arguments.contains("--polstats"), settings.hot, let n = option("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr else { return }
-        // linear polarisation as the EHT measures it (EHT Collaboration 2021, Paper VII): net |m| = |ΣQ + iΣU|/ΣI, and the image average
-        // ⟨|m|⟩ = Σ|P|/ΣI, the latter also after blurring to 20 µas (their 2017 M87*: |m_net| 1–3.7%, ⟨|m|⟩ 5.7–10.7%)
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: h.pixelFormat, width: h.width, height: h.height, mipmapped: false)
-        d.storageMode = .shared
-        let s = renderer.dev.makeTexture(descriptor: d)!, cb = renderer.queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
-        b.copy(from: h, to: s); b.endEncoding(); cb.commit(); cb.waitUntilCompleted()
-        let w = h.width, hh = h.height
-        var px = [Float16](repeating: 0, count: w * hh * 4)
-        s.getBytes(&px, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, hh), mipmapLevel: 0)
+        let w = h.width, hh = h.height, px = pixels(of: h)
         var I = [Double](repeating: 0, count: w * hh), Q = I, U = I
         for i in 0..<(w * hh) { let a = Double(px[4 * i]), q = Double(px[4 * i + 1]), u = Double(px[4 * i + 2]); if a.isFinite && q.isFinite && u.isFinite { I[i] = a; Q[i] = q; U[i] = u } }
         func stats(_ I: [Double], _ Q: [Double], _ U: [Double]) -> (Double, Double) {
@@ -429,11 +426,11 @@ final class Still {
             for y in 0..<hh { for x in 0..<w { var v = 0.0; for k in -rad...rad { let yy = y + k; if yy >= 0 && yy < hh { v += ker[k + rad] * t[yy * w + x] } }; o[y * w + x] = v / ks } }
             return o
         }
-        if ProcessInfo.processInfo.environment["BH_HOTCOUNT"] != nil {
+        if Env.isSet("BH_HOTCOUNT") {
             let n = Double(w * hh), on = I.filter { $0 > 0 }.count
             print(String(format: "hotcount: steps %.1f, hot() calls %.1f, entries %.2f a ray (mean over %d px)", I.reduce(0, +) / n, Q.reduce(0, +) / n, U.reduce(0, +) / n, on))
         }
-        let (n0, m0) = stats(I, Q, U), bI = blur(I), bQ = blur(Q), bU = blur(U), (n1, m1) = stats(bI, bQ, bU)
+        let (n0, m0) = stats(I, Q, U), bI = blur(I), bQ = blur(Q), bU = blur(U), (_, m1) = stats(bI, bQ, bU)
         // β₂ (Palumbo, Wong & Prather 2020): the polarisation's m = 2 Fourier mode round the ring, Σ P e^{−2iφ} / Σ I, within 40 µas of
         // the hole, from the 20 µas image. Its phase is unchanged by turning the picture; a mirror flips its sign. χ and φ are both taken
         // anticlockwise from the screen's x axis (the ticks' convention): on the sky both are from north through east, each 90° on,
@@ -465,8 +462,8 @@ final class Still {
             let prof = blurP, k = prof.indices.max { prof[$0] < prof[$1] }!
             var rp = (Double(k) + 0.5) * 0.5   // (refined by a parabola through the peak and its neighbours)
             if k > 0 && k < nb - 1 { let a = prof[k - 1], b = prof[k], c = prof[k + 1], d = a - 2 * b + c; if d < 0 { rp += 0.25 * (a - c) / d } }
-            if ProcessInfo.processInfo.environment["BH_RINGPROF"] != nil { print(String(format: "(peak of the 20 µas image's profile: %.1f µas across)", 2 * rp)) }
-            if ProcessInfo.processInfo.environment["BH_RINGPROF"] != nil {
+            if Env.isSet("BH_RINGPROF") { print(String(format: "(peak of the 20 µas image's profile: %.1f µas across)", 2 * rp)) }
+            if Env.isSet("BH_RINGPROF") {
                 var raw = [Double](repeating: 0, count: nb)
                 for y in 0..<hh { for x in 0..<w { let dx = Double(x) + 0.5 - cx, dy = cy - (Double(y) + 0.5), b = Int((dx * dx + dy * dy).squareRoot() * pixUas / 0.5); if b < nb { raw[b] += I[y * w + x] } } }
                 print("ring profile (r µas: blurred, raw):", stride(from: 0, to: nb, by: 8).map { String(format: "%.0f: %.2f %.2f", Double($0) * 0.5, prof[$0], cnt[$0] > 0 ? raw[$0] / cnt[$0] : 0) }.joined(separator: "  "))

@@ -1,6 +1,6 @@
 // swift-tools-version:6.0
-// The Kerr simulator (physics from the Rust project in ../src) inside the Swift/Metal app of
-// github.com/Niranjan-Nair/totally-accurate-black-hole-simulator (its picture: turbulent gas, ray cache, film look, wallpaper).
+// Black Hole: a Kerr–Newman black hole simulator for macOS (see ../README.md). KerrPhysics is the physics library; BlackHole is the
+// app, the wallpaper and the command line.
 import PackageDescription
 
 let package = Package(
@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [.executable(name: "BlackHole", targets: ["BlackHole"])],
     targets: [
-        // Everything that is plain physics: no Metal, no AppKit. Ported from ../src/*.rs, with the hole's charge added.
+        // Everything that is plain physics: no Metal, no AppKit.
         .target(name: "KerrPhysics", path: "Sources/KerrPhysics",
                 swiftSettings: [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))]),
         .executableTarget(name: "BlackHole", dependencies: ["KerrPhysics"], path: "Sources/BlackHole",

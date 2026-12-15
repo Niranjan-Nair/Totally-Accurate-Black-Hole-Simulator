@@ -146,9 +146,9 @@ final class AppModel: ObservableObject {
         looked = now
         let x = viewport.rates, f: [Fact]
         switch tab {
-        case .hole: f = holeFacts(viewport.r.disc)
-        case .disc: f = flowFacts(viewport.r.disc)
-        case .camera: f = radioFacts(c, viewport.r)
+        case .hole: f = holeFacts(viewport.renderer.disc)
+        case .disc: f = flowFacts(viewport.renderer.disc)
+        case .camera: f = radioFacts(c, viewport.renderer)
         case .render: f = [Fact("Frame rate", String(format: "%.0f per second", x.fps)), Fact("GPU time", String(format: "%.1f ms a frame", x.gpu)), Fact("Gas simulation", String(format: "%.1f ms a frame", x.gas)), Fact("Drawn at", "\(x.w) × \(x.h)")]
         default: f = []
         }

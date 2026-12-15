@@ -1,3 +1,6 @@
+// ─────────────────────────── the rays' paths through the gas ───────────────────────────
+// How a ray's path is kept (as cubic pieces, in the ray cache), and how the gas along it is lit: radiative transfer, the turbulence
+// finer than the gas map, the corona's light. Used by tracing (08-trace) and by shading.
 struct Path { float3 xa, xb, pa, pb; float len, fa, fb, ta, tb; };   // fa, fb: ln of the beam's width at either end, next to what it would be in flat space
 // (8 bits each, in steps of 5%: the same at the end of one piece and the start of the next, as both are the same number)
 static inline uint packFoot(float f) { return uint(clamp((f + 4.0) * (255.0 / 12.0) + 0.5, 0.0, 255.0)); }

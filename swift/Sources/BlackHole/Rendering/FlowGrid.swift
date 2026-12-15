@@ -13,7 +13,7 @@ final class FlowGrid {
     static var seedNoise = 0.1     // the starting disc's random ripples in Σ
     static let reach = 60.0        // M: the furthest the grid goes (a bigger disc has the flow's structure inside that, fading out past it)
     let tex: [MTLTexture], spare: [MTLTexture]   // (spare: the outer rings' step, when the inner ones step more often)
-    static var subcycle = ProcessInfo.processInfo.environment["BH_NOSUB"] == nil
+    static var subcycle = !Env.isSet("BH_NOSUB")
     private(set) var split = (j: 0, k: 1)   // the inner rings, below j, step k times for each of the outer rings' steps
     private(set) var cur = 0, time = 0.0
     var dirty = true, debt = 12.0   // (12 M to stir up turbulence before the first picture)

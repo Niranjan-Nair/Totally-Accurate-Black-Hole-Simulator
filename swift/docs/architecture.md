@@ -1,0 +1,62 @@
+# Architecture
+
+The package has two modules and one test target:
+
+- **KerrPhysics** (`Sources/KerrPhysics`): the physics, as plain Swift in double precision. No Metal, no AppKit, no global state.
+  Everything here is a pure function of its arguments and is unit tested (`Tests/KerrPhysicsTests`). Compiled with `-Ounchecked`
+  in release builds, so array bounds must be checked explicitly.
+- **BlackHole** (`Sources/BlackHole`): the app, the wallpaper and the command line. It decides what to show, keeps the GPU busy, and
+  calls KerrPhysics for anything physical that isn't per pixel.
+
+## BlackHole, folder by folder
+
+| Folder | What it holds | Depends on |
+|---|---|---|
+| `Settings/` | `Settings` (the hole, disc and picture), presets, `Preferences` and what is saved on disk, `.blackhole` files, fixed `Tuning` | KerrPhysics |
+| `Simulation/` | spacetime on the CPU (`Spacetime.swift`), the camera's `Flight`, the `Disc`'s temperature tables, the apple, the 3-D gas | Settings |
+| `Rendering/` | `Renderer` (GPU stages), `RayCache`, `FlowGrid` (the 2-D gas), `Viewport` (the live picture), noise fields | Simulation, Settings |
+| `Resources/Shaders/` | the Metal code, in thirteen files joined in name order | |
+| `App/` | the window, toolbar, inspector, readouts, desktop still and the wallpaper app | everything above |
+| `CommandLine/` | stills, reports and measurements | everything above |
+| `main.swift` | reads the command line, then runs a report, a still, the app or the wallpaper | |
+
+`settings` and `preferences` (in `Settings/Saved.swift`) are the values in effect while the program runs; only the main thread
+touches them. Changing them goes through `Renderer.apply`, which compiles new shader constants if it has to.
+
+## How a frame is made
+
+The renderer splits the work by how often it has to be done:
+
+1. **Settings change** (`Renderer.apply`): the disc's tables and the shader constants (spin, charge, radii, …) are worked out on the
+   CPU and compiled into the kernels as Metal function constants, so the GPU code is specialised to the hole being shown.
+2. **Every frame, the gas**: the 2-D flow is stepped (`FlowGrid.step`, `01-flow.metal`); then `Renderer.bake` makes the gas map from
+   it and from the turbulence noise (`02-disc.metal`: `bakeRings`, `bakeSwell`, `bakeGas`), and the corona's light reaching the gas (`05-corona.metal`: `bakeLight`).
+3. **When the camera moves, the rays** (`Renderer.trace`, `08-trace.metal`): each pixel's ray is followed back from the camera along
+   its geodesic (`03-rays.metal`). Where it crosses the gas, its path is kept as cubic pieces in the `RayCache` (`07-ray-paths.metal`); the light from
+   beyond the gas is kept with it. While the camera moves, `Viewport` traces at whatever resolution fits the GPU budget; when it
+   stops, a full-resolution set is traced a strip at a time.
+4. **Every frame, the light** (`Renderer.shade`): the kept paths are marched through the gas as it is now (radiative transfer in a
+   grey atmosphere), the sky is put behind them (`09-sky.metal`), and the picture is finished: exposure, glare and the film look
+   (`10-picture.metal`, `12-film.metal`), then scaled to the window.
+
+In the radio view, rays are traced by `traceHot` instead, which integrates the hot flow's synchrotron emission and polarisation
+along each ray (`04-hot-flow.metal`). Apples (`11-apple.metal`) are drawn into the pixels whose beams they may cross.
+
+## Where to change what
+
+- A setting: add it to `Settings` with a default and a comment giving its units; `sane` keeps it within range; the inspector's row
+  is in `App/Inspector.swift`. Saved files and `.blackhole` files pick it up by name.
+- Physics that isn't per pixel: KerrPhysics, with a test against a published value or an exact solution.
+- Physics per pixel: the shader file for that stage; if a formula also exists in KerrPhysics, the two must agree (see
+  `ShaderPortTests` and `ComptonizationTests.testHotFlowIsTheShaders`).
+- `Uniforms` (Swift) and `struct Uniforms` (`00-common.metal`) must keep the same layout.
+- A measurement or check: a `--flag` in `CommandLine/Still.swift` or `Reports.swift`, listed in [command-line.md](command-line.md).
+
+## Conventions
+
+- Lengths and times are in units of the hole's mass M (G = c = 1) unless a name or comment says otherwise.
+- Physics names follow the papers they come from: `r`, `a` (spin), `q` (charge), `RH` (horizon), `RIN` (inner edge), `Σ`, `β`.
+  Upper-case names in `Disc` and in the shaders' constants are the same quantities on both sides of the CPU/GPU boundary.
+- Every model cites its source next to the code.
+- Settings files are JSON keyed by property name: renaming a stored property of `Settings`, `Preferences` or `Saved` breaks
+  everyone's saved settings and `.blackhole` files.

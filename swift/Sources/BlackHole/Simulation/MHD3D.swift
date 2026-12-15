@@ -218,7 +218,7 @@ final class MHDBox {
     static func turbulence(dev: MTLDevice, orbits: Double) {
         let n = (32, 128, 32), vA = (2.0 / 400.0).squareRoot()
         guard let box = try? MHDBox(dev: dev, n: n, L: (1, 4, 1)) else { print("mriturb: could not build"); return }
-        if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { box.vAmax = v }
+        if let v = Env.double("BH_VAMAX") { box.vAmax = v }
         var seed: UInt64 = 12345
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
         let c = box.cells

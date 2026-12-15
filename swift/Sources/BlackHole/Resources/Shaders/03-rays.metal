@@ -1,4 +1,4 @@
-// ─────────────────────────── light ───────────────────────────
+// ─────────────────────────── light rays: their geodesics, the beam a pixel sees, the gas's shift ───────────────────────────
 struct Geo { float3 v, a; float r, dt; };   // dt: dt/dλ, the coordinate time (negative going back along the ray)
 // null geodesics of H = ½ g^μν p_μ p_ν in ingoing Kerr–Schild coordinates: v = dx/dλ, a = dp/dλ
 static inline Geo geo(float3 x, float3 p, float pt) {

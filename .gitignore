@@ -1,4 +1,4 @@
-# built apps (made by app/build.sh)
+# built apps (made by swift/build.sh)
 *.app/
 .DS_Store
 swift/.build/

@@ -13,9 +13,9 @@ final class MHDDisc {
     struct D { var n: SIMD4<Int32>; var g: SIMD4<Float>; var dt: Float, cs: Float, ch: Float, alpha: Float; var stage: Int32, va2: Float, bz0: Float, zone: Float; var fargo: Float = 0, pad0: Float = 0, pad1: Float = 0, pad2: Float = 0 }
     let queue: MTLCommandQueue, rowMeanK: MTLComputePipelineState, mapK: MTLComputePipelineState, means: MTLBuffer, step: MTLComputePipelineState, shift: MTLComputePipelineState, rateK: MTLComputePipelineState, best: MTLBuffer
     var lastRate = 0.0, wall = 0.0, gpu = 0.0, stepTime = 0.0, inFlight = false, lastMs = 0.0, lastK = 10   // lastMs: the latest batch's GPU time (the app's frame budget counts it)
-    static let cpuRate = ProcessInfo.processInfo.environment["BH_CPURATE"] != nil
-    static let hlldOn = ProcessInfo.processInfo.environment["BH_HLLD"] != nil   // (the Riemann solver: HLLD, or Rusanov)
-    var fargo = ProcessInfo.processInfo.environment["BH_NOFARGO"] == nil
+    static let cpuRate = Env.isSet("BH_CPURATE")
+    static let hlldOn = Env.isSet("BH_HLLD")   // (the Riemann solver: HLLD, or Rusanov)
+    var fargo = !Env.isSet("BH_NOFARGO")
     var strat = false   // vertical gravity (a stratified disc)
     var thick = false   // the radio view's thick flow (forApp), not the thin ring
     var steady = false  // (stratified) the steady accretion disc's profile, ρ₀ ∝ r^−3, not a flat one (step 32)
@@ -301,9 +301,9 @@ final class MHDDisc {
     static let stateVersion = 50
     var saved = false
     var stateURL: URL? {
-        guard ProcessInfo.processInfo.environment["BH_NOSTATE"] == nil,
+        guard !Env.isSet("BH_NOSTATE"),
               let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Black Hole") else { return nil }
-        let beta = ProcessInfo.processInfo.environment["BH_THICKBETA"].map { "-b\($0)" } ?? ""   // (a ring started with another field is another ring)
+        let beta = Env.string("BH_THICKBETA").map { "-b\($0)" } ?? ""   // (a ring started with another field is another ring)
         return dir.appendingPathComponent("gas3d-\(thick ? "thick" : "thin")\(thick ? beta : "")-\(n.0)x\(n.1)x\(n.2)-v\(MHDDisc.stateVersion).bin")
     }
     func saveState() {
@@ -341,7 +341,7 @@ final class MHDDisc {
     /// count steps of dt, then (unless BH_CPURATE) the GPU's scan for the next step's rate into `best`
     // the step kernels' threadgroup (BH_TG "x,y,z" to try others; x runs along r, the cells' fastest index)
     static let group: MTLSize = {
-        let v = ProcessInfo.processInfo.environment["BH_TG"]?.split(separator: ",").compactMap { Int($0) } ?? []
+        let v = Env.string("BH_TG")?.split(separator: ",").compactMap { Int($0) } ?? []
         return v.count == 3 ? MTLSize(width: v[0], height: v[1], depth: v[2]) : MTLSize(width: 8, height: 8, depth: 4)
     }()
     func encode(_ e: MTLComputeCommandEncoder, count: Int, dt: Double, cfl: Double, hmin: Double) {
@@ -416,7 +416,7 @@ final class MHDDisc {
         let end = t + span, hmin = min(dr, r0 * dphi, dz)
         while t < end - 1e-9 {
             let rate = MHDDisc.cpuRate || lastRate == 0 ? maxRate() : lastRate
-            if ProcessInfo.processInfo.environment["BH_DBG"] != nil {
+            if Env.isSet("BH_DBG") {
                 let u = cells; var best = [Float](repeating: 0, count: 8), wh = [(Int, Int, Int)](repeating: (0, 0, 0), count: 8)
                 for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let c = u[(k * n.1 + j) * n.0 + i]
                     for m in 0..<8 { var v = abs(c[m]); if m == 2 { v = abs(c[2] / c[0] - Float(r(i) * MHDDisc.omega(r(i)))) }; if m == 0 { v = abs(c[0] - 1) }
@@ -426,7 +426,7 @@ final class MHDDisc {
             guard rate.isFinite, rate > 0 else { print(String(format: "mridisc: the gas went bad at t = %.1f (after %d steps)", t, steps)); t = .infinity; return }
             let dt0 = cfl / rate, left = end - t, k = max(Int((left / dt0).rounded(.up)), 1), dt = left / Double(k)
             let cb = queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
-            encode(e, count: min(k, ProcessInfo.processInfo.environment["BH_CHUNK"].flatMap(Int.init) ?? 10), dt: dt, cfl: cfl, hmin: hmin)   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
+            encode(e, count: min(k, Env.int("BH_CHUNK") ?? 10), dt: dt, cfl: cfl, hmin: hmin)   // (the step rechecked every 10: as the MRI saturates the speeds jump ~10% within 20 steps)
             let w0 = Date()
             e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
             wall += Date().timeIntervalSince(w0)
@@ -446,12 +446,12 @@ final class MHDDisc {
     /// the height, 32 cells), velocity noise of 10⁻⁶ c_s. The MRI's growth in
     /// B_r at r = 10 against Balbus & Hawley's rate for this gravity's shear, q = −dlnΩ/dlnr = 1/2 + r/(r − 2) = 1.75 there
     static func test(dev: MTLDevice) {
-        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = ProcessInfo.processInfo.environment["BH_DISCVA"].flatMap(Double.init).map { $0 * cs } ?? 0.158 * cs, q = 0.5 + rT / (rT - 2)
+        let rT = 10.0, om = omega(rT), cs = 0.1 * rT * om, Lz = cs / om, vA = Env.double("BH_DISCVA").map { $0 * cs } ?? 0.158 * cs, q = 0.5 + rT / (rT - 2)
         let n = (96, 64, 32)
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { print("mridisc: could not build"); return }
         var seed: UInt64 = 99
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        disc.bz0 = vA; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
+        disc.bz0 = vA; if let z = Env.double("BH_ZONE") { disc.zone = z }
         let u = disc.cells, eps = 1e-4 * cs, kz = 2 * Double.pi / Lz   // (well above float32's rounding of B_z, ~10⁻⁷ of it)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let r = disc.r(i)
@@ -498,22 +498,22 @@ final class MHDDisc {
     static func turbulence(dev: MTLDevice, orbits: Double) {
         // (BH_STRAT: vertical gravity, ±2H high, as Davis, Stone & Pessah 2010 (periodic in z); 64 heights unless BH_GRID says)
         // (BH_THICK h: a thick flow, H/r = h at r = 10, stratified, the full gravity; as for the hot flows of the radio view)
-        let thick = ProcessInfo.processInfo.environment["BH_THICK"].flatMap(Double.init)
-        let strat = ProcessInfo.processInfo.environment["BH_STRAT"] != nil || thick != nil
+        let thick = Env.double("BH_THICK")
+        let strat = Env.isSet("BH_STRAT") || thick != nil
         let rT = 10.0, om = omega(rT), cs = (thick ?? 0.1) * rT * om, Lz = (strat ? 4 : 1) * cs / om
-        let beta = ProcessInfo.processInfo.environment["BH_BETA"].flatMap(Double.init) ?? 80, vA = (2 / beta).squareRoot() * cs   // (β = 2c_s²/v_A²; 80 by default)
+        let beta = Env.double("BH_BETA") ?? 80, vA = (2 / beta).squareRoot() * cs   // (β = 2c_s²/v_A²; 80 by default)
         // (BH_GRID "nr,nφ,nz": the cells' shape; the default, 96 × 64 × 32, is H/8 × ~H/4 × H/32 at r = 10)
         // (BH_WEDGE: how much of the orbit, in quarters (1 by default); the cells around it scale with it, so their shape stays)
-        let wq = ProcessInfo.processInfo.environment["BH_WEDGE"].flatMap(Int.init) ?? 1
-        let g = (ProcessInfo.processInfo.environment["BH_GRID"] ?? (strat ? "96,64,64" : "96,64,32")).split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
+        let wq = Env.int("BH_WEDGE") ?? 1
+        let g = (Env.string("BH_GRID") ?? (strat ? "96,64,64" : "96,64,32")).split(separator: ",").compactMap { Int($0) }, n = (g[0], g[1] * wq, g[2])
         print("mridiscturb: grid \(n.0) × \(n.1) × \(n.2), β = \(beta)")
-        guard let disc = try? MHDDisc(dev: dev, n: n, r: (ProcessInfo.processInfo.environment["BH_RIN"].flatMap(Double.init) ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
-        let steady = strat && ProcessInfo.processInfo.environment["BH_STEADY"] != nil
-        if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { disc.vAmax = v }
-        disc.bz0 = vA; disc.strat = strat; disc.steady = steady; if let z = ProcessInfo.processInfo.environment["BH_ZONE"].flatMap(Double.init) { disc.zone = z }
+        guard let disc = try? MHDDisc(dev: dev, n: n, r: (Env.double("BH_RIN") ?? 6, 18), wedge: Double.pi / 2 * Double(wq), Lz: Lz, cs: cs) else { return }
+        let steady = strat && Env.isSet("BH_STEADY")
+        if let v = Env.double("BH_VAMAX") { disc.vAmax = v }
+        disc.bz0 = vA; disc.strat = strat; disc.steady = steady; if let z = Env.double("BH_ZONE") { disc.zone = z }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-3) * cs)
+        let u = disc.cells, eps = Float((Env.double("BH_SEED") ?? 1e-3) * cs)
         func zc(_ k: Int) -> Double { (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz }
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let r = disc.r(i), z = zc(k), d = (steady ? pow(r / 10, -3) : 1) * (strat ? exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs)) : 1)
@@ -548,7 +548,7 @@ final class MHDDisc {
             }
             let o = disc.t / orbit
             if mass0 == 0 { mass0 = now[1][2] }
-            if ProcessInfo.processInfo.environment["BH_MASSPROF"] != nil, Int((o * 8).rounded()) % 32 == 0 || prof0.isEmpty {
+            if Env.isSet("BH_MASSPROF"), Int((o * 8).rounded()) % 32 == 0 || prof0.isEmpty {
                 // (the gas mass by radius, each bin over its own at the start, and the whole ring's: where the gas goes)
                 let edges = [6.0, 7.0, 7.5, 9.5, 12, 15.5, 17, 18.01]; var m = [Double](repeating: 0, count: edges.count - 1)
                 for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 { let r = disc.r(i); if let b = (0..<m.count).first(where: { r >= edges[$0] && r < edges[$0 + 1] }) { m[b] += Double(c[(k * n.1 + j) * n.0 + i][0]) * r } } } }
@@ -559,7 +559,7 @@ final class MHDDisc {
                 print(String(format: "  %5.1f    %7.4f %7.4f %7.4f        %7.4f %7.4f %7.4f     mass %.2f  β %.1f  ⟨B_z⟩ %.2f", o, now[0][0] / now[0][2], now[1][0] / now[1][2], now[2][0] / now[2][2],
                              now[0][1] / now[0][2], now[1][1] / now[1][2], now[2][1] / now[2][2], now[1][2] / mass0, now[1][2] / max(now[1][3], 1e-30), bzSum / max(cnt, 1) / vA))
             }
-            if o > ProcessInfo.processInfo.environment["BH_AVGFROM"].flatMap(Double.init) ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] }; strictSum[b] += strict[b] }; samples += 1 }
+            if o > Env.double("BH_AVGFROM") ?? 3 { for b in 0..<3 { for m in 0..<4 { sums[b][m] += now[b][m] }; strictSum[b] += strict[b] }; samples += 1 }
         }
         guard samples > 0 else { return }
         print("mridiscturb: Maxwell/Reynolds with ρ δv_r δv_φ (both means out):", (0..<3).map { String(format: "%.1f", sums[$0][0] / max(strictSum[$0], 1e-30)) }.joined(separator: ", "))
@@ -596,7 +596,7 @@ final class MHDDisc {
     static func ticks(dev: MTLDevice) {
         // (the app's own ring, MHDDisc.forApp: stratified unless BH_DEEPFLAT; advanced 4 orbits first, so past its growth)
         let om = omega(10.0)
-        guard let disc = forApp(dev: dev, thick: ProcessInfo.processInfo.environment["BH_THICKTICK"] != nil) else { return }   // (BH_THICKTICK: the radio view's thick ring)
+        guard let disc = forApp(dev: dev, thick: Env.isSet("BH_THICKTICK")) else { return }   // (BH_THICKTICK: the radio view's thick ring)
         let s0 = disc.steps
         disc.advance(by: 4 * 2 * Double.pi / om)
         do {   // what sets the step: the largest Courant rate in each direction, and which speed it comes from (in units of c_s)
@@ -610,7 +610,7 @@ final class MHDDisc {
             } } }
             for (a, nm) in ["r", "φ", "z"].enumerated() { print(String(format: "mriticks: fastest %@ rate %.3g (%@)", nm, best[a].0, best[a].1)) }
         }
-        let budget = (ProcessInfo.processInfo.environment["BH_BUDGET"].flatMap(Double.init) ?? 4) / 1000
+        let budget = (Env.double("BH_BUDGET") ?? 4) / 1000
         let t0 = disc.t, g0 = disc.gpu, w0 = Date(), st0 = disc.steps; var frames = 0, queued = 0
         _ = s0
         while Date().timeIntervalSince(w0) < 10 {
@@ -634,20 +634,20 @@ final class MHDDisc {
         // stratified (vertical gravity, ±2H, 32 heights: 8 per H; step 25), unless BH_DEEPFLAT: the unstratified slab, 16 heights.
         // thick (step 34, for the radio view's hot flow): H/r = 0.2 at r = 10, β = 1600, 64 heights (16 per H): step 30's thick flow,
         // whose turbulence lasts, where β = 80 or 400 decays
-        let flat = !thick && ProcessInfo.processInfo.environment["BH_DEEPFLAT"] != nil
+        let flat = !thick && Env.isSet("BH_DEEPFLAT")
         let rT = 10.0, om = omega(rT), h = thick ? 0.2 : 0.1, cs = h * rT * om, Lz = (flat ? 1 : 4) * cs / om
-        let beta0 = thick ? (ProcessInfo.processInfo.environment["BH_THICKBETA"].flatMap(Double.init) ?? 1600) : 400   // (BH_THICKBETA: the thick ring's start)
+        let beta0 = thick ? (Env.double("BH_THICKBETA") ?? 1600) : 400   // (BH_THICKBETA: the thick ring's start)
         let vA = (2.0 / beta0).squareRoot() * cs   /* β = 400 at the start (step 31): β = 80 blew out 80% of the ring in its first burst */
-        let n = (96, 64, ProcessInfo.processInfo.environment["BH_DEEPNZ"].flatMap(Int.init) ?? (flat ? 16 : thick ? 64 : 32))
+        let n = (96, 64, Env.int("BH_DEEPNZ") ?? (flat ? 16 : thick ? 64 : 32))
         guard let disc = try? MHDDisc(dev: dev, n: n, r: (6, 18), wedge: Double.pi / 2, Lz: Lz, cs: cs) else { return nil }
         disc.bz0 = vA; disc.strat = !flat; disc.thick = thick
         // (the Alfvén-speed ceiling, 3 c_s rather than 10 (step 33): the thin corona above the inner edge, where it binds, set the
         // step; at 3 the ring takes half the steps for the same orbits, its stresses within run-to-run scatter)
         disc.vAmax = 3
-        if let v = ProcessInfo.processInfo.environment["BH_VAMAX"].flatMap(Double.init) { disc.vAmax = v }
+        if let v = Env.double("BH_VAMAX") { disc.vAmax = v }
         var seed: UInt64 = 5
         func rnd() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(Double(seed >> 11) / Double(1 << 53)) - 0.5 }
-        let u = disc.cells, eps = Float((ProcessInfo.processInfo.environment["BH_SEED"].flatMap(Double.init) ?? 1e-2) * cs)   // (1% of c_s: still linear)
+        let u = disc.cells, eps = Float((Env.double("BH_SEED") ?? 1e-2) * cs)   // (1% of c_s: still linear)
         for k in 0..<n.2 { for j in 0..<n.1 { for i in 0..<n.0 {
             let r = disc.r(i), z = (Double(k) + 0.5) * Lz / Double(n.2) - 0.5 * Lz, d = flat ? 1 : exp(-(1 / (r - 2) - 1 / ((r * r + z * z).squareRoot() - 2)) / (cs * cs))
             u[(k * n.1 + j) * n.0 + i] = SIMD8<Float>(Float(d), Float(d) * eps * rnd(), Float(d * r * omega(r)) + Float(d) * eps * rnd(), Float(d) * eps * rnd(), 0, 0, Float(vA), 0)

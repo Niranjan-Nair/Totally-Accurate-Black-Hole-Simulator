@@ -43,7 +43,7 @@ struct Saved: Codable, Equatable {
     var wallpaper: Wallpaper { wallpapers.first { $0.id == current } ?? wallpapers.first ?? Wallpaper("Default", Flight()) }
 
     /// (BH_HOME: another folder, so that test runs can neither read nor overwrite the real settings)
-    static let folder = ProcessInfo.processInfo.environment["BH_HOME"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Black Hole")
+    static let folder = Env.string("BH_HOME").map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Black Hole")
     static let file = folder.appendingPathComponent("settings.json"), changed = Notification.Name("local.blackhole.changed")
 
     /// What is on disk, over the defaults, so that settings added later don't invalidate an older file.

@@ -1,0 +1,83 @@
+# Black Hole
+
+A black hole simulator for macOS, ray traced in real time on the GPU. It shows a spinning, possibly charged (Kerr–Newman) black hole
+with its accretion disc, jets and the real night sky behind it, and works out what you would see and feel from anywhere around it:
+flying by, falling in, or watching an apple fall. The same picture can run as a live desktop wallpaper.
+
+The physics comes first. Light follows exact null geodesics; the disc's temperature, the gas supply's effect on the flow, the jets'
+power, the corona's X-rays and the radio view of M87* and Sgr A* all come from published models, each checked against its source in
+the tests. Where something is approximated or left out, the code says so.
+
+## What it shows
+
+- **Spacetime**: Kerr–Newman geodesics in Kerr–Schild coordinates (RK4 on the GPU), checked against the exact critical curve;
+  light-travel delays, aberration and the Doppler and gravitational shifts of every colour.
+- **The disc**: Novikov–Thorne temperatures with a torque at the inner edge, plunging gas, returning radiation and colour correction;
+  a turbulent, magnetised gas flow simulated on the GPU (2-D MHD), with an optional 3-D MHD simulation of the inner disc.
+- **What the gas supply makes of it**: thin disc, hot flow or both, its luminosity, thickness and winds; jets from the spin and the
+  magnetic flux (Blandford–Znajek); the corona's spectrum and its flicker.
+- **The radio view**: the hot flow at 230 GHz with polarisation and Faraday rotation, for comparison with the Event Horizon Telescope.
+- **The sky**: 112,787 stars from the HYG catalogue and a Milky Way panorama, lensed and shifted.
+- **The viewer**: free flight near light speed, free fall through the horizon, a slingshot round the hole; time dilation and tides.
+- **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3 and 3C 273 as measured; a template quasar; Interstellar's Gargantua.
+
+## Build and run
+
+Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
+
+    ./build.sh          # builds "Black Hole.app" and "Black Hole Wallpaper.app" in swift/
+    swift test          # the physics tests
+    open "Black Hole.app"
+
+## Using the app
+
+| Key | Does |
+|---|---|
+| W A S D, arrows, drag | fly, look around (Shift: faster) |
+| Space | pause the disc |
+| F | fall in |
+| G | slingshot round the hole |
+| Q | drop an apple from where you are |
+| R | reset the view |
+| I, H, ? | show the inspector, the readout, the list of shortcuts |
+| ⌘O, ⌘E | open or export a black hole (`.blackhole` file) |
+
+Every setting is in the inspector beside the picture. Views can be saved as wallpapers and shown behind the desktop icons by
+Black Hole Wallpaper, which pauses on battery and while the app is in use.
+
+## Stills and measurements from the command line
+
+    .build/release/BlackHole --render out.png --size 1200x700 --gargantua
+    .build/release/BlackHole --render out.png --preset "M87*" --flux --polstats
+    .build/release/BlackHole --render out.png --look '{"spin": -0.9, "charge": 0.3}' --dist 40 --tilt 0.1
+
+`--look` takes JSON with the names in `Settings.swift`. The options, and the measurements a still can print (flux, polarisation,
+spectra, the gas's statistics), are listed in [`swift/docs/command-line.md`](swift/docs/command-line.md).
+
+## The code
+
+    swift/
+      Sources/KerrPhysics/      the physics, as a library: no Metal, no AppKit. Tested by Tests/KerrPhysicsTests
+      Sources/BlackHole/
+        App/                    the window, inspector, toolbar, readouts, wallpaper app
+        CommandLine/            stills, reports and research measurements
+        Rendering/              the GPU renderer, ray cache, gas flow grid, live viewport
+        Resources/Shaders/      the Metal shaders, joined in name order when compiled
+        Settings/               settings, presets, saved state, .blackhole files
+        Simulation/             spacetime, the camera's flight, the disc, the apple, the 3-D gas
+      docs/                     architecture, command line, file format, physics sources, research logs
+      scripts/regression.sh     renders a reference set with two builds and compares them byte for byte
+
+[`swift/docs/architecture.md`](swift/docs/architecture.md) explains how a frame is made and where each part lives.
+Contributors (people and coding agents) should read [`AGENTS.md`](AGENTS.md) first.
+
+## Credits
+
+The picture's renderer (path caching, turbulence, film look, wallpaper) comes from
+[totally-accurate-black-hole-simulator](https://github.com/Niranjan-Nair/totally-accurate-black-hole-simulator); the physics
+library is a Swift port of an earlier Rust simulator by the same author, with charge added throughout. Published sources for each
+model are cited in the code next to where they are used, and collected in [`swift/docs/physics.md`](swift/docs/physics.md).
+
+## License
+
+No license has been chosen yet. Until one is added, all rights are reserved.

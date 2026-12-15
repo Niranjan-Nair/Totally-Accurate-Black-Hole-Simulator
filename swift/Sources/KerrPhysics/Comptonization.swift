@@ -315,6 +315,8 @@ public enum Comptonization {
         public var nMu = 8, nB = 96, nPsi = 48
         /// Degrees from the axis: also the light seen from there (Spectrum.seen)
         public var inclination: Double? = nil
+        /// Print how long each part of the solve took
+        public var printTimings = false
         public init() {}
     }
 
@@ -482,7 +484,7 @@ public enum Comptonization {
         let r0 = max(m.rIn * 1.01, m.minStep), lr = log(m.rOut / r0), L = m.lengthCm
         var total = Spectrum()
         let lock = NSLock()
-        let tS0 = Date(); let timing = ProcessInfo.processInfo.environment["BH_CTIME"] != nil
+        let tS0 = Date(), timing = o.printTimings
         // 1. the unscattered light: rays toward an observer along n = (sin i, 0, cos i), from the far side of the medium
         var mus = (0..<o.nMu).map { (Double($0) + 0.5) / Double(o.nMu) }
         if let inc = o.inclination { mus.append(cos(inc * Double.pi / 180)) }

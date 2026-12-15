@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         chrome = Chrome(model, viewport, window, root)
         // BH_STATS=1: print the frame statistics once a second (to measure the app itself); BH_TURN=1 also keeps the camera turning,
         // so that every frame traces its rays again, as in flight
-        let env = ProcessInfo.processInfo.environment, logStats = env["BH_STATS"] != nil, turning = env["BH_TURN"] != nil
+        let logStats = Env.isSet("BH_STATS"), turning = Env.isSet("BH_TURN")
         var logged = Date()
         viewport.input = { [unowned self] in var i = view.input(); if turning { i.yaw += 0.5 }; return i }
         viewport.onFrame = { [unowned self] in

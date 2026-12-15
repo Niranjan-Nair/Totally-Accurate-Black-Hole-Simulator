@@ -161,18 +161,18 @@ final class Renderer {
             catch { lock.withLock { failed = error } }
         }
         if let e = failed { throw e }
-        if ProcessInfo.processInfo.environment["BH_PSO"] != nil { for (k, p) in out.sorted(by: { $0.key < $1.key }) { print(k, p.maxTotalThreadsPerThreadgroup, p.threadExecutionWidth, p.staticThreadgroupMemoryLength) } }
+        if Env.isSet("BH_PSO") { for (k, p) in out.sorted(by: { $0.key < $1.key }) { print(k, p.maxTotalThreadsPerThreadgroup, p.threadExecutionWidth, p.staticThreadgroupMemoryLength) } }
         return out
     }
 
     static var tiled = true
-    static var staleSign = Double(ProcessInfo.processInfo.environment["BH_STALESIGN"] ?? "-1") ?? 1
+    static var staleSign = Double(Env.string("BH_STALESIGN") ?? "-1") ?? 1
     static var reuse = !CommandLine.arguments.contains("--noreuse")
     private var reused = false, bakedShape: [UInt8] = []
     private(set) var mapTime: Float = 0
     static var columns = !CommandLine.arguments.contains("--nocolumns")   // bakeGasCol: a thread a column of the gas map
-    static let verbose = ProcessInfo.processInfo.environment["BH_STATS"] != nil
-    static let fpsLog = ProcessInfo.processInfo.environment["BH_FPSLOG"] != nil
+    static let verbose = Env.isSet("BH_STATS")
+    static let fpsLog = Env.isSet("BH_FPSLOG")
     /// Keep the fine turbulence's field block-compressed (BC4: 4 bits a texel, half of r8). Reading it was most of the shading's time,
     /// and that time is in fetching it from memory: half the bytes, half the misses. The field is noise, and BC4's eight levels per
     /// 4 × 4 block leave an error of ~1/30 of its range, below what a sample of it adds to a pixel.
@@ -315,7 +315,7 @@ final class Renderer {
             "BIG": 1.05 * (1 - settings.grain), "SMALL": 1.05 * settings.grain,
             "WISP": settings.fray, "FLOW": settings.flow, "SWELL": settings.swell, "RIM": settings.ragged, "GLARE": settings.glare, "FLARE": settings.flare, "CORONA": settings.supply > 0 ? Accretion.coronaHeating(eddington: settings.light) : 0.8 * settings.shadows, "SKY": settings.sky, "TAUP": Tuning.plungeOpacity, "RESC": max(Tuning.escapeRadius, 1.3 * settings.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Tuning.stepPerDistance, "STEPMAX": Tuning.longestStep,
-            "HOT": settings.hot ? 1 : 0, "SHEATHW": ProcessInfo.processInfo.environment["BH_SHEATHW"].flatMap(Double.init) ?? 5, "SIGCUT": ProcessInfo.processInfo.environment["BH_SIGCUT"].flatMap(Double.init) ?? 0, "SHEATHZ": ProcessInfo.processInfo.environment["BH_SHEATHZ"].flatMap(Double.init) ?? 0, "HOTSTEP": ProcessInfo.processInfo.environment["BH_HOTSTEP"].flatMap(Double.init) ?? 0.1, "HOTRMIN": ProcessInfo.processInfo.environment["BH_HOTRMIN"].flatMap(Double.init) ?? 0, "HOTRMAX": ProcessInfo.processInfo.environment["BH_HOTRMAX"].flatMap(Double.init) ?? 30, "NOHOT": ProcessInfo.processInfo.environment["BH_NOHOT"] == nil ? 0 : 1, "HOTCOUNT": ProcessInfo.processInfo.environment["BH_HOTCOUNT"] == nil ? 0 : 1, "FARADAY": ProcessInfo.processInfo.environment["BH_NOFARADAY"] == nil ? 1 : 0, "MAGNET": settings.magnet > 0 ? 1 : 0, "DEEP": settings.deep ? 1 : 0, "LINES": settings.magnet > 0 && settings.fieldLines ? 1 : 0, "NU": settings.nu, "NE0": settings.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": settings.hotH, "BETA0": settings.beta0, "RHIGH": settings.rHigh, "RLOW": 1,
+            "HOT": settings.hot ? 1 : 0, "SHEATHW": Env.double("BH_SHEATHW") ?? 5, "SIGCUT": Env.double("BH_SIGCUT") ?? 0, "SHEATHZ": Env.double("BH_SHEATHZ") ?? 0, "HOTSTEP": Env.double("BH_HOTSTEP") ?? 0.1, "HOTRMIN": Env.double("BH_HOTRMIN") ?? 0, "HOTRMAX": Env.double("BH_HOTRMAX") ?? 30, "NOHOT": !Env.isSet("BH_NOHOT") ? 0 : 1, "HOTCOUNT": !Env.isSet("BH_HOTCOUNT") ? 0 : 1, "FARADAY": !Env.isSet("BH_NOFARADAY") ? 1 : 0, "MAGNET": settings.magnet > 0 ? 1 : 0, "DEEP": settings.deep ? 1 : 0, "LINES": settings.magnet > 0 && settings.fieldLines ? 1 : 0, "NU": settings.nu, "NE0": settings.ne0, "HOTOUT": d.state.map { $0.hotFlow || !$0.thinDisc ? d.RTR : 0 } ?? 1e9, "HOTH": settings.hotH, "BETA0": settings.beta0, "RHIGH": settings.rHigh, "RLOW": 1,
             "JET": settings.supply > 0 ? 0 : settings.jet * Synchrotron.bzPower(a: settings.spin, q: settings.charge), "RG": Synchrotron.rgSun * settings.hotMass, "OMH": Kerr.horizonOmega(a: settings.spin, q: settings.charge),
             "JETON": jet.x > 0 ? 1 : 0, "RJET": Pr > 0 ? 1 : 0, "LNJ0": radio.lnJ, "LNB0": radio.lnB, "LNCJ": log(Jet.cj), "LNCA": log(Jet.ca), "JETX": jet.x, "JETY": jet.y, "JETZ": jet.z, "OMF": Jet.fieldOmega(a: settings.spin, q: settings.charge), "GMAX": Jet.gammaMax, "JZ0": Jet.zFrom, "JZ1": Jet.zTo,
             "SPOT": settings.spot, "SPOTR": max(settings.spotR, d.RIN), "POL": settings.pol ? 1 : 0, "PITCH": settings.pitch * .pi / 180, "VERT": settings.vert, "HTURB": settings.hotTurb, "TBREF": settings.tbRef * 1e-9]
@@ -324,7 +324,7 @@ final class Renderer {
         for (name, w) in [("B", Renderer.winding(4.1341 * 0.05 / settings.height)), ("S", Renderer.winding(9 * 0.05 / settings.height))] {
             for (i, x) in w.enumerated() { k[name + ["TX", "TY", "TZ", "RX", "RY", "RZ", "VX", "VY", "VZ"][i]] = x }
         }
-        if ProcessInfo.processInfo.environment["BH_CONST"] != nil { print(k.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) }   // (to see what the shader was told)
+        if Env.isSet("BH_CONST") { print(k.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) }   // (to see what the shader was told)
         return k
     }
 

@@ -1,3 +1,6 @@
+// ─────────────────────────── tracing ───────────────────────────
+// traceRays follows each pixel's ray back from the camera along its geodesic and keeps its path through the gas; traceHot does the
+// same for the radio view, integrating the hot flow's emission as it goes.
 kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
                       constant float *rad [[buffer(3)]], constant float4 *col [[buffer(4)]], texture3d<float> noise [[texture(0)]], texture3d<float> eddies [[texture(1)]], texture3d<float> light [[texture(2)]], texture2d<float> deep [[texture(6)]], texture2d<float> swell [[texture(8)]],
                       device Point *pool [[buffer(5)]], device atomic_uint &used [[buffer(6)]], constant uint &room [[buffer(7)]],

@@ -8,7 +8,7 @@ import KerrPhysics
 /// When it stops, a full-resolution set is traced a strip at a time and then only re-lit.
 final class Viewport: NSObject, MTKViewDelegate {
     private var lastLog = 0.0
-    let r: Renderer
+    let renderer: Renderer
     var flight = Flight(), input: () -> Input = { Input() }, onFrame: (Cam, Flight, String) -> Void = { _, _, _ in }
     var paused = false
     let wallpaper: Bool
@@ -29,63 +29,63 @@ final class Viewport: NSObject, MTKViewDelegate {
     private let inFlight = DispatchSemaphore(value: 2)
     private static let maxScale = 0.8
 
-    init(_ r: Renderer, wallpaper: Bool = false) {
+    init(_ renderer: Renderer, wallpaper: Bool = false) {
         if Renderer.fpsLog { print("fpslog: on (a line every 2 s while the window draws)"); fflush(stdout) }
-        self.r = r; self.wallpaper = wallpaper
+        self.renderer = renderer; self.wallpaper = wallpaper
     }
     func show(_ s: Settings, from f: Flight? = nil) {
         if let f { next = f }
-        r.apply(s) { [weak self] in
+        renderer.apply(s) { [weak self] in
             guard let v = self else { return }
             if let f = v.next { v.flight = f; v.next = nil }
             if v.hole != D2(settings.spin, settings.charge) {   // a different spacetime: a fall can't carry on in it, and the horizon may have come closer
-                v.hole = D2(settings.spin, settings.charge); v.r.clearApples()
+                v.hole = D2(settings.spin, settings.charge); v.renderer.clearApples()
                 if v.flight.mode != .free { v.flight = Flight() }
             }
-            let l = length(v.flight.P), least = v.r.disc.RH + 0.6
+            let l = length(v.flight.P), least = v.renderer.disc.RH + 0.6
             if v.flight.mode == .free && l < least { v.flight.P *= least / l }
             v.finished = 0
         }
     }
     func restart() { live = nil; full = nil; last = nil; finished = 0 }
     /// Lets go of an apple from where the camera is
-    func dropApple() { r.drop { [unowned self] in flight } }
+    func dropApple() { renderer.drop { [unowned self] in flight } }
     /// The apples' clock: the disc's, as both are seen from afar (they freeze together, too); while the camera itself falls, the time its
     /// own fall takes, so that the two fall side by side as they should. Far out, where a fall takes hours of it, it runs as the slingshot's does
     private func ageApples(_ dt: Double, from chart: Double) {
-        guard let a = r.apples.last else { return }
-        if flight.mode == .falling { r.appleTime += max(flight.chart - chart, 0); return }
+        guard let a = renderer.apples.last else { return }
+        if flight.mode == .falling { renderer.appleTime += max(flight.chart - chart, 0); return }
         guard !paused else { return }
         var rate = settings.speed * pace
-        if let x = a.radius(at: r.appleTime), rate > 0 { let k = min(max((x - 50) / 50, 0), 1); rate = max(rate, pow(x, 1.5) / (3 * 2.0.squareRoot()) * k * k * (3 - 2 * k)) }
-        r.appleTime += min(dt, 0.1) * rate
+        if let x = a.radius(at: renderer.appleTime), rate > 0 { let k = min(max((x - 50) / 50, 0), 1); rate = max(rate, pow(x, 1.5) / (3 * 2.0.squareRoot()) * k * k * (3 - 2 * k)) }
+        renderer.appleTime += min(dt, 0.1) * rate
     }
     /// Lets go of everything that only this view needs, so it holds no memory while it isn't drawing; the next frame makes it all again
-    func release() { restart(); shown = nil; r.releaseCanvas() }
+    func release() { restart(); shown = nil; renderer.releaseCanvas() }
     func mtkView(_ v: MTKView, drawableSizeWillChange s: CGSize) { restart() }
 
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime(), dt = now - clock; clock = now
         let chart = flight.chart
-        flight.step(dt, input(), r.disc)
+        flight.step(dt, input(), renderer.disc)
         ageApples(dt, from: chart)
         let wide = settings.wide || flight.sling ? 1.0 : 0.0
-        r.bars += (wide - r.bars) * (1 - exp(-min(dt, 0.1) / 0.5)); if abs(wide - r.bars) < 0.002 { r.bars = wide }
+        renderer.bars += (wide - renderer.bars) * (1 - exp(-min(dt, 0.1) / 0.5)); if abs(wide - renderer.bars) < 0.002 { renderer.bars = wide }
         if !paused { time += min(dt, 0.1) * settings.speed * pace }
         guard view.window?.occlusionState.contains(.visible) == true || (wallpaper && !ready) else { return }   // don't burn battery unseen
         let W = Int(view.drawableSize.width), H = Int(view.drawableSize.height)
         guard W > 16, H > 16 else { return }
         inFlight.wait()
-        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let cb = r.queue.makeCommandBuffer() else { inFlight.signal(); return }
+        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let cb = renderer.queue.makeCommandBuffer() else { inFlight.signal(); return }
 
         let cam = flight.camera()
-        var u = r.uniforms(cam, time: time, refWidth: Double(view.bounds.width))
+        var u = renderer.uniforms(cam, time: time, refWidth: Double(view.bounds.width))
         let fit = min(1, sqrt(pixels / Double(W * H))), FW = Int(Double(W) * fit), FH = Int(Double(H) * fit)
         // the wallpaper's camera holds still, so its quick live picture is only seen for a moment before the full one replaces it:
         // it needn't be sharper than that, and once the full one is up it isn't needed at all
         let top = wallpaper ? min(Viewport.maxScale, fit) : Viewport.maxScale
         scale = min(scale, top)
-        r.bake(cb, u); u.stale.x = u.film.w - r.mapTime
+        renderer.bake(cb, u); u.stale.x = u.film.w - renderer.mapTime
         if settings.hot && !paused && settings.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
         var traced = false, wanted: MTLBuffer?, fullDone = false
         var like = settings; like.exposure = lit.exposure; like.glare = lit.glare; like.speed = lit.speed; like.flare = lit.flare; like.grain35 = lit.grain35; like.wide = lit.wide   // (these don't change what the rays meet)
@@ -98,18 +98,18 @@ final class Viewport: NSObject, MTKViewDelegate {
             last = flight; lit = like; still = 0; rowsDone = 0; traced = true
             if full != nil { if shown === full { shown = nil }; full = nil }
             let w = Int(Double(W) * scale), h = Int(Double(H) * scale)
-            if live == nil { live = RayCache(r.dev, pixels: w * h, room: room(w * h)) }
+            if live == nil { live = RayCache(renderer.dev, pixels: w * h, room: room(w * h)) }
             let live = live!
             live.w = w; live.h = h; live.fit(w * h)
-            wanted = r.trace(cb, u, into: live, rows: 0..<live.h)
+            wanted = renderer.trace(cb, u, into: live, rows: 0..<live.h)
             traces += 1
         } else {
             still += 1
             if still > 5 && rowsDone < FH {
-                if full == nil { full = RayCache(r.dev, pixels: FW * FH, room: room(FW * FH)) }
+                if full == nil { full = RayCache(renderer.dev, pixels: FW * FH, room: room(FW * FH)) }
                 full!.w = FW; full!.h = FH
                 let n = min(FH - rowsDone, max(8, max(liveArea, 1) / FW / 2))
-                let w = r.trace(cb, u, into: full!, rows: rowsDone..<rowsDone + n)
+                let w = renderer.trace(cb, u, into: full!, rows: rowsDone..<rowsDone + n)
                 rowsDone += n
                 if rowsDone >= FH { wanted = w; fullDone = true }
             }
@@ -123,7 +123,7 @@ final class Viewport: NSObject, MTKViewDelegate {
         if settled && finished == 1 { self.live = nil }   // (made again if the view changes)
         // the picture's textures need only be as big as the picture can get: no bigger than the window, nor than the most traced
         let canvas = (min(W, max(FW, Int(Double(W) * top) + 1)), min(H, max(FH, Int(Double(H) * top) + 1)))
-        let sums = r.shade(cb, u, src, canvas: canvas, samples: n, newSky: newSky, to: pass)
+        let sums = renderer.shade(cb, u, src, canvas: canvas, samples: n, newSky: newSky, to: pass)
         if newSky && src === full { src.dirs = nil }   // (its sky is drawn, and stays until the rays change: tracing them again makes these again)
         cb.present(drawable)
         cb.addCompletedHandler { [weak self] cb in
@@ -131,14 +131,14 @@ final class Viewport: NSObject, MTKViewDelegate {
             self?.inFlight.signal()
             DispatchQueue.main.async {
                 guard let s = self else { return }
-                let t = to - max(from, s.gpuDone) + (s.r.flow.lastMs + (s.r.deep?.lastMs ?? 0)) / 1e3; s.gpuDone = to   // (frames overlap on the GPU: count only this one's share; and the gas's, 2-D and 3-D, in their own buffers)
+                let t = to - max(from, s.gpuDone) + (s.renderer.flow.lastMs + (s.renderer.deep?.lastMs ?? 0)) / 1e3; s.gpuDone = to   // (frames overlap on the GPU: count only this one's share; and the gas's, 2-D and 3-D, in their own buffers)
                 if let w = wanted, let c = cache {   // too little room for the gas the rays pass through: make more, and trace them again
                     let n = w.contents().load(as: UInt32.self)
                     if c === s.live { s.density = Double(n) / Double(max(c.w * c.h, 1)); s.liveArea = c.w * c.h }
                     if c.grow(n) && gen == s.traces { if c === s.full { s.rowsDone = 0 } else { s.last = nil } }
                 }
-                s.r.expose(s.r.reading(sums), dt: dt)
-                if settings.hot { s.r.noteRadio(sums) }
+                s.renderer.expose(s.renderer.reading(sums), dt: dt)
+                if settings.hot { s.renderer.noteRadio(sums) }
                 s.gpuMs += 0.1 * (t * 1e3 - s.gpuMs)
                 if settled && t > 0 && (t > s.budget * 1.07 || t < s.budget * 0.85) { s.samples = min(max(s.samples * (t > s.budget ? 0.97 : 1.01), preferences.samples), 30) }
                 if traced && t > 0 {   // steer the resolution towards the time budget, quick to drop, slow to climb, so it doesn't hunt
@@ -155,15 +155,15 @@ final class Viewport: NSObject, MTKViewDelegate {
         if pace != view.preferredFramesPerSecond { view.preferredFramesPerSecond = pace }
         fps += 0.05 * (1 / max(dt, 1e-3) - fps)
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
-            lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, r.flow.lastMs, r.deep?.lastMs ?? 0, src.w, src.h)); fflush(stdout)
+            lastLog = CACurrentMediaTime(); print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.flow.lastMs, renderer.deep?.lastMs ?? 0, src.w, src.h)); fflush(stdout)
         }
-        rates = (fps, gpuMs, r.flow.lastMs + (r.deep?.lastMs ?? 0), src.w, src.h)
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, r.flow.lastMs) + (r.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
+        rates = (fps, gpuMs, renderer.flow.lastMs + (renderer.deep?.lastMs ?? 0), src.w, src.h)
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, renderer.flow.lastMs) + (renderer.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
     }
     /// What the GPU holds, MB: all of it, and the ray caches' records, directions and pieces (BH_STATS)
     private var memory: String {
         func mb(_ b: MTLBuffer?) -> Double { Double(b?.allocatedSize ?? 0) / 1048576 }
         func cache(_ c: RayCache?) -> String { c.map { String(format: "%.0f+%.0f+%.0f", mb($0.recs), mb($0.dirs), mb($0.pool)) } ?? "-" }
-        return String(format: "   GPU memory %.0f MB (live %@, full %@)", Double(r.dev.currentAllocatedSize) / 1048576, cache(live), cache(full))
+        return String(format: "   GPU memory %.0f MB (live %@, full %@)", Double(renderer.dev.currentAllocatedSize) / 1048576, cache(live), cache(full))
     }
 }

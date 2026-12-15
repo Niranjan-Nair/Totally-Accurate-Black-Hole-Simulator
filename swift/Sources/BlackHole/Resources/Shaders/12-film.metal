@@ -1,3 +1,4 @@
+// ─────────────────────────── the film look ───────────────────────────
 // Widescreen film was shot through cylindrical lenses, which smear bright light out sideways. First the picture in small, then the smear.
 kernel void streakIn(texture2d<float> hdr [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant Uniforms &u [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
     uint2 dim = uint2(out.get_width(), out.get_height()), lo = id * u.size.xy / dim, hi = max((id + 1) * u.size.xy / dim, lo + 1); float3 c = 0.0;
