@@ -61,7 +61,7 @@ final class Renderer {
 
         let bc = Renderer.compressFine && dev.supportsBCTextureCompression
         let fineLevels = (0..<8).reduce(0) { n, l in n + ((FineField.NX >> l) + 3) / 4 * (((FineField.NY >> l) + 3) / 4) * max(FineField.NZ >> l, 1) * 8 }
-        let fineCached = bc ? Renderer.readCache("fine-bc4-v1", fineLevels) : nil
+        let fineCached = bc ? Renderer.readCache(Renderer.fineCache, fineLevels) : nil
         let fineBytes = dev.makeBuffer(length: fineCached == nil ? FineField.NX * FineField.NY * FineField.NZ : 1, options: .storageModeShared)!
         let fineVar = fineCached?.variance ?? FineField.make(into: fineBytes.contents().assumingMemoryBound(to: Int8.self))
 
@@ -166,7 +166,7 @@ final class Renderer {
             let (t, data) = Renderer.bc4(dev, queue, fine8)
 
             fine = t
-            Renderer.writeCache("fine-bc4-v1", fineVar, data)
+            Renderer.writeCache(Renderer.fineCache, fineVar, data)
         } else {
             fine = fine8
         }
@@ -303,6 +303,12 @@ final class Renderer {
     static var columns = !CommandLine.arguments.contains("--nocolumns")   // bakeGasCol: a thread a column of the gas map
     static let verbose = Env.isSet("BH_STATS")
     static let fpsLog = Env.isSet("BH_FPSLOG")
+
+    #if VULKAN
+    private static let fineCache = "fine-bc4-v2"   // (v1's smaller levels could be wrong: scaled by the driver, see replaceVolume)
+    #else
+    private static let fineCache = "fine-bc4-v1"
+    #endif
 
     /// Keep the fine turbulence's field block-compressed (BC4: 4 bits a texel, half of r8). Reading it was most of the shading's time,
     /// and that time is in fetching it from memory: half the bytes, half the misses. The field is noise, and BC4's eight levels per
