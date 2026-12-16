@@ -44,9 +44,9 @@ kernel void beamSpread(texture2d<float, access::read> from [[texture(0)]], textu
 
 // The spread picture at pixel p: a cubic B-spline through the cells, which spreads them by the same ⅓ cell² everywhere (straight lines
 // between them would by more or less from place to place, and show the cells)
-static inline float4 beamAt(uint2 p, texture2d<float, access::read> spread, constant Beam &b) {
+static inline float4 beamAt(uint2 p, texture2d<float, access::read> soft, constant Beam &b) {
     if (b.cell == 1) {
-        float4 c = spread.read(p);
+        float4 c = soft.read(p);
         return float4(c.xyz / max(c.w, 1e-6), 0.0);
     }
 
@@ -55,7 +55,7 @@ static inline float4 beamAt(uint2 p, texture2d<float, access::read> spread, cons
     int2 top = int2(b.w, b.h) - 1;
     float4 sum = 0.0;
 
-    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) sum += w[x].x * w[y].y * spread.read(uint2(clamp(int2(i) + int2(x, y) - 1, 0, top)));
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) sum += w[x].x * w[y].y * soft.read(uint2(clamp(int2(i) + int2(x, y) - 1, 0, top)));
 
     return float4(sum.xyz / max(sum.w, 1e-6), 0.0);
 }

@@ -62,7 +62,7 @@ render() {   # render BINARY OUTDIR
 echo "Rendering with $BASE…"; render "$WORK/base/$PKG/.build/release/BlackHole" "$WORK/before"
 echo "Rendering with the working tree…"; render "$PWD/.build/release/BlackHole" "$WORK/after"
 
-timing='^fit: \| ms\| s)\|in [0-9.]* s\|M of flow in'   # lines that report how long something took
+timing=' ms\| s)\|in [0-9.]* s\|M of flow in'   # lines that report how long something took
 bad=0
 for f in "$WORK"/before/*.png "$WORK"/before/*.blackhole; do
   cmp -s "$f" "$WORK/after/${f:t}" || { echo "differs: ${f:t}"; bad=1; }
