@@ -226,24 +226,38 @@ struct InspectorView: View {
 
         if hot {
             group("Hot Flow", {
-                if !fed { $0.ne0 = $1.ne0 }
+                $0.hotSim = $1.hotSim
+
+                if !fed {
+                    $0.ne0 = $1.ne0
+                    $0.simNe0 = $1.simNe0
+                }
+
                 $0.beta0 = $1.beta0
                 $0.rHigh = $1.rHigh
+                $0.simRHigh = $1.simRHigh
+                $0.simRLow = $1.simRLow
                 $0.jet = $1.jet
             }) {
-                if !fed { row("Electron density", \.ne0, 1e4...1e8, log: true, "Electrons per cm³ at r = 1 M") { sci($0, 2) + " /cm³" } }
+                choice("", $m.look.hotSim, [("Formulas", false), ("Simulated", true)], "Simulated: the gas and its magnetic field are worked out as they move round the hole (general-relativistic magnetohydrodynamics), from a flow already holding all the field it can. Formulas: a smooth flow set by the rows below")
 
-                row("Plasma β", \.beta0, 0.1...100, log: true, "Gas pressure over field pressure at the midplane", f("%.2g"))
-                row("Electron cooling", \.rHigh, 1...160, "Ion over electron temperature where the field is weak (R_high)", f("%.0f"))
-                row("Jet", \.jet, 0...3, scale: 100, "Next to the power the hole's spin can give it", percent)
+                if !fed { row("Electron density", m.look.hotSim ? \.simNe0 : \.ne0, 1e4...1e8, log: true, "Electrons per cm³ at r = 1 M") { sci($0, 2) + " /cm³" } }
+
+                if !m.look.hotSim { row("Plasma β", \.beta0, 0.1...100, log: true, "Gas pressure over field pressure at the midplane", f("%.2g")) }
+
+                row("Electron cooling", m.look.hotSim ? \.simRHigh : \.rHigh, 1...160, "Ion over electron temperature where the field is weak (R_high)", f("%.0f"))
+                if m.look.hotSim { row("… in strong field", \.simRLow, 1...20, "Ion over electron temperature where the field is strong (R_low)", f("%.1f")) }
+                if !m.look.hotSim { row("Jet", \.jet, 0...3, scale: 100, "Next to the power the hole's spin can give it", percent) }
             }
 
-            group("Hotspot", {
-                $0.spot = $1.spot
-                $0.spotR = $1.spotR
-            }) {
-                row("Strength", \.spot, 0...3, "A flare orbiting the hole, next to its surroundings", f("%.1f"))
-                row("Orbit", \.spotR, 3...20, "Radius of the flare's orbit", f("%.1f M"))
+            if !m.look.hotSim {   // (the simulated flow has its own jet and flares)
+                group("Hotspot", {
+                    $0.spot = $1.spot
+                    $0.spotR = $1.spotR
+                }) {
+                    row("Strength", \.spot, 0...3, "A flare orbiting the hole, next to its surroundings", f("%.1f"))
+                    row("Orbit", \.spotR, 3...20, "Radius of the flare's orbit", f("%.1f M"))
+                }
             }
 
             note("The radio view shows a hot, thick flow in place of the thin disc. To go back, choose Visible in Camera.")

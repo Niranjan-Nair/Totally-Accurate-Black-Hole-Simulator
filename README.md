@@ -57,7 +57,8 @@ asks GitHub once a day for the latest version's number, which can be turned off 
   a turbulent, magnetised gas flow simulated on the GPU (2-D MHD), with an optional 3-D MHD simulation of the inner disc.
 - **What the gas supply makes of it**: thin disc, hot flow or both, its luminosity, thickness and winds; jets from the spin and the
   magnetic flux (Blandford–Znajek); the corona's spectrum and its flicker.
-- **The radio view**: the hot flow at 230 GHz with polarisation and Faraday rotation, for comparison with the Event Horizon Telescope.
+- **The radio view**: the hot flow at 230 GHz with polarisation and Faraday rotation, its gas from formulas or simulated live (3-D GRMHD), for
+  comparison with the Event Horizon Telescope.
 - **The sky**: 112,787 stars from the HYG catalogue and a Milky Way panorama, lensed and shifted.
 - **The viewer**: free flight near light speed, free fall through the horizon, a slingshot round the hole; time dilation and tides.
 - **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3 and 3C 273 as measured; a template quasar; Interstellar's Gargantua.

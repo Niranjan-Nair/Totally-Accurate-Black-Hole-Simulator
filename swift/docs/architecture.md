@@ -15,8 +15,9 @@ The package has two modules and one test target:
 | `Settings/` | `Settings` (the hole, disc and picture), presets, `Preferences` and what is saved on disk, `.blackhole` files, fixed `Tuning` | KerrPhysics |
 | `Simulation/` | spacetime on the CPU (`Spacetime.swift`), the camera's `Flight`, the `Disc`'s temperature tables, the apple and how tides tear it, the 3-D gas | Settings |
 | `Rendering/` | `Renderer` (GPU stages), `RayCache`, `FlowGrid` (the 2-D gas), `Viewport` (the live picture), noise fields | Simulation, Settings |
-| `Resources/Shaders/` | the Metal code, in thirteen files joined in name order | |
+| `Resources/Shaders/` | the Metal code, in fifteen files joined in name order | |
 | `Resources/Gas3D/` | the 3-D gas models' Metal code, each compiled on its own | |
+| `Resources/GasGR/` | the radio view's simulated gas (GRMHD): its Metal code, and a flow already running for each of seven spins (`states/SPIN.bhgas`, some 2 MB each) | |
 | `App/` | the window, toolbar, inspector, readouts, desktop still and the wallpaper app | everything above |
 | `CommandLine/` | stills, reports and measurements | everything above |
 | `main.swift` | reads the command line, then runs a report, a still, the app or the wallpaper | |
@@ -41,7 +42,8 @@ The renderer splits the work by how often it has to be done:
    (`10-picture.metal`, `12-film.metal`), then scaled to the window.
 
 In the radio view, rays are traced by `traceHot` instead, which integrates the hot flow's synchrotron emission and polarisation
-along each ray (`04-hot-flow.metal`); a telescope's beam can then blur it (`11-beam.metal`). Apples (`11-apple.metal`) are drawn into the pixels whose beams they may cross.
+along each ray (`04-hot-flow.metal`). With `hotSim` the flow is simulated: `RadioGas` steps `GRMHD` a little each frame and shows the moment between its last two
+whole steps, and `traceGas` (`08-trace-gas.metal`) follows the light's full Stokes parameters through it; the thin disc's gas then stands still. A telescope's beam can then blur it (`11-beam.metal`). Apples (`11-apple.metal`) are drawn into the pixels whose beams they may cross.
 
 ## Where to change what
 

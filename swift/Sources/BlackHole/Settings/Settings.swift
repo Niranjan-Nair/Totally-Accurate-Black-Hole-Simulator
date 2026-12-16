@@ -50,12 +50,16 @@ struct Settings: Codable, Equatable {
 
     // ── the hot flow: a radio picture of a hot, thick flow, as the Event Horizon Telescope sees M87* and Sgr A* ──
     var hot = false
+    var hotSim = false       // the flow simulated (GRMHD) rather than by formulas
     var hotMass = 6.6e10     // M☉: the scale of the flow (its density and field, in physical units)
     var nu = 2.3e11          // Hz: the observing frequency (230 GHz, the EHT's)
     var ne0 = 3.0e5          // cm⁻³: electron density at r = 1 M
+    var simNe0 = 3.0e5       // … of the simulated flow, on average over time
     var hotH = 0.5           // scale height over radius
     var beta0 = 10.0         // plasma β (gas over field pressure) at the midplane
     var rHigh = 10.0         // ion-to-electron temperature ratio where β is high (Mościbrodzka et al. 2016)
+    var simRHigh = 40.0      // … in the simulated flow (as Sgr A*'s fits best)
+    var simRLow = 10.0       // … and there where β is low
     var jet = 1.0            // the jet sheath, next to its Blandford–Znajek power
     var spot = 0.0           // an orbiting hotspot, next to its surroundings
     var spotR = 9.0          // M: its orbit
@@ -135,6 +139,7 @@ struct Settings: Codable, Equatable {
             // do), so it is matched to the self-similar ADAF's at 10 M
             s.hotMass = mass
             s.ne0 = Accretion.hotDensity(mdot: st.mdot, mSun: mass, r: 10) * pow(10, 1.1)
+            s.simNe0 = s.ne0
 
             // the disc ends where its own gravity takes over (Toomre Q < 1) and it breaks up into stars, if that is nearer than its edge
             if st.thinDisc { s.edge = min(edge, max(Settings.selfGravity(supply, mass, s.spin, s.charge), 12)) }

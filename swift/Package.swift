@@ -12,7 +12,7 @@ let package = Package(
         .target(name: "KerrPhysics", path: "Sources/KerrPhysics",
                 swiftSettings: [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))]),
         .executableTarget(name: "BlackHole", dependencies: ["KerrPhysics"], path: "Sources/BlackHole",
-                          resources: [.copy("Resources/Shaders"), .copy("Resources/Gas3D"), .copy("Resources/stars.bin"), .copy("Resources/milkyway.jpg")]),
+                          resources: [.copy("Resources/Shaders"), .copy("Resources/Gas3D"), .copy("Resources/GasGR"), .copy("Resources/stars.bin"), .copy("Resources/milkyway.jpg")]),
         .testTarget(name: "KerrPhysicsTests", dependencies: ["KerrPhysics"], path: "Tests/KerrPhysicsTests"),
     ],
     swiftLanguageModes: [.v5]

@@ -47,6 +47,11 @@ public enum Sources {
         /// Hot flow: electron density at r = 1 M (cm⁻³), R_high and jet strength.
         public var ne0: Double
         public var rHigh: Double
+        /// With the gas simulated: R_high, and R_low, ion over electron temperature where the field is strong
+        public var simRHigh: Double = 0
+        public var simRLow: Double = 0
+        /// The density that gives the measured flux with the gas simulated (GRMHD, whose equations hold at any density), as ne0
+        public var simNe0: Double = 0
         public var jet: Double
 
         /// Ring diameter the EHT measured (µas) and its 1σ error, if imaged.
@@ -63,15 +68,18 @@ public enum Sources {
         Source(
             name: "M87*",
             blurb: "The first black hole imaged (EHT, 2019), in the giant elliptical galaxy M87, with a jet 5,000 light years long. Fed slowly by hot gas; seen at 230 GHz.",
-            mass: m(6.5e9, "EHT 2019 paper VI, from the ring (±0.7)"),
+            mass: m(6.16e9, "EHT 2025, from the ring over two years (+0.71 −0.57); stars' motions give 6.1 (+1.1 −0.6: Gebhardt et al. 2011) and 5.38 ± 0.26 (Liepold et al. 2026), at which no flow simulated here makes a ring over 34 µas wide"),
             distance: m(16.8e6, "EHT 2019 paper VI (±0.8 Mpc)"),
-            spin: a(0.94, "assumed; the EHT favours a spinning hole that powers the jet (paper V), but the spin is not measured"),
+            spin: a(0.5, "fitted to the EHT's polarisation with the gas simulated (docs/physics.md); not measured: published estimates run from against the gas to 0.90 ± 0.05 (Tamburini et al. 2020, contested) and more"),
             incl: m(17.0, "from the jet's angle to the line of sight (Walker et al. 2018)"),
             disk: 3,
-            mdot: a(7.7e-4 / Accretion.eddingtonRate(mSun: 6.5e9), "Ṁ ≈ (3–20)×10⁻⁴ M☉/yr from the EHT's polarimetry and GRMHD models (2021 paper VIII); geometric mean, ≈ 5×10⁻⁶ Eddington"),
+            mdot: a(7.7e-4 / Accretion.eddingtonRate(mSun: 6.16e9), "Ṁ ≈ (3–20)×10⁻⁴ M☉/yr from the EHT's polarimetry and GRMHD models (2021 paper VIII); geometric mean, ≈ 6×10⁻⁶ Eddington"),
             fcol: 1.0,
-            ne0: 5.45e5,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
+            ne0: 1.305e6,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
             rHigh: 160.0,
+            simRHigh: 160.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give 5.4 and 3.2 (Chael 2025), and far too much of it
+            simRLow: 10.0,
+            simNe0: 8.06e5,   // the same flux, the middle of 21 moments over 4000 M: `--radiogas FILE --fitflux 0.5`
             jet: 1.0,
             ring: (42.0, 3.0),
             beta0: 1.0,
@@ -82,13 +90,16 @@ public enum Sources {
             blurb: "The hole at the centre of the Milky Way (EHT, 2022), 1,600 times nearer than M87* and 1,500 times lighter. No jet is seen.",
             mass: m(4.297e6, "GRAVITY 2022, from the orbit of the star S2 (±0.012)"),
             distance: m(8277.0, "GRAVITY 2022 (±9 pc)"),
-            spin: a(0.5, "assumed; the EHT models do not pin it down (2022 paper V)"),
+            spin: a(0.9, "Daly et al. 2024, from its radio and X-ray outflow (0.90 ± 0.06); the EHT's best model has 0.94 (2024 paper VIII); other methods disagree, down to below 0.1 (Fragione & Loeb 2020)"),
             incl: a(30.0, "assumed; the EHT models favour 30° or less (2022 paper V)"),
             disk: 3,
             mdot: a(7.0e-9 / Accretion.eddingtonRate(mSun: 4.297e6), "Ṁ ≈ (5.2–9.5)×10⁻⁹ M☉/yr in the EHT's best-scoring models (2022 paper V); ≈ 7×10⁻⁸ Eddington"),
             fcol: 1.0,
-            ne0: 1.9e7,   // set so the 230 GHz picture's total flux is the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
+            ne0: 1.432e7,   // set so the 230 GHz picture's total flux is the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
             rHigh: 10.0,
+            simRHigh: 40.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give about 3 (Salas et al. 2025), and too much of it
+            simRLow: 10.0,
+            simNe0: 1.65e7,   // … and 2.4 Jy
             jet: 0.0,
             ring: (51.8, 2.3)
         ),

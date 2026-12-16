@@ -136,6 +136,7 @@ final class Viewport: NSObject, MTKViewDelegate {
 
         scale = min(scale, top)
         renderer.bake(cb, u)
+        renderer.runRadioGas(cb, speed: paused ? 0 : settings.speed * pace)
         u.stale.x = u.film.w - renderer.mapTime
         if settings.hot && !paused && settings.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
 
@@ -270,7 +271,7 @@ final class Viewport: NSObject, MTKViewDelegate {
 
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
             lastLog = CACurrentMediaTime()
-            print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.flow.lastMs, renderer.deep?.lastMs ?? 0, src.w, src.h))
+            print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.flow.lastMs, renderer.deep?.lastMs ?? 0, src.w, src.h) + (renderer.radio.map { String(format: "  radio gas %.2f M/s, at %.1f M", $0.rate, $0.shownAt) } ?? ""))
             fflush(stdout)
         }
 

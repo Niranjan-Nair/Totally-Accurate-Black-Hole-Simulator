@@ -123,10 +123,10 @@ func flowFacts(_ disc: Disc) -> [Fact] {
     }
 
     if settings.flux > 0.5 {
-        let hf = settings.holeFlux, pj = Jet.power(supply: settings.supply, a: settings.spin, q: settings.charge, flux: hf)
+        let hf = settings.holeFlux, fed = settings.supply > 0 ? settings.supply : (settings.fed.first ?? 0) * Accretion.eddingtonRate(mSun: settings.mass), pj = Jet.power(supply: fed, a: settings.spin, q: settings.charge, flux: hf)
 
         f.append(Fact("Flux on the hole", String(format: "φ = %.1f", hf) + (hf >= Jet.madFlux ? " (the most it can hold)" : String(format: " of %.0f", settings.flux))))
-        f.append(Fact("Jet power", pj > 0 ? sci(pj) + " erg/s" : "None: no spin"))
+        f.append(Fact("Jet power", pj > 0 ? sci(pj) + " erg/s" : settings.spin == 0 ? "None: no spin" : "None"))
         if pj > 0 { f.append(Fact("", String(format: "%.0f%% of Ṁc²", 100 * Jet.efficiency(a: settings.spin, q: settings.charge, flux: hf)))) }
     }
 
@@ -140,7 +140,7 @@ func radioSource() -> (source: Sources.Source, uas: Double)? {
 }
 
 func radioFacts(_ c: Cam, _ r: Renderer) -> [Fact] {
-    fluxFacts(c, r) + ringFacts(r)
+    fluxFacts(c, r) + ringFacts(r) + gasFacts(r)
 }
 
 /// The ring in the picture as the telescope's beam leaves it, measured as the EHT does (KerrPhysics Sources.fitRing)
@@ -154,6 +154,15 @@ private func ringFacts(_ r: Renderer) -> [Fact] {
     if let seen = real?.source.ring { out.append(Fact("", String(format: "EHT: %.1f ± %.1f µas", seen.diameter, seen.error))) }
 
     return out + [Fact("Ring width", across(f.width)), Fact("Asymmetry", String(format: "%.2f", f.asymmetry)), Fact("Brightest side", String(format: "%.0f° left of up", f.angle))]
+}
+
+/// How the simulated gas is doing (RadioGas)
+private func gasFacts(_ r: Renderer) -> [Fact] {
+    guard r.simulatesRadio else { return [] }
+    guard let g = r.radio else { return [Fact("Gas", "None: shown by formulas")] }
+
+    let left = g.settled - g.shownAt
+    return [Fact("Gas simulated", String(format: "%.1f M a second", g.rate))] + (left > 0 ? [Fact("", String(format: "settling: %.0f M to go", left))] : [])
 }
 
 /// The radio view's total flux, as the EHT measures it, S = (2kν²/c²) Σ T_b ΔΩ, for a real hole (its distance is known)

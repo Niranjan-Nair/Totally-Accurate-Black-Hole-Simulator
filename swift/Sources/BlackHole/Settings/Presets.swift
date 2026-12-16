@@ -66,7 +66,11 @@ extension Settings {
             l.hot = true
             l.hotMass = src.mass.v
             l.ne0 = src.ne0
+            l.simNe0 = src.simNe0
             l.rHigh = src.rHigh
+            l.hotSim = true
+            l.simRHigh = src.simRHigh
+            l.simRLow = src.simRLow
             l.beta0 = src.beta0
             l.jet = src.jet
             l.nu = 2.3e11

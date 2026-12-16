@@ -36,6 +36,10 @@ final class Renderer {
 
     var deepFieldOrBlank: MTLTexture { settings.deep ? deepField ?? blank4 : blank4 }
     var deepField: MTLTexture?   // the 3-D gas's field, averaged through the height, over its ring's rms (r, φ, z): for the radio view
+    /// The radio view's gas, simulated (GRMHD), as textures, and how it is to be read; nil: the formulas' flow
+    var radioGas: (views: [MTLTexture], how: GRMHD.Shown)?
+    private(set) var radio: RadioGas?                        // … running, in the app
+    private var radioFor: D2?, radioClock = 0.0, making = false   // the hole it is for; when it last moved on
     var deep: MHDDisc?, deepMap: MTLTexture?   // the 3-D gas (Settings.deep) and its density map: n_r × 4 n_φ, density over its ring's mean
     private var markMap: MTLTexture?
     private var baked: ([UInt8], MTLComputePipelineState?) = ([], nil)   // what the gas map was last made from
@@ -248,7 +252,7 @@ final class Renderer {
         return m
     }
 
-    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "beamIn", "beamSpread", "tone"]
+    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "traceGas", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "beamIn", "beamSpread", "tone"]
     private static let appleKernels = ["appleLight", "appleTiles", "apples"]   // (compiled when the first apple is let go)
 
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
@@ -685,8 +689,56 @@ final class Renderer {
     }
 
     // ── the stages ──
+    /// Whether the radio view's flow is to be simulated: it is a hot one, all the way in and out. (The wallpaper keeps to the formulas: it must be light)
+    var simulatesRadio: Bool { !isWallpaper && settings.hot && settings.hotSim && (disc.state.map { $0.hotFlow || !$0.thinDisc } ?? true) }
+
+    /// The app's simulated gas, on by a frame; until it is ready, and on a hole it can't do, the formulas' flow shows. speed: M a second, 0: paused
+    func runRadioGas(_ cb: MTLCommandBuffer, speed: Double) {
+        let hole = D2(settings.spin, settings.charge), now = CACurrentMediaTime(), dt = min(now - radioClock, 0.1)
+
+        radioClock = now
+
+        guard simulatesRadio else {
+            radio = nil
+            radioGas = nil
+            radioFor = nil
+            return
+        }
+
+        if radioFor != hole, !making {   // (half a second's work: elsewhere)
+            let dev = dev
+
+            radio = nil
+            radioGas = nil
+            radioFor = hole
+            making = true
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let made = RadioGas(dev: dev, spin: hole.x, charge: hole.y)
+
+                DispatchQueue.main.async {
+                    self?.making = false
+                    if self?.radioFor == hole { self?.radio = made }
+                }
+            }
+        }
+        guard let radio else { return }
+
+        if speed > 0, !radio.tick(budget: 0.0075, dt: dt, speed: speed) {   // (went bad: from the saved state again)
+            radioFor = nil
+            return
+        }
+
+        let e = cb.makeComputeCommandEncoder()!
+
+        radio.show(e)
+        e.endEncoding()
+        radioGas = (radio.views, radio.how(ne0: settings.simNe0, rHigh: settings.simRHigh, rLow: settings.simRLow))
+    }
+
     /// The disc's density at this moment. Goes before everything that looks at the gas.
     func bake(_ cb: MTLCommandBuffer, _ u: Uniforms) {
+        if settings.hot && radioGas != nil { return }   // (the simulated flow is looked at instead)
+
         let away = length(D4(u.C)) / settings.edge   // (C's last component is 0)
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
 
@@ -847,7 +899,7 @@ final class Renderer {
         var room = c.room
         let e = cb.makeComputeCommandEncoder()!
 
-        e.setComputePipelineState(stage[settings.hot ? "traceHot" : "traceRays"]!)
+        e.setComputePipelineState(stage[settings.hot ? radioGas == nil ? "traceHot" : "traceGas" : "traceRays"]!)
 
         // (the 3-D gas's maps: read only with DEEP)
         e.setTexture(deepOrBlank, index: 6)
@@ -872,6 +924,13 @@ final class Renderer {
         e.setTexture(flow.now, index: 3)
         e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 8)
         e.setBuffer(flowRows, offset: 0, index: 9)
+
+        if settings.hot, var g = radioGas {
+            e.setTexture(g.views[0], index: 1)
+            e.setTexture(g.views[1], index: 2)
+            e.setBytes(&g.how, length: MemoryLayout<GRMHD.Shown>.stride, index: 8)
+        }
+
         e.dispatchThreads(MTLSize(width: c.w, height: rows.count, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
         e.endEncoding()
 

@@ -50,6 +50,8 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--polstats` | radio view of a preset: polarisation, β₂ and the ring's diameter, as the EHT measures them |
 | `--beamcheck` | with a beam: how far it is from the same Gaussian summed over every pixel (a beam by itself prints the ring fitted to the picture) |
 | `--ringcheck` | radio view with no spin: a thin ring's ticks against [Narayan et al. 2021](https://arxiv.org/abs/2105.01804) (below) |
+| `--radiogas FILE` | radio view of a preset: through a saved simulated gas (its spin must be the hole's: `--spin a`), or the formulas' flow laid on its grid (`formulas`); with `--rlow`, `--fitflux JY` (the density that gives this flux), `--gasdensity`, `--gaspolarity ±1`, `--gasstep`, `--gasrmax` |
+| `--radiobench N` | with `"hotSim": true`: N frames of the radio view with its gas simulated, as the window draws them |
 | `--sed` | radio view of a preset: the hot flow's spectrum (`--sedgrid nR,nθ,nDir`, `--sedpackets N`, `--sedseed N`, `--kappa`, `--kappa-eps ε`, `--kappa-rinj r`, `--kappa-where all\|jet`) |
 | `--lightcurve N,dt` | with `--deep` and a radio preset: the flux as the 3-D gas evolves |
 | `--flowstats` | the gas's density, field, stresses and motions by radius |
@@ -76,6 +78,9 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--qsed` | the disc and corona's spectrum (`--kte keV`, `--lamp h,R` for a compact corona, `--flatlamp`) |
 | `--mritest`, `--mriturb`, `--mribench` | the 3-D shearing box's checks (`Simulation/MHD3D.swift`; `--orbits N`) |
 | `--mridisc`, `--mridiscturb`, `--mridiscbench`, `--mriticks` | the 3-D disc's checks (`Simulation/MHDDisc.swift`) |
+| `--grtest` | the simulated gas's solver (GRMHD, `Simulation/GRMHD.swift`) against exact solutions: shocks, waves, infall, a torus at rest |
+| `--grrun FILE` | runs it, from the state in FILE if there is one, and saves it there: `BH_GR=spin,n_r,n_θ,n_φ,outer edge,squeeze,until[,charge]`, `BH_GRKEEP=M` (a packed copy each 100 M from then on) |
+| `--grpack FILE --to FILE`, `--grpackcheck FILE` | packs a state as the app ships them; what packing costs |
 | `--statecheck` | the 3-D disc's saved state, written and read back |
 
 ## Environment variables

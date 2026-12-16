@@ -116,6 +116,26 @@ private func runGasModelCheckIfAsked() {
         exit(0)
     }
 
+    if arguments.contains("--grtest") {
+        GRMHDTests.run()
+        exit(0)
+    }
+
+    if let path = option("--grpack"), let to = option("--to"), let g = GRMHD.load(URL(fileURLWithPath: path), dev: MTLCreateSystemDefaultDevice()!) {   // a saved gas, packed to ship
+        try? g.packed().write(to: URL(fileURLWithPath: to))
+        exit(0)
+    }
+
+    if let path = option("--grpackcheck") {
+        GRMHDTests.packing(path)
+        exit(0)
+    }
+
+    if let path = option("--grrun") {
+        GRMHDTests.long(path)
+        exit(0)
+    }
+
     if arguments.contains("--mridiscbench") {
         MHDDisc.bench(dev: MTLCreateSystemDefaultDevice()!)
         exit(0)
