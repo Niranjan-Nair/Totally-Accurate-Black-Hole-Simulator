@@ -5,5 +5,9 @@ swift/.build/
 swift/.swiftpm/
 swift/work/
 swift/*.app
+<<<<<<< HEAD
 swift/.build-vulkan/
 swift/Totally Accurate Black Hole Simulator/
+=======
+swift/release/
+>>>>>>> experimental

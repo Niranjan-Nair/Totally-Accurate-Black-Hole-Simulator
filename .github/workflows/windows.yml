@@ -37,6 +37,20 @@ jobs:
           & "$app\blackhole.exe" --presets
           if ($LASTEXITCODE -ne 0) { throw "blackhole.exe ended with $LASTEXITCODE" }
       - run: swift test
+      - name: Make the installer
+        run: |
+          choco install innosetup -y --no-progress | Select-Object -Last 3
+          $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1).FullName
+          if (-not $iscc) { throw "Inno Setup wasn't found" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+          & $iscc /Q Installer\Windows\TABHS.iss
+          if ($LASTEXITCODE -ne 0) { throw "The installer couldn't be made" }
+      - name: Try the installer
+        run: Installer\Windows\test.ps1 -ISCC $env:ISCC
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TABHS-Installer-Windows
+          path: swift/release/TABHS-Installer-Windows.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Totally Accurate Black Hole Simulator (Windows)

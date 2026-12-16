@@ -23,6 +23,9 @@ The keys are the Mac's, with Ctrl for ⌘ and F11 for full screen. A `.blackhole
 | `BH_VALIDATE=1` | turns on Vulkan's validation layer, if its SDK is installed |
 | `BH_SHOT=file.png`, `BH_FRAMES=n` | saves the whole window, panel and all, after n frames (200), then quits |
 
+**The installer** is made by the workflow, with [Inno Setup](https://jrsoftware.org/isinfo.php) (`Installer/Windows/TABHS.iss`), and tried there
+(`test.ps1`): see [releasing.md](releasing.md).
+
 ## How it is put together
 
     Sources/BlackHole        shared, but App/ (macOS) and Windows/ (the window, the panel, their state)
@@ -41,7 +44,8 @@ and compiles each kernel to SPIR-V. Run it after changing a shader, and commit w
 
 What has no like in Slang is replaced by hand in the script's `PATCHES`. One that no longer matches the Metal code stops it.
 
-**The icon** is the Mac's, without its margin: `scripts/icons.swift` (on a Mac) saves it as `Icons/App.res`, which is linked into the program.
+**The icon** is the Mac's, without its margin: `scripts/icons.swift` (on a Mac) saves it as `Icons/App.res`, which is linked into the program, and `Icons/App.ico`,
+the installer's.
 
 **A setting added to the Mac's inspector** (`App/Inspector.swift`) has to be added to `Windows/Panel.swift` too.
 

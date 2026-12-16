@@ -1,5 +1,6 @@
 // Draws the two apps' icons as vector shapes and saves them as Icons/App.icns and Icons/Wallpaper.icns, which build.sh copies into
-// the apps, and the app's as Icons/App.res, which Package.swift links into the Windows version. Run it from swift/ after changing the drawing: swift scripts/icons.swift
+// the apps, and the app's as Icons/App.res, which Package.swift links into the Windows version, and
+// Icons/App.ico, the installer's. Run it from swift/ after changing the drawing: swift scripts/icons.swift
 import AppKit
 
 func colour(_ hex: Int) -> CGColor {
@@ -211,6 +212,26 @@ func saveResource(_ name: String, _ draw: (CGContext) -> Void) throws {
     try file.write(to: URL(fileURLWithPath: "Icons/\(name).res"))
 }
 
+/// Saves a picture as a Windows icon file (.ico), for the installer: a list of the sizes, then each one's picture.
+func saveIcon(_ name: String, _ draw: (CGContext) -> Void) throws {
+    let sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+    var file = Data()
+    var pictures = Data()
+    file.add(UInt16(0), 1, UInt16(sizes.count))
+
+    for size in sizes {
+        let data = size < 256 ? bitmap(size, draw) : png(size, draw)
+        let side = UInt8(size % 256)   // (0 stands for 256)
+        file.add(side, side, 0, 0)
+        file.add(UInt16(1), 32)
+        file.add(UInt32(data.count), UInt32(6 + 16 * sizes.count + pictures.count))
+        pictures.append(data)
+    }
+
+    try (file + pictures).write(to: URL(fileURLWithPath: "Icons/\(name).ico"))
+}
+
 try save("App", app)
 try save("Wallpaper", wallpaper)
 try saveResource("App", windows)
+try saveIcon("App", windows)
