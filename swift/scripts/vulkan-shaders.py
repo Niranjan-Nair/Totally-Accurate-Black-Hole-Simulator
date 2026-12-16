@@ -141,7 +141,7 @@ SAMPLERS = {"filter::linear, mip_filter::linear, address::repeat": "linear_all_r
             "filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge": "linear_clamp_repeat",
             "filter::linear, mip_filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge": "linear_clamp_repeat",
             "filter::linear, address::clamp_to_edge": "linear_clamp"}
-SCALARS = {"float", "float2", "float3", "float4", "int", "uint", "uint3"}
+SCALARS = {"float", "float2", "float3", "float4", "int", "uint", "uint2", "uint3"}
 
 
 def fail(message):
@@ -189,7 +189,7 @@ def parameter(p):
     rules = [(r"^thread const (\w+) ?& ?(\w+)$", r"\1 \2"), (r"^thread (\w+) ?& ?(\w+)$", r"inout \1 \2"),
              (r"^device atomic_uint ?& ?(\w+)$", r"RWStructuredBuffer<Atomic<uint>> \1"),
              (r"^thread float \*(\w+)$", r"inout float \1[8]"), (r"^thread Point \*(\w+)$", r"inout Point \1[HELD]"),
-             (r"^constant (Uniforms|Flow|SkyParams|P|D) ?& ?(\w+)$", r"ConstantBuffer<\1> \2"),
+             (r"^constant (Uniforms|Flow|SkyParams|Beam|P|D) ?& ?(\w+)$", r"ConstantBuffer<\1> \2"),
              (r"^(?:constant|device const) (\w+) ?\* ?(\w+)$", r"StructuredBuffer<\1> \2"), (r"^device (\w+) ?\* ?(\w+)$", r"RWStructuredBuffer<\1> \2"),
              (r"^(?:constant|device const) (\w+) ?& ?(\w+)$", r"\1 \2"),
              (r"^texture([23])d<float(?:, access::read)?> (\w+)$", r"Texture\1D<float4> \2")]
@@ -217,6 +217,7 @@ def kernel(name, params, group):
                 bound.append((n, "s"))
             else:
                 t = f"RWStructuredBuffer<Atomic<uint>> {what}" if "atomic_uint" in p else parameter(p)
+                if "Buffer<" not in t: fail(f"{name}: {p}: add its type to SCALARS, or to the ConstantBuffers in parameter")   # (it would be read as zeros)
                 outside.append(f"[[vk::binding({n}, 0)]] {t};")
                 bound.append((n, "u" if t.startswith("ConstantBuffer") else "s"))
         elif kind == "texture":

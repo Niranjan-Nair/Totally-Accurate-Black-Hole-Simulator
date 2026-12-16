@@ -21,9 +21,11 @@ resolve resolve 8x8x1 0:u 1:s 5:s 16:t2 17:t2 18:w2
 appleLight appleLight 32x1x1 0:s 1:s 3:s 4:s
 appleTiles appleTiles 8x8x1 0:u 7:s 8:s 9:s 11:s 12:s
 apples apples 8x8x1 0:u 1:s 3:s 4:s 5:s 7:s 8:s 9:s 10:s 11:s 12:s 16:t3 17:w2 18:t3 19:t3 20:t2 22:t2 24:t2
+beamIn beamIn 8x8x1 1:u 2:u 16:t2 17:w2
+beamSpread beamSpread 8x8x1 2:u 3:s 4:s 16:t2 17:w2
 streakIn streakIn 8x8x1 1:u 16:t2 17:w2
 streak streak 8x8x1 16:t2 17:w2
-tone tone 8x8x1 1:u 16:t2 17:t2 18:w2 19:t2
+tone tone 8x8x1 1:u 2:u 16:t2 17:t2 18:w2 19:t2 20:t2
 fullscreen fullscreen 0x0x0
 present present 0x0x0 0:s 1:s 16:t2
 mhdStep mhdStep 8x8x4 0:u 1:s 2:s 3:s
