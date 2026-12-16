@@ -25,8 +25,8 @@ Check "the installer deleted itself" (Gone "$work\mine.exe")
 Check "a Start menu shortcut" (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk")
 Check ".blackhole files open in it" ((Get-ItemProperty "HKCU:\Software\Classes\TABHS.blackhole\shell\open\command")."(default)" -eq "`"$app\$name.exe`" `"%1`"")
 $env:BH_HOME = "$work\settings"
-& "$app\blackhole.exe" --presets | Select-Object -First 2
-Check "the installed app runs" ($LASTEXITCODE -eq 0)
+$said = & "$app\blackhole.exe" --presets   # (all of it: cut short, the program would seem to fail)
+Check "the installed app runs" ($LASTEXITCODE -eq 0 -and $said)
 
 # an old installer, with a server that stands in for GitHub: it should end with the newer version, or with its own if the download is damaged
 $server = Start-Process python -ArgumentList "-m http.server 8765 --bind 127.0.0.1" -WorkingDirectory $work -PassThru -WindowStyle Hidden
