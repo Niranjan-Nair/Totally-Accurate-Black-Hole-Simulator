@@ -85,6 +85,23 @@ private struct Port {
         fatalError("no ingoing root")
     }
 
+    /// Ω of the circular orbit (kep)
+    func orbit(_ r: Float) -> Float { (r - Q2).squareRoot() / (r * r + A * (r - Q2).squareRoot()) }
+
+    /// How the 2-D flow's motion changes the light's shift (node): the orbit's photon energy over that of gas turning at `om1` and moving
+    /// out at `vr` (dr/dt), by hotUt, fromBL and flowEnergy, in the disc's plane
+    func flowShift(_ x: SIMD3<Float>, _ p: SIMD3<Float>, _ pt: Float, r: Float, vr: Float, om1: Float) -> Float {
+        let D = r * r - 2 * r + A * A + Q2, m = 2 * r - Q2, d = r * r + A * A
+
+        func energy(_ vr: Float, _ om: Float) -> Float {
+            let nn = 1 - m / (r * r) + 2 * A * m / (r * r) * om - (d + A * A * m / (r * r)) * om * om - r * r / D * vr * vr, ut = 1 / nn.squareRoot()
+            let K = SIMD3<Float>((r * x.x + A * x.y) / d, (r * x.y - A * x.x) / d, 0), w = om + A / D * vr
+            return abs(pt * ut * (1 + m / D * vr) + ut * simd_dot(p, vr * K + w * SIMD3<Float>(-x.y, x.x, 0)))
+        }
+
+        return energy(0, orbit(r)) / energy(vr, om1)
+    }
+
     enum Fate { case captured, escaped(SIMD3<Float>) }
 
     /// traceRays' loop: its capture test, its step rule (near field), RK4, and the far-field bending past RESC (or past `out`)
@@ -187,5 +204,48 @@ final class ShaderPortTests: XCTestCase {
         }
 
         print("far-field sky: worst \(worst) rad")
+    }
+
+    /// The shift the flow's own motions give the light, against the exact one: a photon of energy E and angular momentum L has E' = u^t (E − ΩL − p_r dr/dt)
+    /// for gas in the disc's plane, p_r = ±√R/Δ with R = ((r² + a²)E − aL)² − Δ(L − aE)² (Bardeen, Press & Teukolsky 1972, eq. 2.9), + if
+    /// the light is on its way out. So light leaving outwards is bluer from gas that moves outwards.
+    func testFlowShiftMatchesExactDoppler() {
+        var worst = 0.0, most = 0.0
+
+        for (a, q) in [(0.0, 0.0), (0.9, 0.0), (-0.7, 0.0), (0.5, 0.6)] {
+            let port = Port(a: a, q: q)
+
+            for r in [Kerr.isco(a: a, q: q) * 1.05, 12, 30] {
+                let d = r * r + a * a, m = 2 * r - q * q, D = d - m, f = m / (r * r), root = (r - q * q).squareRoot(), om = root / (r * r + a * root)
+                let x = d.squareRoot() * SIMD2(cos(0.7), sin(0.7)), k = SIMD2(r * x.x + a * x.y, r * x.y - a * x.x) / d
+
+                for way in stride(from: 0.2, to: 6.2, by: 0.5) {
+                    // p_t that makes it light, going back in time as the app's rays do: p² − p_t² − f (k·p − p_t)² = 0
+                    let p = SIMD2(cos(way), sin(way)), kp = simd_dot(k, p), disc = f * f * kp * kp - (1 + f) * (f * kp * kp - 1)
+                    let pt = (f * kp + disc.squareRoot()) / (1 + f), ray = p - f * (kp - pt) * k
+
+                    // the light itself went the other way: out, where the ray goes in
+                    let E = pt, L = x.y * p.x - x.x * p.y, R = pow(d * E - a * L, 2) - D * pow(L - a * E, 2)
+                    let pr = (simd_dot(x, ray) < 0 ? 1.0 : -1.0) * max(R, 0).squareRoot() / D
+
+                    func seen(_ om: Double, _ vr: Double) -> Double {
+                        let space = (d + a * a * f) * om * om + r * r / D * vr * vr
+                        return (E - om * L - pr * vr) / (1 - f + 2 * a * f * om - space).squareRoot()
+                    }
+
+                    for (ep, er) in [(0.03, 0.0), (-0.1, 0.0), (0.0, 0.03), (0.0, -0.1), (0.1, 0.1)] {
+                        let om1 = om * (1 + ep), vr = er * om * r, exact = seen(om, 0) / seen(om1, vr)
+                        let got = port.flowShift(SIMD3(Float(x.x), Float(x.y), 0), SIMD3(Float(p.x), Float(p.y), 0), Float(pt), r: Float(r), vr: Float(vr), om1: Float(om1))
+
+                        worst = max(worst, abs(Double(got) / exact - 1))
+                        most = max(most, abs(exact - 1))
+                    }
+                }
+            }
+        }
+
+        print(String(format: "the flow's shift: up to %.0f%%, off the exact one by %.1e at most", 100 * most, worst))
+        XCTAssertLessThan(worst, 2e-5)
+        XCTAssertGreaterThan(most, 0.05)
     }
 }

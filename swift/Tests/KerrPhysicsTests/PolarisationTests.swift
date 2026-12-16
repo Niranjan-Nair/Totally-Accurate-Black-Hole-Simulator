@@ -227,4 +227,78 @@ final class PolarisationTests: XCTestCase {
             }
         }
     }
+
+    /// What a ring of gas in the plane of a hole with no spin shows at `at` on the screen, seen from `th`: the light followed back to the plane
+    /// (RK4), and its direction found as the renderer finds it: E ⊥ the light and the field in the gas's frame, carried by κ. Returns
+    /// where it met the plane (r, φ) and, for gas at speed beta, χ and η as RingModel has them, the tick's angle.
+    private func followed(_ at: SIMD2<Double>, th: Double, beta: Double) -> (r: Double, phi: Double, tick: (_ chi: Double, _ eta: Double) -> Double) {
+        let D = 1e5, g = 1 / (1 - beta * beta).squareRoot()
+        let cam = V3(0, -D * sin(th), D * cos(th)), fc = Kerr.referenceFrame(cam, a: 0)
+        let right = V3(1, 0, 0), up = V3(0, cos(th), sin(th))
+        func comp(_ v: V3, _ fr: Kerr.Frame) -> V4 { v.x * fr.e[0] + v.y * fr.e[1] + v.z * fr.e[2] }
+
+        /// v, a vector of the scene's axes, in the frame's
+        func local(_ v: V3, _ x: V3, _ fr: Kerr.Frame) -> V3 {
+            let m = Kerr.metric(x, a: 0), v4 = V4(0, v.x, v.y, v.z)
+            let c = V3(Kerr.dot(m, fr.e[0], v4), Kerr.dot(m, fr.e[1], v4), Kerr.dot(m, fr.e[2], v4))
+            return c / (c * c).sum().squareRoot()
+        }
+
+        // (traced back: in this chart time runs backwards, so the gas's velocity below is turned round too)
+        let n = local(-cam / D + (at.x * right + at.y * up) / D, cam, fc), k0 = fc.u + comp(n, fc)
+        func screen(_ s: V3) -> SIMD2<Double> {
+            let l = local(s, cam, fc), e = l - (l * n).sum() * n
+            return Polarisation.kappaChart(cam, k: k0, f: comp(e / (e * e).sum().squareRoot(), fc), a: 0, sig: 1)
+        }
+
+        var (pt, p) = Kerr.lower(cam, k0, a: 0), x = cam
+
+        while x.z > 1e-9 {
+            let r = Kerr.ksR(x, a: 0), v = Kerr.geodesicRHS(x, p, pt: pt, a: 0).dx
+            let h = v.z < 0 ? min(0.01 * r, max(-x.z / v.z, 1e-10)) : 0.01 * r   // (short steps, the last of them onto the plane)
+            let (a1, b1, _) = Kerr.geodesicRHS(x, p, pt: pt, a: 0), (a2, b2, _) = Kerr.geodesicRHS(x + 0.5 * h * a1, p + 0.5 * h * b1, pt: pt, a: 0)
+            let (a3, b3, _) = Kerr.geodesicRHS(x + 0.5 * h * a2, p + 0.5 * h * b2, pt: pt, a: 0), (a4, b4, _) = Kerr.geodesicRHS(x + h * a3, p + h * b3, pt: pt, a: 0)
+
+            x += h / 6 * (a1 + 2 * a2 + 2 * a3 + a4)
+            p += h / 6 * (b1 + 2 * b2 + 2 * b3 + b4)
+        }
+
+        let here = x, fr = Kerr.referenceFrame(x, a: 0), rate = Kerr.geodesicRHS(x, p, pt: pt, a: 0), k = V4(rate.dt, rate.dx.x, rate.dx.y, rate.dx.z)
+        let phi = atan2(x.y, x.x), out = local(V3(cos(phi), sin(phi), 0), x, fr), round = local(V3(-sin(phi), cos(phi), 0), x, fr)
+
+        return (Kerr.ksR(x, a: 0), phi, { chi, eta in
+            let v = -(cos(chi) * out + sin(chi) * round), b = cos(eta) * out + sin(eta) * round, along = (v * b).sum()
+            let u = g * (fr.u + beta * comp(v, fr)), field = g * beta * along * fr.u + comp(b + (g - 1) * along * v, fr)
+            let f = Polarisation.epsilon3(Polarisation.lowerChart(here, u, a: 0, sig: 1), Polarisation.lowerChart(here, k, a: 0, sig: 1), Polarisation.lowerChart(here, field, a: 0, sig: 1))
+
+            return Polarisation.screenAngle(screen(right), screen(up), emitted: Polarisation.kappaChart(here, k: k, f: f, a: 0, sig: 1))
+        })
+    }
+
+    /// How far apart two ticks are, degrees
+    private func apart(_ a: Double, _ b: Double) -> Double { abs(Self.remEuclid(a - b + .pi / 2, .pi) - .pi / 2) * 180 / .pi }
+
+    /// Against a published picture: the ticks of Narayan et al. 2021, figures 4 and 5
+    func testTicksMatchNarayanEtAl2021() {
+        let th = 20 * Double.pi / 180
+        var worstR = 0.0, worstTick = 0.0, worstModel = 0.0
+
+        for (i, at) in PublishedRing.at.enumerated() {
+            let gas = followed(at, th: th, beta: 0.3)
+
+            worstR = max(worstR, abs(gas.r - 6))
+
+            for panel in PublishedRing.panels {
+                let chi = panel.chi * .pi / 180, eta = panel.eta * .pi / 180, published = panel.ticks[i] * .pi / 180
+
+                worstTick = max(worstTick, apart(gas.tick(chi, eta), published))
+                worstModel = max(worstModel, apart(RingModel.tick(R: 6, inclination: th, beta: 0.3, chi: chi, eta: eta, phi: gas.phi).angle, published))
+            }
+        }
+
+        print(String(format: "400 published ticks: radius within %.3f M, direction within %.2f° (their own equations, as RingModel has them: %.2f°)", worstR, worstTick, worstModel))
+        XCTAssertLessThan(worstR, 0.05)
+        XCTAssertLessThan(worstTick, 1)
+        XCTAssertLessThan(worstModel, 0.2)
+    }
 }

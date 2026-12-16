@@ -32,6 +32,42 @@ theorem), so small loops are injected where the stirring is, standing in for the
   of the disc, up to 8% low at the inner edge by 150 M (wound finer than the grid resolves).
 - `--flowstats --evolve 300`: β 10–60, B_φ/B_r 2.5–4.6 (3-D MRI simulations: about 3–4), Maxwell stress positive (carries spin out).
 
+## The gas's own motions
+
+The flow's gas doesn't only bunch up: it runs faster or slower than its ring's mean orbit, and in or out. Both change the light's
+shift g = 1/(−p·u) (`bakeSwell` in `02-disc.metal`, `node` in `07-ray-paths.metal`), by fractions of the orbit's speed of 0.2–3%, held down to the
+disc's own sound speed where the grid's is higher.
+
+- `testFlowShiftMatchesExactDoppler`: the shader's formulas against the exact p·u in Boyer–Lindquist coordinates, for spins of both
+  signs and a charged hole, with motions up to 10% of the orbit's: within 5 × 10⁻⁷ where the shift changes by up to 39%. Its sign with them: light leaving
+  outwards is bluer from gas that moves outwards.
+
+## The radio view, as a telescope sees it
+
+Camera → Observe In → Radio: "Telescope beam" spreads Stokes I, Q and U, each by a round Gaussian beam (`11-beam.metal`), and the ticks are drawn from the
+spread Q and U, so that directions that differ within a beam cancel as they do in the EHT's pictures. Off (0) unless asked for.
+
+- The beam: `--beamcheck` compares it with the same Gaussian summed over every pixel, at 200 places: within 0.12% of the peak, from
+  beams of a few pixels to hundreds. The finished picture against a separate program's blur of the sharp one: 0.2–0.3% (rms), about what its 8 bits can show.
+- The ring (`Sources.fitRing`), measured on the blurred picture: the centre from which the brightness peaks at the most even
+  distance, its diameter, width, lopsidedness and brightest side. Blurring alone moves a ring's peak inwards, by beam²/(4 ln 2 · d) across: the
+  readout gives the diameter with that put back, and as seen. Tested on a thin ring (`testRingSizeThroughABeam`). Through 20 µas, M87*
+  comes to 38.7 µas (EHT: 42 ± 3) and Sgr A* to 59.8 (51.8 ± 2.3). The correction is for a thin, even ring; these are neither.
+- Left out: the real telescope sees only some of the picture's spatial frequencies, adds noise, and its pictures are reconstructions;
+  Sgr A*'s are also blurred by the gas between it and us.
+
+The ticks' directions are checked against a published picture: the ring of gas of
+[Narayan et al. 2021](https://arxiv.org/abs/2105.01804), figures 4 and 5 (6 M from a hole with no spin, seen 20° from its axis, at 0.3 c), read off the paper's
+vector files: 400 ticks, eight arrangements of velocity and field.
+
+- `testTicksMatchNarayanEtAl2021`: each tick followed back to the gas, and its direction worked out as the renderer does: within 0.09°,
+  and the gas within 0.005 M of the ring.
+- `--ringcheck` ([command-line.md](command-line.md)): the GPU's own ticks, from the finished radio view of a thin ring on circular orbits (0.5 c),
+  against that paper's equations: 0.1–0.2° off on average and 0.9° at most at 20°, for three fields. At 60° it is 0.3–0.8° on average but up to 6° at the
+  ring's sides. There the light runs lengthwise through the test's gas, which is some 0.3 M thick either way where the paper's has no thickness, and the
+  exact direction turns by as much along the way; the paper's approximate bending adds 1.4° at most. One pixel of the 72, with one of the fields, is 23° off:
+  there the ring's second image shows through the first.
+
 ## The disc's surface up close
 
 What an opaque disc looks like from near by is set at its photosphere, which no simulation of a whole disc resolves. `surface`, `rough`
@@ -77,6 +113,7 @@ Q lets go of an apple from where the viewer is (`Simulation/Apple.swift`, `11-ap
 
 ## Not done yet
 
-- The flow's velocities don't yet move the clouds' Doppler shift; only its density is used.
-- Telescope beam blur for the EHT view, and a ring-fit readout (`Sources.fitRing` is ported but not shown).
-- The polarisation ticks' orientation is checked against the Rust maths, not against a published image.
+- M87*'s polarisation through the EHT's beam: the preset gives 0.7% on average at 20 µas where the EHT saw 5.7–10.7%. Its field winds round
+  the hole; the EHT's pattern needs a strong vertical one ([research/quasar.md](research/quasar.md)).
+- The radio view's hot flow moves on mean orbits (and plunges inside the innermost one): the 2-D flow's and the 3-D gas's own
+  motions shift the thin disc's light, not the hot flow's.

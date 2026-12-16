@@ -139,6 +139,7 @@ extension Settings {
         keep(\.vert, 0, 1)
         keep(\.hotTurb, 0, 2)
         keep(\.tbRef, 1e6, 1e15)
+        keep(\.beam, 0, 100)
         keep(\.tint, 0, 1)
         keep(\.flare, 0, 3)
         keep(\.grain35, 0, 1)

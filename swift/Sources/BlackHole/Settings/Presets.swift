@@ -75,6 +75,7 @@ extension Settings {
             // about a third as wide as it is across: M87* 0.5 Jy, 42 µas (2019 paper IV) → 8×10⁹ K; Sgr A* 2.4 Jy, 51.8 µas (2022 paper III)
             // → 2.6×10¹⁰ K
             l.tbRef = src.name == "Sgr A*" ? 2.6e10 : 8e9
+            l.beam = 0
             l.fed = [src.mdot.v, src.mass.v, l.light]
         } else {
             l.fed = []

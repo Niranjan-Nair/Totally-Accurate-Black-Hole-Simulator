@@ -147,6 +147,7 @@ final class Viewport: NSObject, MTKViewDelegate {
         like.exposure = lit.exposure
         like.glare = lit.glare
         like.speed = lit.speed
+        like.beam = lit.beam
         like.flare = lit.flare
         like.grain35 = lit.grain35
         like.wide = lit.wide
@@ -218,6 +219,7 @@ final class Viewport: NSObject, MTKViewDelegate {
         // the picture's textures need only be as big as the picture can get: no bigger than the window, nor than the most traced
         let canvas = (min(W, max(FW, Int(Double(W) * top) + 1)), min(H, max(FH, Int(Double(H) * top) + 1)))
         let sums = renderer.shade(cb, u, src, canvas: canvas, samples: n, newSky: newSky, to: pass)
+        let spread = renderer.spread
         if newSky && src === full { src.dirs = nil }   // (its sky is drawn, and stays until the rays change: tracing them again makes these again)
 
         cb.present(drawable)
@@ -243,6 +245,7 @@ final class Viewport: NSObject, MTKViewDelegate {
 
                 s.renderer.expose(s.renderer.reading(sums), dt: dt)
                 if settings.hot { s.renderer.noteRadio(sums) }
+                if let spread { s.renderer.noteRing(spread) }
 
                 s.gpuMs += 0.1 * (t * 1e3 - s.gpuMs)
                 if settled && t > 0 && (t > s.budget * 1.07 || t < s.budget * 0.85) { s.samples = min(max(s.samples * (t > s.budget ? 0.97 : 1.01), preferences.samples), 30) }

@@ -264,6 +264,13 @@ public enum Sources {
         return p.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) } / n / (mean * mean)
     }
 
+    /// How wide a thin ring is whose picture peaks at `seen` once a beam (full width at half its height) has blurred it. Blurring moves the
+    /// peak inwards, as more of the ring is near a point inside it than one outside: for I ∝ e^{−(r² + R²)/2σ²} I₀(rR/σ²), by σ²/2R to
+    /// first order, so seen = d − beam²/(4 ln 2 · d).
+    public static func unblurred(diameter seen: Double, beam: Double) -> Double {
+        0.5 * (seen + (seen * seen + beam * beam / log(2)).squareRoot())
+    }
+
     /// Fit a ring to a brightness image (row-major, y up): the centre is the point
     /// from which the radial peaks are most nearly equidistant.
     public static func fitRing(_ img: [Float], width w: Int, height h: Int) -> RingFit? {
