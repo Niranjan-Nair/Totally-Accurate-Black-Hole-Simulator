@@ -26,20 +26,23 @@ kernel void streak(texture2d<float> src [[texture(0)]], texture2d<float, access:
 }
 
 kernel void tone(texture2d<float> smear [[texture(3)]], texture2d<float> hdr [[texture(0)]], texture2d<float> halo [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
-                 constant Uniforms &u [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float, access::read> spread [[texture(4)]], constant Beam &beam [[buffer(2)]], constant Uniforms &u [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
     constexpr sampler lin(filter::linear, address::clamp_to_edge);
 
     float2 size = float2(u.size.xy), scr = (float2(id) + 0.5 - 0.5 * size) / (0.5 * size.x);
     float4 px = hdr.read(id);
 
     if (HOT > 0.0) {   // a radio picture: brightness temperature in false colour (afmhot), as the EHT shows it, with polarisation ticks
+        if (beam.cell > 0) px = beamAt(id, spread, beam);
+
         float v = saturate(px.x / TBREF);
         float3 c = saturate(float3(2.0 * v, 2.0 * v - 0.5, 2.0 * v - 1.0));
 
         if (POL > 0.0) {   // the electric vector's direction, a tick per 16 × 16 pixels, as long as the light is polarised
             const float S = 16.0;
             float2 cell = floor(float2(id) / S), mid = (cell + 0.5) * S;
-            float4 m = hdr.read(uint2(min(mid, size - 1.0)));
+            uint2 at = uint2(min(mid, size - 1.0));
+            float4 m = beam.cell > 0 ? beamAt(at, spread, beam) : hdr.read(at);
             float pf = length(m.yz) / max(m.x, 1e-6), chi = 0.5 * atan2(m.z, m.y);
 
             if (m.x > 0.05 * TBREF && pf > 0.02) {

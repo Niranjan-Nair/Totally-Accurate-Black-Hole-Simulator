@@ -133,9 +133,32 @@ func flowFacts(_ disc: Disc) -> [Fact] {
     return f
 }
 
-/// The radio view's total flux, as the EHT measures it, S = (2kν²/c²) Σ T_b ΔΩ, for a real hole (its distance is known)
+/// The real hole the radio view is set to, if it is one, and how big 1 M looks from here, µas
+func radioSource() -> (source: Sources.Source, uas: Double)? {
+    guard settings.hot, let src = Sources.all.first(where: { $0.disk == 3 && $0.mass.v == settings.mass }) else { return nil }
+    return (src, Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v))
+}
+
 func radioFacts(_ c: Cam, _ r: Renderer) -> [Fact] {
-    guard settings.hot, let src = Sources.all.first(where: { $0.disk == 3 && $0.mass.v == settings.mass }), r.meanTb > 0 else { return [] }
+    fluxFacts(c, r) + ringFacts(r)
+}
+
+/// The ring in the picture as the telescope's beam leaves it, measured as the EHT does (KerrPhysics Sources.fitRing)
+private func ringFacts(_ r: Renderer) -> [Fact] {
+    guard settings.hot, settings.beam > 0, let f = r.ring else { return [] }
+
+    let real = radioSource(), unit = real?.uas ?? 1
+    func across(_ m: Double) -> String { String(format: real == nil ? "%.1f M" : "%.1f µas", m * unit) }
+
+    var out = [Fact("Ring diameter", across(Sources.unblurred(diameter: f.diameter, beam: settings.beam))), Fact("", "as blurred: " + across(f.diameter))]
+    if let seen = real?.source.ring { out.append(Fact("", String(format: "EHT: %.1f ± %.1f µas", seen.diameter, seen.error))) }
+
+    return out + [Fact("Ring width", across(f.width)), Fact("Asymmetry", String(format: "%.2f", f.asymmetry)), Fact("Brightest side", String(format: "%.0f° left of up", f.angle))]
+}
+
+/// The radio view's total flux, as the EHT measures it, S = (2kν²/c²) Σ T_b ΔΩ, for a real hole (its distance is known)
+private func fluxFacts(_ c: Cam, _ r: Renderer) -> [Fact] {
+    guard let (src, _) = radioSource(), r.meanTb > 0 else { return [] }
 
     let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12, w = settings.fov * Double.pi / 180 * c.dist * tg
     let k: Double = 2 * 1.380_649e-16 * settings.nu * settings.nu / (2.997_924_58e10 * 2.997_924_58e10), sr: Double = w * w * r.radioAspect

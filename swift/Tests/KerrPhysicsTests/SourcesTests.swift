@@ -111,4 +111,29 @@ final class SourcesTests: XCTestCase {
         XCTAssertEqual(set0["temp"], min(Kerr.diskPeakTemperature(a: 0.998, mSun: 21.2, mdotEdd: 0.02, j: Kerr.defaultTorque), 1e6))
         XCTAssertEqual(set1["temp"], min(Kerr.diskPeakTemperature(a: 0.998, q: 0.05, mSun: 21.2, mdotEdd: 0.02, j: Kerr.defaultTorque), 1e6))
     }
+
+    /// A thin ring 42 across, blurred by beams up to the EHT's 20: the fit, corrected for the blur, gives its size back
+    func testRingSizeThroughABeam() throws {
+        let n = 121, c = 60.0, d = 42.0
+
+        for beam in [5.0, 10, 20] {
+            let s2 = pow(beam / 2.354_82, 2)
+            var img = [Float](repeating: 0, count: n * n)
+
+            for i in 0..<(n * n) {
+                let x = Double(i % n) - c, y = Double(i / n) - c
+
+                for k in 0..<180 {
+                    let a = Double(k) * .pi / 90, dx = x - 0.5 * d * cos(a), dy = y - 0.5 * d * sin(a)
+                    img[i] += Float(exp(-0.5 * (dx * dx + dy * dy) / s2))
+                }
+            }
+
+            let f = try XCTUnwrap(Sources.fitRing(img, width: n, height: n)), back = Sources.unblurred(diameter: f.diameter, beam: beam)
+
+            print(String(format: "ring of 42 through a beam of %.0f: seen %.1f, corrected %.1f", beam, f.diameter, back))
+            XCTAssertEqual(back, d, accuracy: 1)
+            if beam == 20 { XCTAssertLessThan(f.diameter, 39.5) }
+        }
+    }
 }

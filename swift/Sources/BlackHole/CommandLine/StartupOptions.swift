@@ -71,6 +71,9 @@ func applyCommandLineSettings() -> StartView {
         }
     }
 
+    // --beam B: the radio view through a telescope's beam B µas wide (a preset's hole, whose distance is known; M for any other)
+    if let v = option("--beam").flatMap(Double.init) { settings.beam = v / (radioSource()?.uas ?? 1) }
+
     if let v = option("--phi").flatMap(Double.init) {   // (the magnetic flux the gas carries, over a preset's)
         settings.flux = v
         settings = settings.sane

@@ -64,6 +64,7 @@ struct Settings: Codable, Equatable {
     var vert = 0.5           // the field's vertical share
     var hotTurb = 0.3        // clumpiness
     var tbRef = 1.0e11       // K: the brightness temperature shown as white
+    var beam = 0.0           // M: how wide the telescope's beam is at half its height, at the hole's distance (0: perfectly sharp)
     var fcol = 0.0                // colour correction f = T_colour / T_eff; 0: from each ring's temperature (Done et al. 2012)
     var band = 1.0                // observing band, as its frequency over the visible's (Planck depends on ν/T only)
 

@@ -13,6 +13,7 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--preset NAME` | a measured black hole: `M87*`, `Sgr A*`, `Cyg X-1`, `GRS 1915+105`, `Gaia BH3`; with `--visible` (no radio view), `--ne0`, `--rhigh`, `--beta0`, `--jet` (the radio view's plasma, over the preset's) |
 | `--3c273`, `--quasar`, `--gargantua` | the inspector's other presets |
 | `--open FILE` | a `.blackhole` file ([file-format.md](file-format.md)) |
+| `--beam B` | the radio view through a telescope's beam B µas wide (the EHT's is 20) for a preset's hole; in M for any other |
 | `--phi φ` | the magnetic flux the gas carries |
 | `--wall NAME`, `--wallid ID` | a saved wallpaper, with its view |
 | `--export FILE` | writes what the options above set up as a `.blackhole` file, and stops |
@@ -47,6 +48,8 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--rooms` | how much room the rays' pieces needed |
 | `--flux` | radio view of a preset: total flux at 230 GHz |
 | `--polstats` | radio view of a preset: polarisation, β₂ and the ring's diameter, as the EHT measures them |
+| `--beamcheck` | with a beam: how far it is from the same Gaussian summed over every pixel (a beam by itself prints the ring fitted to the picture) |
+| `--ringcheck` | radio view with no spin: a thin ring's ticks against [Narayan et al. 2021](https://arxiv.org/abs/2105.01804) (below) |
 | `--sed` | radio view of a preset: the hot flow's spectrum (`--sedgrid nR,nθ,nDir`, `--sedpackets N`, `--sedseed N`, `--kappa`, `--kappa-eps ε`, `--kappa-rinj r`, `--kappa-where all\|jet`) |
 | `--lightcurve N,dt` | with `--deep` and a radio preset: the flux as the 3-D gas evolves |
 | `--flowstats` | the gas's density, field, stresses and motions by radius |
@@ -57,6 +60,12 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--quiet`, `--bump amp,r0,w` | no stirring, only noise at the start; a ring of extra density |
 | `--slingpath s` | where the slingshot goes (`--fps N` steps a second), and stops |
 | `--flowbench`, `--boundstep`, `--untiled`, `--nobc4`, `--nocolumns`, `--noreuse` | timing, and the slower alternatives of a few GPU stages, to compare with |
+
+`--ringcheck` wants the hot flow cut down to a ring, with nothing that the published model leaves out (`--tilt` is from the disc's plane: 1.2217 is 20° from the axis):
+
+    BH_HOTRMIN=5.95 BH_HOTRMAX=6.05 BH_HOTSTEP=0.002 BH_NOFARADAY=1 .build/release/BlackHole --render ring.png --size 800x800 --ss 1 \
+        --dist 1000 --tilt 1.2217 --ringcheck --look '{"hot":true,"pol":true,"spin":0,"fov":1.2,"hotTurb":0,"vert":0,"jet":0,"hotH":0.05,
+        "rHigh":1,"magnet":0,"flow":0,"ne0":1e8,"beta0":1,"nu":1e10,"hotMass":1e6,"tbRef":1e6,"pitch":45}'
 
 ## Reports with no picture (`CommandLine/Reports.swift`)
 

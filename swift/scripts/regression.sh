@@ -56,12 +56,13 @@ render() {   # render BINARY OUTDIR
   run --render @.png $S --preset "M87*" --sed --sedpackets 20000
   run --render @.png $S --quiet --vortices 20 --track 10 --evolve 40
   run --render @.png --size 300x200 --ss 1 --apple 10 --alltiles
+  run --render @.png $S --preset "Sgr A*" --beam 20 --beamcheck --look '{"pol":true}'
   rm -rf "$H"
 }
 echo "Rendering with $BASE…"; render "$WORK/base/$PKG/.build/release/BlackHole" "$WORK/before"
 echo "Rendering with the working tree…"; render "$PWD/.build/release/BlackHole" "$WORK/after"
 
-timing=' ms\| s)\|in [0-9.]* s\|M of flow in'   # lines that report how long something took
+timing='^fit: \| ms\| s)\|in [0-9.]* s\|M of flow in'   # lines that report how long something took
 bad=0
 for f in "$WORK"/before/*.png "$WORK"/before/*.blackhole; do
   cmp -s "$f" "$WORK/after/${f:t}" || { echo "differs: ${f:t}"; bad=1; }

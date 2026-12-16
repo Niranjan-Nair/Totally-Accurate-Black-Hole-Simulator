@@ -268,7 +268,7 @@ final class Renderer {
         return m
     }
 
-    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "tone"]
+    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "beamIn", "beamSpread", "tone"]
     private static let appleKernels = ["appleLight", "appleTiles", "apples"]   // (compiled when the first apple is let go)
 
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
@@ -968,7 +968,10 @@ final class Renderer {
             run(stage["streak"]!, smear.width, smear.height, [bright, smear])
         }
 
-        run(stage["tone"]!, c.w, c.h, [hdr, halo, image, smear])
+        var beam = spreadByBeam(u, run, e)
+
+        e.setBytes(&beam, length: MemoryLayout<Beam>.stride, index: 2)
+        run(stage["tone"]!, c.w, c.h, [hdr, halo, image, smear, beam.cell > 0 ? beamMaps[0] : small])
         e.endEncoding()
 
         let r = cb.makeRenderCommandEncoder(descriptor: pass)!
@@ -985,6 +988,94 @@ final class Renderer {
         r.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         r.endEncoding()
         return sums
+    }
+
+    // ── the telescope's beam (11-beam.metal) ──
+    struct Beam {
+        var cell: UInt32 = 0, sigma: Float = 0, w: UInt32 = 0, h: UInt32 = 0, keep: UInt32 = 0
+    }
+
+    /// The last radio picture as the beam leaves it: Stokes I in cells, once the GPU is done, and how many M one is across. Kept only when
+    /// a ring is to be fitted to it: with a narrow beam it is as big as the picture
+    struct Spread {
+        let map: MTLBuffer, w: Int, h: Int, cell: Double
+    }
+
+    private(set) var spread: Spread?
+    private var beamMaps: [MTLTexture] = []
+
+    private func spreadByBeam(_ u: Uniforms, _ run: (MTLComputePipelineState, Int, Int, [MTLTexture?]) -> Void, _ e: MTLComputeCommandEncoder) -> Beam {
+        let W = Int(u.size.x), H = Int(u.size.y), C = SIMD3(Double(u.C.x), Double(u.C.y), Double(u.C.z))
+        let pixel = 2 * Double(u.view.x) / Double(W) * length(C), sigma = settings.beam / 2.354_82 / pixel   // (M a pixel; pixels)
+
+        guard settings.hot, sigma > 0.3 else {
+            spread = nil
+            ring = nil
+            beamMaps = []
+            return Beam()
+        }
+
+        // the cells' averaging and the spline spread by (n² − 1)/12 and n²/3 pixels² themselves
+        let n = max(1, Int(sigma / 4)), N = Double(n), w = (W + n - 1) / n, h = (H + n - 1) / n
+        let left = n == 1 ? sigma * sigma : sigma * sigma - (N * N - 1) / 12 - N * N / 3
+        var beam = Beam(cell: UInt32(n), sigma: Float(sqrt(left) / N), w: UInt32(w), h: UInt32(h), keep: fitDue ? 1 : 0)
+
+        if beamMaps.isEmpty || beamMaps[0].width < w || beamMaps[0].height < h || beamMaps[0].width > 2 * w {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w + w / 8, height: h + h / 8, mipmapped: false)
+
+            d.usage = [.shaderRead, .shaderWrite]
+            d.storageMode = .private
+            beamMaps = [dev.makeTexture(descriptor: d)!, dev.makeTexture(descriptor: d)!]
+        }
+
+        let map = fitDue ? dev.makeBuffer(length: w * h * 4, options: .storageModeShared)! : nil
+
+        e.setBytes(&beam, length: MemoryLayout<Beam>.stride, index: 2)
+        e.setBuffer(map ?? colour, offset: 0, index: 4)   // (unread without `keep`)
+        run(stage["beamIn"]!, w, h, [hdr, beamMaps[0]])
+
+        for pass in 0..<2 {
+            var way = SIMD2<UInt32>(pass == 0 ? 1 : 0, pass == 0 ? 0 : 1)
+
+            e.setBytes(&way, length: 8, index: 3)
+            run(stage["beamSpread"]!, w, h, [beamMaps[pass], beamMaps[1 - pass]])
+        }
+
+        spread = map.map { Spread(map: $0, w: w, h: h, cell: pixel * N) }
+        return beam
+    }
+
+    /// The ring in that picture, as the EHT measures it, lengths in M: fitted off the main thread, one at a time, at most twice a second
+    private(set) var ring: Sources.RingFit?
+    private var fitting = false, fitted = 0.0
+    private var fitDue: Bool { !isWallpaper && !fitting && ProcessInfo.processInfo.systemUptime - fitted > 0.5 }   // (the wallpaper shows no readouts)
+
+    func noteRing(_ s: Spread) {
+        guard fitDue else { return }
+
+        fitting = true
+        fitted = ProcessInfo.processInfo.systemUptime
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let f = Renderer.fitRing(s)
+
+            DispatchQueue.main.async {
+                self?.fitting = false
+                self?.ring = f
+            }
+        }
+    }
+
+    static func fitRing(_ s: Spread) -> Sources.RingFit? {
+        let p = s.map.contents().bindMemory(to: Float.self, capacity: s.w * s.h)
+        let up = (0..<s.h).reversed().flatMap { y in UnsafeBufferPointer(start: p + y * s.w, count: s.w) }   // (fitRing's y runs up)
+        guard var f = Sources.fitRing(up, width: s.w, height: s.h) else { return nil }
+
+        f.cx = (f.cx + 0.5 - 0.5 * Double(s.w)) * s.cell   // (from the middle of the picture)
+        f.cy = (f.cy + 0.5 - 0.5 * Double(s.h)) * s.cell
+        f.diameter *= s.cell
+        f.width *= s.cell
+        return f
     }
 
     // ── the apples (Apple.swift) ──

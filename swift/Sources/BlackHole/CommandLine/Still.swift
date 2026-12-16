@@ -48,6 +48,8 @@ final class Still {
         printRadioFlux()
         printHotFlowSpectrum()
         printPolarisation()
+        checkRing()
+        measureBeam()
         printSummary()
         save()
     }
@@ -862,6 +864,79 @@ final class Still {
         }
 
         print(String(format: "polarisation: net |m| %.1f%%, ⟨|m|⟩ %.1f%% per pixel (%.2f µas), %.1f%% at 20 µas (EHT 2017 M87*: net 1–3.7%%, ⟨|m|⟩ 5.7–10.7%%)", 100 * n0, 100 * m0, pixUas, 100 * m1))
+    }
+
+    /// With a telescope beam (the radio view's `beam`): the ring fitted to the picture. --beamcheck: the beam's spreading against the same
+    /// Gaussian summed directly over every pixel, at 200 places
+    private func measureBeam() {
+        guard let s = renderer.spread, let h = renderer.hdr else { return }
+
+        let start = DispatchTime.now().uptimeNanoseconds, fit = Renderer.fitRing(s), ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+
+        if let f = fit {
+            let real = radioSource(), k = real?.uas ?? 1, unit = real == nil ? "M" : "µas"
+            print(String(format: "ring at a beam of %.1f %@: diameter %.1f (as blurred: %.1f), width %.1f, asymmetry %.2f, brightest %.0f° left of up", settings.beam * k, unit, Sources.unblurred(diameter: f.diameter, beam: settings.beam) * k, f.diameter * k, f.width * k, f.asymmetry, f.angle))
+        } else { print("ring: none to fit") }
+        guard arguments.contains("--beamcheck") else { return }
+
+        print(String(format: "fit: %.1f ms, of %d × %d", ms, s.w, s.h))
+
+        let px = pixels(of: h), W = h.width, H = h.height, n = W / s.w + (W % s.w == 0 ? 0 : 1), sigma = settings.beam / 2.354_82 / (s.cell / Double(n))
+        let map = s.map.contents().bindMemory(to: Float.self, capacity: s.w * s.h), N = Double(n)
+        let peak = (0..<s.w * s.h).map { Double(map[$0]) }.max()!
+        var worst = 0.0
+
+        // (the cells, before the spline that reads them, are the picture spread by σ less the spline's own share)
+        let here = n == 1 ? sigma : sqrt(sigma * sigma - N * N / 3)
+
+        for i in 0..<200 {
+            let cx = (37 * i + 11) % (s.w - 1), cy = (61 * i + 7) % (s.h - 1), x0 = (Double(cx) + 0.5) * N - 0.5, y0 = (Double(cy) + 0.5) * N - 0.5
+            var sum = 0.0, all = 0.0
+
+            for y in 0..<H { for x in 0..<W {
+                let d = (Double(x) - x0) * (Double(x) - x0) + (Double(y) - y0) * (Double(y) - y0)
+                guard d < 36 * here * here else { continue }
+
+                let w = exp(-0.5 * d / (here * here))
+                sum += w * Double(px[4 * (y * W + x)])
+                all += w
+            } }
+
+            worst = max(worst, abs(sum / all - Double(map[cy * s.w + cx])) / peak)
+        }
+
+        print(String(format: "beam: σ %.1f pixels, in cells of %d; off the direct sum by %.3f%% of the peak at most", sigma, n, 100 * worst))
+    }
+
+    /// --ringcheck (docs/command-line.md has the settings): the radio view cut down to a thin ring of gas on circular orbits, its ticks
+    /// against the published ring model's (KerrPhysics RingModel, Narayan et al. 2021)
+    private func checkRing() {
+        guard arguments.contains("--ringcheck"), settings.hot, settings.pol, settings.spin == 0, settings.charge == 0, let h = renderer.hdr else { return }
+
+        let R = 0.5 * ((Env.double("BH_HOTRMIN") ?? 0) + (Env.double("BH_HOTRMAX") ?? 30)), px = pixels(of: h), tilt = acos(camera.C.z / camera.dist)
+        let perM = Double(h.width) / (settings.fov * .pi / 180 * camera.dist)
+
+        // a circular orbit's speed past someone at rest there, and the shader's field (bBL, hot) in the gas's own frame
+        let beta = 1 / (R - 2).squareRoot(), pitch = settings.pitch * .pi / 180
+        let eta = atan2(cos(pitch) / (1 - beta * beta).squareRoot(), -sin(pitch) / (1 - 2 / R).squareRoot())
+        var worst = 0.0, sum = 0.0, seen = 0
+
+        for i in 0..<72 {
+            let t = RingModel.tick(R: R, inclination: tilt, beta: beta, chi: .pi / 2, eta: eta, phi: 2 * .pi * (Double(i) + 0.5) / 72)
+            let x = Int(0.5 * Double(h.width) + t.at.x * perM), y = Int(0.5 * Double(h.height) - t.at.y * perM)
+            guard x >= 0, y >= 0, x < h.width, y < h.height else { continue }
+
+            let at = 4 * (y * h.width + x), q = Double(px[at + 1]), u = Double(px[at + 2])
+            guard q * q + u * u > 0 else { continue }
+
+            let off = abs(remainder(0.5 * atan2(u, q) - t.angle, .pi)) * 180 / .pi
+
+            worst = max(worst, off)
+            sum += off
+            seen += 1
+        }
+
+        print(String(format: "ring at %.1f M seen from %.0f°, %.2f c: %d of 72 ticks seen, off the published model by %.2f° on average, %.2f° at most", R, tilt * 180 / .pi, beta, seen, sum / Double(max(seen, 1)), worst))
     }
 
     /// What the picture shows of the hole and the viewer, as the readouts have it

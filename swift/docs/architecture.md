@@ -46,7 +46,7 @@ The renderer splits the work by how often it has to be done:
    (`10-picture.metal`, `12-film.metal`), then scaled to the window.
 
 In the radio view, rays are traced by `traceHot` instead, which integrates the hot flow's synchrotron emission and polarisation
-along each ray (`04-hot-flow.metal`). Apples (`11-apple.metal`) are drawn into the pixels whose beams they may cross.
+along each ray (`04-hot-flow.metal`); a telescope's beam can then blur it (`11-beam.metal`). Apples (`11-apple.metal`) are drawn into the pixels whose beams they may cross.
 
 ## Where to change what
 

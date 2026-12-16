@@ -335,6 +335,7 @@ struct InspectorView: View {
             $0.band = $1.band
             $0.nu = $1.nu
             $0.tbRef = $1.tbRef
+            $0.beam = $1.beam
             $0.pol = $1.pol
             $0.pitch = $1.pitch
         }) {
@@ -343,6 +344,9 @@ struct InspectorView: View {
             if hot {
                 row("Frequency", \.nu, 1e10...1e12, log: true, scale: 1e-9, "The frequency observed; the EHT's is 230 GHz") { String(format: "%.0f GHz", $0 / 1e9) }
                 row("White point", \.tbRef, 1e9...1e12, log: true, "Brightness temperature shown as white") { sci($0, 2) + " K" }
+                row("Telescope beam", \.beam, 0...15, scale: radioSource()?.uas ?? 1, "How blurred the telescope leaves it: the beam's width at half its height. The EHT's is 20 µas. With it on, the ring is measured as the EHT measures it") { x in
+                    x == 0 ? "None" : String(format: radioSource() == nil ? "%.1f M" : "%.1f µas", x * (radioSource()?.uas ?? 1))
+                }
                 toggle("Polarisation", $m.look.pol, "Ticks along the light's electric field, as long as the light is polarised")
                 if m.look.pol { row("Field pitch", \.pitch, 0...90, "How tightly the magnetic field winds, from the toroidal", f("%.0f°")) }
             } else {
