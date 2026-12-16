@@ -221,12 +221,12 @@ final class ShaderPortTests: XCTestCase {
 
                 for way in stride(from: 0.2, to: 6.2, by: 0.5) {
                     // p_t that makes it light, going back in time as the app's rays do: p² − p_t² − f (k·p − p_t)² = 0
-                    let p = SIMD2(cos(way), sin(way)), kp = simd_dot(k, p), disc = f * f * kp * kp - (1 + f) * (f * kp * kp - 1)
+                    let p = SIMD2(cos(way), sin(way)), kp = (k * p).sum(), disc = f * f * kp * kp - (1 + f) * (f * kp * kp - 1)
                     let pt = (f * kp + disc.squareRoot()) / (1 + f), ray = p - f * (kp - pt) * k
 
                     // the light itself went the other way: out, where the ray goes in
                     let E = pt, L = x.y * p.x - x.x * p.y, R = pow(d * E - a * L, 2) - D * pow(L - a * E, 2)
-                    let pr = (simd_dot(x, ray) < 0 ? 1.0 : -1.0) * max(R, 0).squareRoot() / D
+                    let pr = ((x * ray).sum() < 0 ? 1.0 : -1.0) * max(R, 0).squareRoot() / D
 
                     func seen(_ om: Double, _ vr: Double) -> Double {
                         let space = (d + a * a * f) * om * om + r * r / D * vr * vr
