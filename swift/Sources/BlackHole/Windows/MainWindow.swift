@@ -120,7 +120,7 @@ final class MainWindow {
             begun = window_time()
         }
 
-        state.flush()
+        state.quit()
         window_close()
         exit(0)
     }

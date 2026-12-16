@@ -64,7 +64,7 @@ struct ParamRow: View {
 struct InspectorView: View {
     @ObservedObject var m: AppModel
     @State private var doomed: UUID?
-    private let d = Settings()
+    private let d = Settings.opening
 
     var body: some View {
         VStack(spacing: 0) {

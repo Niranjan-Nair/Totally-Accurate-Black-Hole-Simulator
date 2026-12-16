@@ -5,7 +5,7 @@ import GPU
 import KerrPhysics
 
 final class Panel {
-    private let s: PanelState, d = Settings()
+    private let s: PanelState, d = Settings.opening
 
     init(_ state: PanelState) { s = state }
 

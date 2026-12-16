@@ -35,6 +35,8 @@ final class PanelState {
 
         look = saved.look.sane
         preferences = saved.prefs
+        if let view = saved.view { v.flight = view.flight }
+
         v.show(look)
     }
 
@@ -59,6 +61,15 @@ final class PanelState {
         changed = nil
         saved.save()
         if let d = try? JSONEncoder().encode(shown) { try? d.write(to: PanelState.file, options: .atomic) }
+    }
+
+    /// Keeps the view for the next launch, with everything else. A fall can't be taken up again, so after one the camera starts from the
+    /// opening view
+    func quit() {
+        let f = viewport.flight
+
+        saved.view = f.mode == .free ? Viewpoint(f) : nil
+        flush()
     }
 
     /// A black hole of the menu's, and the view of it

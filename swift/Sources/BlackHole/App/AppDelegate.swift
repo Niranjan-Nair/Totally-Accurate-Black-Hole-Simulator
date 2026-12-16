@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func application(_ a: NSApplication, open urls: [URL]) { if let u = urls.last { model.open(u) } }   // (from the Finder, the Dock or Open Recent)
-    func applicationWillTerminate(_ n: Notification) { model.flush() }
+    func applicationWillTerminate(_ n: Notification) { model.quit() }
 
     /// With the wallpaper off, its still on the desktop follows the wallpaper picked here (the wallpaper keeps its own while it runs).
     /// Only over a still of ours: a picture someone chose themselves is left alone
