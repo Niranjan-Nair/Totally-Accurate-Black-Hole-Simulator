@@ -1,25 +1,33 @@
+<div align="center">
+
+<img src="swift/docs/images/icon.png" width="128" alt="The app's icon">
+
 # Totally Accurate Black Hole Simulator
 
-A black hole simulator for macOS, ray traced in real time on the GPU. It shows a spinning, possibly charged (Kerr–Newman) black hole
-with its accretion disc, jets and the real night sky behind it, and works out what you would see and feel from anywhere around it:
-flying by, falling in, or watching an apple fall. The same picture can run as a live desktop wallpaper.
+**Fly around, fall into, or drop an apple into a physically accurate black hole, ray traced in real time.**
+
+[![Latest release](https://img.shields.io/github/v/release/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator?label=release&color=e8703a)](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20(preview)-555)](#install)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[**Download**](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest) · [What it shows](#what-it-shows) · [Using the app](#using-the-app) · [Build from source](#build-from-source) · [The physics](swift/docs/physics.md)
+
+<img src="swift/docs/images/hero.jpg" alt="A spinning black hole with a glowing, turbulent accretion disc, whose far side is bent up over the hole's shadow">
+
+</div>
+
+It shows a spinning, possibly charged (Kerr–Newman) black hole with its accretion disc, jets and the real night sky behind it, and works
+out what you would see and feel from anywhere around it. On the Mac, the same picture can run as a live desktop wallpaper.
 
 The physics comes first. Light follows exact null geodesics; the disc's temperature, the gas supply's effect on the flow, the jets'
 power, the corona's X-rays and the radio view of M87* and Sgr A* all come from published models, each checked against its source in
 the tests. Where something is approximated or left out, the code says so.
 
-## What it shows
+| Gargantua, from *Interstellar* | A quasar and its jet |
+|:---:|:---:|
+| <img src="swift/docs/images/gargantua.jpg" alt="Gargantua: a thin disc, brighter on the side that turns towards the viewer"> | <img src="swift/docs/images/quasar.jpg" alt="A quasar: a thick, blue-white disc with a narrow jet rising from its middle"> |
 
-- **Spacetime**: Kerr–Newman geodesics in Kerr–Schild coordinates (RK4 on the GPU), checked against the exact critical curve;
-  light-travel delays, aberration and the Doppler and gravitational shifts of every colour.
-- **The disc**: Novikov–Thorne temperatures with a torque at the inner edge, plunging gas, returning radiation and colour correction;
-  a turbulent, magnetised gas flow simulated on the GPU (2-D MHD), with an optional 3-D MHD simulation of the inner disc.
-- **What the gas supply makes of it**: thin disc, hot flow or both, its luminosity, thickness and winds; jets from the spin and the
-  magnetic flux (Blandford–Znajek); the corona's spectrum and its flicker.
-- **The radio view**: the hot flow at 230 GHz with polarisation and Faraday rotation, for comparison with the Event Horizon Telescope.
-- **The sky**: 112,787 stars from the HYG catalogue and a Milky Way panorama, lensed and shifted.
-- **The viewer**: free flight near light speed, free fall through the horizon, a slingshot round the hole; time dilation and tides.
-- **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3 and 3C 273 as measured; a template quasar; Interstellar's Gargantua.
+<p align="center"><sub>All three pictures are rendered by the simulator and not retouched.</sub></p>
 
 ## Install
 
@@ -41,13 +49,18 @@ Download the installer from the [latest release](https://github.com/Niranjan-Nai
 asks GitHub once a day for the latest version's number, which can be turned off under Render > Updates, and installs nothing unasked.
 [`swift/docs/releasing.md`](swift/docs/releasing.md) says how releases are made.
 
-## Build and run
+## What it shows
 
-Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
-
-    ./build.sh          # builds "Totally Accurate Black Hole Simulator.app" and "TABHS Wallpaper.app" in swift/
-    swift test          # the physics tests
-    open "Totally Accurate Black Hole Simulator.app"
+- **Spacetime**: Kerr–Newman geodesics in Kerr–Schild coordinates (RK4 on the GPU), checked against the exact critical curve;
+  light-travel delays, aberration and the Doppler and gravitational shifts of every colour.
+- **The disc**: Novikov–Thorne temperatures with a torque at the inner edge, plunging gas, returning radiation and colour correction;
+  a turbulent, magnetised gas flow simulated on the GPU (2-D MHD), with an optional 3-D MHD simulation of the inner disc.
+- **What the gas supply makes of it**: thin disc, hot flow or both, its luminosity, thickness and winds; jets from the spin and the
+  magnetic flux (Blandford–Znajek); the corona's spectrum and its flicker.
+- **The radio view**: the hot flow at 230 GHz with polarisation and Faraday rotation, for comparison with the Event Horizon Telescope.
+- **The sky**: 112,787 stars from the HYG catalogue and a Milky Way panorama, lensed and shifted.
+- **The viewer**: free flight near light speed, free fall through the horizon, a slingshot round the hole; time dilation and tides.
+- **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3 and 3C 273 as measured; a template quasar; Interstellar's Gargantua.
 
 ## Using the app
 
@@ -64,6 +77,17 @@ Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
 
 Every setting is in the inspector beside the picture. Views can be saved as wallpapers and shown behind the desktop icons by
 TABHS Wallpaper, which pauses on battery and while the app is in use.
+
+## Build from source
+
+Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
+
+    ./build.sh          # builds "Totally Accurate Black Hole Simulator.app" and "TABHS Wallpaper.app" in swift/
+    swift test          # the physics tests
+    open "Totally Accurate Black Hole Simulator.app"
+
+The Windows version draws with Vulkan and lives on the
+[`windows`](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/tree/windows) branch, whose README says how to build it.
 
 ## Stills and measurements from the command line
 
@@ -94,10 +118,9 @@ Contributors (people and coding agents) should read [`AGENTS.md`](AGENTS.md) fir
 
 ## Credits
 
-The picture's renderer (path caching, turbulence, film look, wallpaper) comes from
-this project's first version; the physics
-library is a Swift port of an earlier Rust simulator by the same author, with charge added throughout. Published sources for each
-model are cited in the code next to where they are used, and collected in [`swift/docs/physics.md`](swift/docs/physics.md).
+The picture's renderer (path caching, turbulence, film look, wallpaper) comes from this project's first version; the physics library is
+a Swift port of an earlier Rust simulator by the same author, with charge added throughout. Published sources for each model are cited
+in the code next to where they are used, and collected in [`swift/docs/physics.md`](swift/docs/physics.md).
 
 ## License
 
