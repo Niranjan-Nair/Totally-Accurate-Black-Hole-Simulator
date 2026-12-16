@@ -31,7 +31,9 @@ foreach ($dll in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
     if (Test-Path $file) { Copy-Item $file $app }
 }
 
-# The licences of what is built in
+# The licences: the app's own, the sky data's, and those of what is built in
+Copy-Item ..\LICENSE "$app\LICENSE.txt"
+Copy-Item ..\THIRD-PARTY.md $app
 New-Item -ItemType Directory "$app\licences" | Out-Null
 Copy-Item Sources\GPU\vendor\imgui\LICENSE.txt "$app\licences\Dear ImGui.txt"
 Copy-Item Sources\GPU\vendor\glfw\LICENSE.md "$app\licences\GLFW.txt"
