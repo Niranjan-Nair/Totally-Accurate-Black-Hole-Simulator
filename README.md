@@ -81,4 +81,4 @@ model are cited in the code next to where they are used, and collected in [`swif
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved.
+[MIT](LICENSE). The star catalogue and the Milky Way image have their own terms: see [`THIRD-PARTY.md`](THIRD-PARTY.md).
