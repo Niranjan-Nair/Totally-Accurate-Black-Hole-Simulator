@@ -23,9 +23,22 @@ the tests. Where something is approximated or left out, the code says so.
 
 ## Install
 
-From the [latest release](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest): open
-`TABHS-Installer-macOS.dmg` (Apple silicon, macOS 15 or later) or `TABHS-Installer-Windows.exe` (Windows 10 or 11, a graphics card with
-Vulkan 1.3). It installs the newest version. [`swift/docs/releasing.md`](swift/docs/releasing.md) says how they are made.
+Download the installer from the [latest release](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest).
+
+**Mac** (Apple silicon, macOS 15 or later)
+
+1. Open `TABHS-Installer-macOS.dmg`, then **TABHS Installer** in it.
+2. The first time, macOS stops it, as it isn't notarised by Apple: go to System Settings > Privacy & Security, choose **Open Anyway**, and
+   open it again.
+3. Choose whether you want the live wallpaper too, and click **Install**. The wallpaper is turned on from the simulator.
+
+**Windows** (preview; 64-bit Windows 10 or 11, a graphics card with an up-to-date Vulkan 1.3 driver)
+
+1. Run `TABHS-Installer-Windows.exe`. If Windows warns about it, as it isn't signed, choose **More info**, then **Run anyway**.
+2. Follow the steps. The live wallpaper is only on the Mac. To remove the app, go to Settings > Apps.
+
+**To update**, run the installer again: it fetches the newest version and replaces the app, and your settings stay. The app doesn't update by
+itself. [`swift/docs/releasing.md`](swift/docs/releasing.md) says how releases are made.
 
 ## Build and run
 
