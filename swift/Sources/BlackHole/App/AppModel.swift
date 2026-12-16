@@ -21,6 +21,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var facts = [Fact]()   // what follows from the settings shown, or how fast they are drawn
     var press: (UInt16) -> Void = { _ in }, focus: () -> Void = {}   // (a key of the camera's; the keyboard back to it)
 
+    let updates = Updates()
     @Published var running = false
     @Published var flying = true   // (not falling)
     @Published private(set) var editing: UUID?
@@ -35,6 +36,7 @@ final class AppModel: ObservableObject {
         if let view = saved.view { v.flight = view.flight }
 
         v.show(look)
+        updates.changed = { [weak self] in self?.objectWillChange.send() }
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(elsewhere(_:)), name: Saved.changed, object: nil, suspensionBehavior: .deliverImmediately)
     }
 
@@ -254,6 +256,10 @@ final class AppModel: ObservableObject {
     /// every frame: what the panel shows of how things are, twice a second while it is up
     func poll(_ c: Cam) {
         if flying != (viewport.flight.mode == .free) { flying.toggle() }
+
+        var last = saved.lookedForUpdate
+        updates.poll(saved.checkUpdates, last: &last)
+        if last != saved.lookedForUpdate { saved.lookedForUpdate = last }
 
         let now = CACurrentMediaTime()
         guard inspector, now - looked > 0.5 || checked == 0 else { return }

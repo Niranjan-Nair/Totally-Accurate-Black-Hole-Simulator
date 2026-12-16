@@ -79,6 +79,14 @@ struct InspectorView: View {
                 }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).background(Color.accentColor.opacity(0.25))
             }
 
+            if m.updates.found || m.updates.fetching {
+                HStack {
+                    Text(m.updates.text)
+                    Spacer()
+                    Button("Update") { m.updates.update() }.buttonStyle(.borderedProminent).disabled(m.updates.busy)
+                }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 8).background(Color.accentColor.opacity(0.25))
+            }
+
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -418,6 +426,14 @@ struct InspectorView: View {
 
         group("Display") { choice("Frame rate limit", $m.saved.prefs.fps, [("30", 30), ("60", 60)], "Frames per second") }
         facts("Performance")
+
+        if let version = Updates.version {
+            group("Updates") {
+                toggle("Check once a day", $m.saved.checkUpdates, "Asks GitHub for the latest version's number. Nothing is installed unless you say so")
+                note("Version \(version). \(m.updates.text)")
+                if !m.updates.found { Button("Check Now") { m.updates.look() }.controlSize(.small).disabled(m.updates.busy) }
+            }
+        }
     }
 
     // ── the desktop ──

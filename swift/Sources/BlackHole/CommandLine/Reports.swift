@@ -7,8 +7,35 @@ import KerrPhysics
 func runReportIfAsked() {
     if arguments.contains("--qsed") { printQuasarSpectrum() }
     if arguments.contains("--presets") { printPresets() }
+    if arguments.contains("--update") { updateNow() }
 
     runGasModelCheckIfAsked()
+}
+
+/// --update: installs the latest version over this one, if it is newer
+private func updateNow() -> Never {
+    guard let version = Updates.version else {
+        print("This copy has no version, so it can't be updated.")
+        exit(1)
+    }
+
+    let updates = Updates()
+    var started = false
+
+    func wait() { while updates.busy { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) } }
+
+    updates.quit = { started = true }
+    print("This is version \(version).")
+    updates.look()
+    wait()
+    print(updates.text)
+    guard updates.found else { exit(updates.state == .latest ? 0 : 1) }
+
+    updates.update()
+    print(updates.text)
+    wait()
+    print(started ? "Its installer has started." : updates.text)
+    exit(started ? 0 : 1)
 }
 
 // --qsed [--kte keV]: the quasar's spectrum, disc and corona (KerrPhysics Corona), for the settings as a still would have them (--look,
