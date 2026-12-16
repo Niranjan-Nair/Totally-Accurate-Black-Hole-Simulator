@@ -37,8 +37,9 @@ Download the installer from the [latest release](https://github.com/Niranjan-Nai
 1. Run `TABHS-Installer-Windows.exe`. If Windows warns about it, as it isn't signed, choose **More info**, then **Run anyway**.
 2. Follow the steps. The live wallpaper is only on the Mac. To remove the app, go to Settings > Apps.
 
-**To update**, run the installer again: it fetches the newest version and replaces the app, and your settings stay. The app doesn't update by
-itself. [`swift/docs/releasing.md`](swift/docs/releasing.md) says how releases are made.
+**To update**, click **Update** when the app says that there is a newer version, or run the installer again. Your settings stay. The app
+asks GitHub once a day for the latest version's number, which can be turned off under Render > Updates, and installs nothing unasked.
+[`swift/docs/releasing.md`](swift/docs/releasing.md) says how releases are made.
 
 ## Build and run
 

@@ -14,11 +14,11 @@ final class InstallerDelegate: NSObject, NSApplicationDelegate {
     @MainActor func applicationWillTerminate(_ note: Notification) { model.removed?.ejectAfterQuitting() }
 }
 
-@main struct InstallerApp: App {
+@main struct InstallerApp: SwiftUI.App {
     @NSApplicationDelegateAdaptor private var delegate: InstallerDelegate
 
     var body: some Scene {
-        Window("TABHS Installer", id: "installer") { InstallerView(model: delegate.model) }
+        Window("TABHS Installer", id: "installer") { InstallerView(model: delegate.model).task { await delegate.model.look() } }
             .windowResizability(.contentSize)
     }
 }

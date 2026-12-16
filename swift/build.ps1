@@ -32,6 +32,7 @@ foreach ($dll in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
 }
 
 # The licences: the app's own, the sky data's, and those of what is built in
+Copy-Item VERSION $app   # (what the app takes as its own version)
 Copy-Item ..\LICENSE "$app\LICENSE.txt"
 Copy-Item ..\THIRD-PARTY.md $app
 New-Item -ItemType Directory "$app\licences" | Out-Null

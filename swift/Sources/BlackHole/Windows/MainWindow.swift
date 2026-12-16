@@ -81,7 +81,7 @@ final class MainWindow {
             state.poll(c)
         }
 
-        while !window_closing() {
+        while !window_closing() && !state.leaving {
             RunLoop.main.run(until: Date())   // (what other threads have handed to this one)
 
             if let u = opened {

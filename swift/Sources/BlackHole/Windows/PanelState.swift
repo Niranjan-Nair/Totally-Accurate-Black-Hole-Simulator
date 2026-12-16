@@ -26,6 +26,8 @@ final class PanelState {
 
     private(set) var facts: [Fact] = []   // what follows from the settings shown, or how fast they are drawn
     let viewport: Viewport
+    let updates = Updates()
+    private(set) var leaving = false   // an update's installer has started, and needs the app closed
     private var changed: Double?, looked = 0.0, title = "Black Hole"   // when something last changed that isn't saved yet; what the last file was called
     private static let file = Saved.folder.appendingPathComponent("ui.json")
 
@@ -38,6 +40,7 @@ final class PanelState {
         if let view = saved.view { v.flight = view.flight }
 
         v.show(look)
+        updates.quit = { [weak self] in self?.leaving = true }
     }
 
     private func lookChanged() {
@@ -115,6 +118,7 @@ final class PanelState {
     func poll(_ c: Cam) {
         let now = CACurrentMediaTime()
 
+        updates.poll(saved.checkUpdates, last: &saved.lookedForUpdate)
         if let t = changed, now - t > 0.3 { flush() }
         guard shown.inspector, now - looked > 0.5 else { return }
 

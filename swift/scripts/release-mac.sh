@@ -23,7 +23,7 @@ ditto -c -k --norsrc "$WORK/apps" "$OUT/TABHS-macOS.zip"
 
 INSTALLER="$WORK/image/TABHS Installer.app/Contents"
 mkdir -p "$INSTALLER/MacOS" "$INSTALLER/Resources"
-swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos15.0 -file-prefix-map "$PWD=." -o "$INSTALLER/MacOS/Installer" Installer/Mac/*.swift
+swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos15.0 -file-prefix-map "$PWD=." -o "$INSTALLER/MacOS/Installer" Installer/Mac/*.swift Sources/BlackHole/Updates/Release.swift
 strip -S -x "$INSTALLER/MacOS/Installer" 2>/dev/null
 cp "$OUT/TABHS-macOS.zip" "$INSTALLER/Resources/Apps.zip"
 cp Icons/App.icns "$INSTALLER/Resources/Icon.icns"
@@ -42,7 +42,6 @@ cat > "$INSTALLER/Info.plist" <<P
 <key>NSDownloadsFolderUsageDescription</key><string>To move the installer to the Trash, as you chose.</string>
 <key>NSDesktopFolderUsageDescription</key><string>To move the installer to the Trash, as you chose.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>To move the installer to the Trash, as you chose.</string>
-<key>TABHSFeed</key><string>${FEED:-https://api.github.com/repos/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest}</string>
 </dict></plist>
 P
 codesign --force -s - "${INSTALLER%/Contents}" 2>/dev/null

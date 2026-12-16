@@ -203,6 +203,11 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         model.focus()
     }
     @objc func readout() { model.readout.toggle() }
+    @objc func lookForUpdate() {
+        model.tab = .render
+        showSettings()
+        model.updates.look()
+    }
     @objc func showSettings() { if !model.inspector { inspector() } }
 
     @objc func shortcuts() {
@@ -346,6 +351,7 @@ final class Chrome: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenu
         let a = menu("Totally Accurate Black Hole Simulator")
 
         add(a, "About Totally Accurate Black Hole Simulator", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        add(a, "Check for Updates…", #selector(lookForUpdate), mine: true)
         a.addItem(.separator())
         add(a, "Settings…", #selector(showSettings), ",", mine: true)
         a.addItem(.separator())

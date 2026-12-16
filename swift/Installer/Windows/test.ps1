@@ -37,6 +37,8 @@ try {
     Move-Item release\old.exe $work
 
     $hash = (Get-FileHash "$work\TABHS-Installer-Windows.exe" -Algorithm SHA256).Hash.ToLower()
+    function Remove { Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait; Check "removed" ((Gone "$app\blackhole.exe") -and -not (Installed)) }
+    Remove
     foreach ($case in @(("0" * 64), "0.0.1"), @($hash, $version)) {
         # (as GitHub writes it)
         @{ tag_name = "v$version"; assets = @([ordered]@{ name = "TABHS-Installer-macOS.dmg"; digest = "sha256:wrong"; browser_download_url = "http://wrong/" },
@@ -46,6 +48,30 @@ try {
         Check "the old installer ended with version $($case[1])" ((Installed) -eq $case[1])
     }
     Check "it wasn't deleted, as it wasn't asked to be" (-not (Gone "$work\old.exe"))
+
+    # an old installer that can't reach a newer version leaves the one in place
+    Set-Content "$work\latest.json" "{}"
+    $p = Start-Process "$work\old.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$app`"" -Wait -PassThru
+    Check "an old installer doesn't replace a newer version" ($p.ExitCode -ne 0 -and (Installed) -eq $version)
+
+    # the app updating itself: 0.0.1 in place, whose own --update fetches the newer installer and starts it
+    Remove
+    Run "$work\old.exe" ""
+    Set-Content "$app\VERSION" "0.0.1"   # (the old installer was made from this version's files)
+    @{ tag_name = "v$version"; assets = @(@{ name = "TABHS-Installer-Windows.exe"; digest = "sha256:$hash"; browser_download_url = "http://127.0.0.1:8765/TABHS-Installer-Windows.exe" }) } |
+        ConvertTo-Json -Depth 4 -Compress | Set-Content "$work\latest.json"
+    $env:BH_FEED = "http://127.0.0.1:8765/latest.json"
+    $said = & "$app\blackhole.exe" --update
+    $said | Write-Host
+    Check "the app fetched its update" ($LASTEXITCODE -eq 0 -and "$said" -match "installer has started")
+    for ($i = 0; $i -lt 60 -and (Installed) -ne $version; $i++) { Start-Sleep 1 }
+    Check "and is now version $version" ((Installed) -eq $version)
+    for ($i = 0; $i -lt 60 -and (Get-Content "$app\VERSION").Trim() -ne $version; $i++) { Start-Sleep 1 }
+    Check "with its files" ((Get-Content "$app\VERSION").Trim() -eq $version)
+    Start-Sleep 15   # (it opens the app again, which can't show a picture here)
+    Get-Process | Where-Object Path -like "$app*" | Stop-Process -Force
+    $said = & "$app\blackhole.exe" --update
+    Check "it then says it is the latest" ($LASTEXITCODE -eq 0 -and "$said" -match "This is the latest version")
 }
 finally { Stop-Process $server }
 

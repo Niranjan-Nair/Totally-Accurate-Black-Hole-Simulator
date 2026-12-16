@@ -62,6 +62,7 @@ These start from the default settings, not from the app's saved ones, and apply 
 
 | Option | |
 |---|---|
+| `--update` | installs the latest version over this one, if it is newer (`BH_FEED=url`: another description of the latest release) |
 | `--presets` | what each preset sets, and what its physics gives |
 | `--qsed` | the disc and corona's spectrum (`--kte keV`, `--lamp h,R` for a compact corona, `--flatlamp`) |
 | `--mritest`, `--mriturb`, `--mribench` | the 3-D shearing box's checks (`Simulation/MHD3D.swift`; `--orbits N`) |

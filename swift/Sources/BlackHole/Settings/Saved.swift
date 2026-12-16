@@ -98,6 +98,7 @@ struct Saved: Codable, Equatable {
     var wallpapers = Wallpaper.builtIn, current: UUID?
     var wall = Preferences(pixels: 2, budget: 16, fps: 12), wallSpeed = 0.25   // the wallpaper leaves most of the GPU free, and its disc runs slower
     var onBattery = false         // keep the wallpaper moving on battery
+    var checkUpdates = true, lookedForUpdate = 0.0   // look for a newer version once a day; when that last was, in seconds since 1970
 
     var wallpaper: Wallpaper { wallpapers.first { $0.id == current } ?? wallpapers.first ?? Wallpaper("Default", Flight()) }
 

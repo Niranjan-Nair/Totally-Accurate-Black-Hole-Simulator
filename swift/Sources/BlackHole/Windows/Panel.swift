@@ -13,6 +13,11 @@ final class Panel {
         let tabs = PanelState.Tab.allCases
         for (i, t) in tabs.enumerated() where ui_tab(t.rawValue, s.shown.tab == t, Int32(i), Int32(tabs.count)) { s.shown.tab = t }
 
+        if s.updates.found || s.updates.fetching {
+            note(s.updates.text)
+            if ui_button("Update", "Fetches the new version and installs it. Your settings stay", 0, 1) { s.updates.update() }
+        }
+
         ui_scroll_begin(Int32(tabs.firstIndex(of: s.shown.tab)!))
 
         switch s.shown.tab {
@@ -310,5 +315,15 @@ final class Panel {
 
         group("Display") { choice("Frame rate limit", s.saved.prefs.fps, { s.saved.prefs.fps = $0 }, [("30", 30), ("60", 60)], "Frames per second") }
         facts("Performance")
+
+        if let version = Updates.version {
+            group("Updates") {
+                var on = s.saved.checkUpdates
+                if ui_toggle("Check once a day", "Asks GitHub for the latest version's number. Nothing is installed unless you say so", &on) { s.saved.checkUpdates = on }
+
+                note("Version \(version). \(s.updates.text)")
+                if !s.updates.found && ui_button("Check Now", "Looks for a newer version", 0, 1) { s.updates.look() }
+            }
+        }
     }
 }
