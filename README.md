@@ -21,6 +21,12 @@ the tests. Where something is approximated or left out, the code says so.
 - **The viewer**: free flight near light speed, free fall through the horizon, a slingshot round the hole; time dilation and tides.
 - **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3 and 3C 273 as measured; a template quasar; Interstellar's Gargantua.
 
+## Install
+
+From the [latest release](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest): open
+`TABHS-Installer-macOS.dmg` (Apple silicon, macOS 15 or later) or `TABHS-Installer-Windows.exe` (Windows 10 or 11, a graphics card with
+Vulkan 1.3). It installs the newest version. [`swift/docs/releasing.md`](swift/docs/releasing.md) says how they are made.
+
 ## Build and run
 
 Needs macOS 15 and Xcode (or its command line tools). From `swift/`:
