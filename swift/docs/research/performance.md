@@ -67,3 +67,10 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
 - The swellings' extra nodes: 40–55% (shade 50 → 29, 54 → 34, 153 → 70 ms without them). But not for their own work: nodes that work
   out only the shape, the shift in a straight line between whole ones, were as accurate against 192 nodes and 10–20% *slower*
   (the registers both kinds hold). The cost is the samples and the light they bring in, which the swellings need; not kept.
+
+## The disc's surface up close (accuracy; user 2026-12-15): what it costs
+- The clumps and finer eddies of `docs/physics.md` ("The disc's surface up close"). `--shadebench`, 2164 × 1400, 8 samples a pixel,
+  before → after: opening view (50 M) 13–16 → 16 ms, default look 30 → 38, close 51 → 66, zoomed in 23 → 28, skimming the disc at 13 M 67 → 87.
+  No new textures or buffers.
+- Of the 23 ms more at 13 M, the finer layers' reads were 15, the even temperature's density read 5. Layers that would change the
+  density by under 2% rms aren't read (−3%; the picture changes by a tenth of its own sampling noise).

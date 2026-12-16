@@ -20,6 +20,7 @@ Each model cites its sources where it is implemented. An overview:
 | The gas's flow: log-polar MHD (HLLC or Rusanov), orbital advection, a stand-in for the MRI dynamo | `Rendering/FlowGrid.swift`, `01-flow.metal` |
 | The 3-D gas of the inner disc (optional) | `Simulation/MHDDisc.swift`, `Simulation/MHD3D.swift` |
 | Turbulence below the grid, cloud shadows, grey atmosphere, film look | `02-disc.metal`, `07-ray-paths.metal`, `12-film.metal` (from the upstream renderer) |
+| The disc's surface up close: clumps, and eddies finer than the gas map (Blaes, Hirose & Krolik 2007; Hirose, Krolik & Stone 2006) | `07-ray-paths.metal` |
 
 ## The magnetic field
 
@@ -30,6 +31,28 @@ theorem), so small loops are injected where the stirring is, standing in for the
 - `--windtest --flowstats --evolve 50`: a weak radial field wound by the shear, against the exact |r dΩ/dr| t: within 1–2% over most
   of the disc, up to 8% low at the inner edge by 150 M (wound finer than the grid resolves).
 - `--flowstats --evolve 300`: β 10–60, B_φ/B_r 2.5–4.6 (3-D MRI simulations: about 3–4), Maxwell stress positive (carries spin out).
+
+## The disc's surface up close
+
+What an opaque disc looks like from near by is set at its photosphere, which no simulation of a whole disc resolves. `surface`, `rough`
+and `eddy` (`07-ray-paths.metal`) take its statistics from simulations of small pieces of discs, with radiation:
+
+- Clumps. ln ρ varies by 0.9 (rms) at the photosphere and 0.55 where the light is made, several optical depths in, against a few per
+  cent in the disc's body: [Blaes, Hirose & Krolik 2007](https://arxiv.org/abs/0705.0314), figs. 16 and 17, the same in discs held up by
+  gas and by light; [Hirose, Krolik & Stone 2006](https://arxiv.org/abs/astro-ph/0510741), fig. 12. Used from about 30 deep upwards.
+- Even temperature. Light spreads through the clumps faster than they change: the radiation's energy varies by 0.2 where ln ρ varies
+  by 0.8 (Hirose et al., fig. 12 and § 3.3.3; [Davis et al. 2009](https://arxiv.org/abs/0908.0505), § 4.1). So a clump shows mostly by
+  hiding the hotter gas below it.
+- The same light in all. It escapes more easily through gaps, so the surface settles a little cooler. How much (`LEAK`) isn't from a
+  paper: it is fitted so that the disc gives off what heats it. Ten discs, thin to thick, face-on to edge-on,
+  come within −2 to +5% of the light they give without any clumps (before the surface was modelled, six of them: 0 to +8%).
+- Finer eddies. The cascade goes on far below the gas map's cells ([Kawazura & Kimura 2024](https://arxiv.org/abs/2404.09252)), so where
+  a pixel is finer than the eddies' field (1.6% of the scale height H), the field is laid over itself 12 times smaller, at the
+  strength Kolmogorov's spectrum gives, and again closer still. By itself: from far away nothing is added.
+
+Approximated: the sizes, shapes and spectrum are those of the turbulence below the grid, not measured at a photosphere; denser gas is
+taken as the warmer (the papers give the amounts, not which goes with which); light still passes through each clump as through flat
+layers, not sideways. "Fine turbulence" at 0 leaves out the eddies, and "Contrast" above 0.82 makes the body as rough as the surface.
 
 ## The apple
 

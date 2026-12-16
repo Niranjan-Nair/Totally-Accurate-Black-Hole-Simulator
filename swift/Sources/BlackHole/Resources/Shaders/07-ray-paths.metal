@@ -251,30 +251,74 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
     return n;
 }
 
+// How many times round the orbit the fine eddies' field goes: once in a disc of H/R 0.08, where its eddies are 0.61 H long, and in a
+// thinner one as many more times as keeps them so (once in any disc, they came out 5 H long at H/R 0.01, and drew it as silk)
+#define TURNS max(round(0.08 / HR), 1.0)
+
 // how long the finest eddies are along direction w (x, y, z), at q: they are 0.61 × 0.125 × 0.065 H round, out and up
 static inline float along(float3 q, float3 w, constant Uniforms &u) {
     float a = q.x - u.view.w, cp, sp = sincos(a, cp), wr = w.y * sp + w.x * cp, wp = w.y * cp - w.x * sp;
-    float3 e = float3(wp * HR / 0.049, wr / 0.125, w.z / 0.065);
+    float3 e = float3(wp * HR * TURNS / 0.049, wr / 0.125, w.z / 0.065);
 
     return HR * q.y * rsqrt(max(dot(e, e), 1e-12));
 }
+
+// The surface of an opaque disc: 1 where the mean optical depth above, tau of `whole` top to bottom, is under 1 (the photosphere), 0 in
+// the disc's body, some 30 deep. A see-through disc has none. Three things are different there, the first two as stratified radiation-MHD simulations
+// of discs find, held up by gas or by light alike:
+// · The turbulence is stronger (rough: how many times, in ln ρ, at every scale). Deep down the gas is nearly incompressible; here
+//   magnetic forces outdo its pressure and tear it into clumps and gaps. The spread of ln ρ is 0.9 at the photosphere, with tails to ten
+//   times above and below the mean, and 0.55 where the light is made, several deep (Blaes, Hirose & Krolik 2007, ApJ 664, 1057, fig. 16),
+//   from a few per cent in the body (fig. 17; Hirose, Krolik & Stone 2006, ApJ 640, 901, fig. 12). 0.82 for the map's share of it: the
+//   finer eddies bring the other 21% of the variance.
+// · The temperature hardly follows the clumps: light diffuses through them faster than they change, and keeps it "generally quite
+//   uniform at any given altitude" (Hirose et al., § 3.3.3; Davis et al. 2009, ApJ 703, 569, § 4.1). Where the light is made, the
+//   radiation's energy (∝ T⁴) varies by 0.2 where ln ρ varies by 0.8 (Hirose et al., fig. 12): so the heating there follows the density
+//   averaged over a scale height, times the clumps' own to the power WARMTH. (Denser taken as warmer, as in a compression: the figure
+//   gives only the amounts.) A clump then shows mostly by what it hides, the hotter gas below it.
+// · Light gets out through the gaps more easily than through the same gas spread evenly, so the surface settles cooler, and the disc
+//   gives off what heats it, no more. LEAK: by how much less T⁴, for each unit of ln ρ's variance. Fitted: with it, ten discs (thin to
+//   thick, face-on to edge-on, contrast 0.2–0.7) come within −2 to +5% of their light without any clumps; without it, +2 to +16%.
+#define WARMTH 0.25
+#define LEAK 0.14
+static inline float surface(float tau, float whole) { return smoothstep(3.4, 0.0, log(max(tau, 1.0))) * smoothstep(2.0, 10.0, whole); }
+static inline float rough(float top) { return mix(1.0, max(0.82 / max(SIGMA, 0.35), 1.0), top); }   // (a disc made smoother than the usual 0.35 has a smoother surface, too)
+
+// The share of the clouds' variance that a gas map of this size blurs away (bakeRings: the same levels of the same noise, unsheared)
+static inline float lost(float3 size) {
+    float3 vox = float3(RSPAN, 2.0 * M_PI_F, 8.0 * HR) / size / HR;
+    float big = clamp(log2(vox.x * 8.0 / 0.6), 0.0, 6.99), tiny = clamp(log2(max3(vox.x / 0.031, vox.y / 0.109, vox.z / 0.025)), 0.0, 6.99);
+    float b = mix(VARS[int(big)], VARS[int(big) + 1], fract(big)), t = tiny < 4.5 ? mix(VARS[int(tiny)], VARS[int(tiny) + 1], fract(tiny)) : 0.0;
+
+    return saturate(BIG * (1.0 - b) + SMALL * (1.0 - t));
+}
+
+#define FINER 12.0
+#define LAYERS 4
 
 // Fine detail: the turbulence below what the gas map holds, everywhere in the gas.
 // · Statistics. MHD turbulence keeps cascading to smaller scales, and its density stays log-normal all the way down (Kowal, Lazarian &
 //   Beresnyak 2007; Beckwith et al. 2008), so the scales the map can't hold multiply its density by one more log-normal factor, of mean 1.
 //   For a Kolmogorov-like spectrum, the scales below a tenth of the largest hold (1/10)^(2/3) ≈ 21% of the variance in ln ρ: at full
-//   strength (WISP = 1) that is what it gets, no more.
+//   strength (WISP = 1) that is what it gets, and with it what the map should hold but is too coarse for (lost): in a thin disc, most
+//   of the small clouds.
 // · Shape. Eddies are flat and drawn out along the orbit: the map's smallest are 1 × 0.25 × 0.13 H (Beckwith et al., table 1). These are
 //   about half that, 0.61 × 0.125 × 0.065 H, and the field carries the spectrum on down from there, to what the pixel can show.
 // · Life. They turn with the gas, are sheared by it and replaced as they wind up, as the map's small eddies are (the same generations:
 //   two at a time, half a life apart, as sin and cos of age, so that together they always have the same strength).
-// · The field (FineField) is a Gaussian random field with a Kolmogorov spectrum. It repeats only once round the orbit, 8 H out and 2 H
-//   up, and is turned so that it repeats straight up nowhere; each zone and generation of eddies sees a different part of it. So it
-//   shows no pattern. 3D, worked out at every sample, blurred to the pixel's size, as the light summed over that much gas would be.
+// · The field (FineField) is a Gaussian random field with a Kolmogorov spectrum. It repeats only TURNS times round the orbit, every
+//   8 H out and 2 H up, and is turned so that it repeats straight up nowhere; each zone and generation of eddies sees a different part
+//   of it. So it shows no pattern. 3D, worked out at every sample, blurred to the pixel's size, as the light summed over that much gas would be.
 // · Light summed along a stretch of ray many eddies long sees their average, which varies less: by 2ℓ/stretch, ℓ the eddies' length
 //   along the ray. stretch: (direction, length).
-// q: (φ, r, ζ). Returns the change in ln ρ, and its variance.
-static float2 eddy(float3 q, float back, float size, float4 stretch, constant Uniforms &u, texture3d<float> field) {   // back: as Node's
+// · Closer up. The field's cells are 1.6% of H across, and the cascade goes on far below them (Kawazura & Kimura 2024, arXiv:2404.09252:
+//   a constant flux of energy as far as 8192² × 4096 cells resolve). Where the pixel and the samples are finer than that, the same
+//   field is laid over itself FINER times smaller, again and again: Kolmogorov's spectrum looks the same at every scale but for its
+//   strength, ∝ ℓ^(1/3). Each layer fades in as the first does, and isn't read before.
+//   These layers change only how deep one sees, not how much the gas is heated (see surface). Hence two results.
+// most: the first layer's variance, unblurred. q: (φ, r, ζ). back: as Node's. Returns the change in ln ρ that the heating follows and
+// its variance, then the whole change in ln ρ and its variance.
+static float4 eddy(float3 q, float back, float size, float4 stretch, float most, constant Uniforms &u, texture3d<float> field) {
     // Stochastic texture filtering (Pharr, Wronski, Salvi & Fajardo 2024): each sample reads one mip level, the lower or the higher, chosen
     // at random in proportion to how near it is, instead of both blended. The average over the many samples a pixel takes is the same;
     // the reads are halved, and they were most of this function's cost (the field is 16 MB, read all over).
@@ -314,22 +358,39 @@ static float2 eddy(float3 q, float back, float size, float4 stretch, constant Un
         kk = k + 1;
     }
     while (kk > 0 && w4[kk] <= 0.0) kk--;   // (rounding past the last one)
-    float n;
-    {
-        float4 g = u.fine[(j + (kk >> 1)) * 2 + (kk & 1)];
-        float turn = (q.x - om * g.w) / (2.0 * M_PI_F);   // round the orbit, in the eddies' own frame
+    float4 g = u.fine[(j + (kk >> 1)) * 2 + (kk & 1)];
+    float turn = (q.x - om * g.w) / (2.0 * M_PI_F);   // round the orbit, in the eddies' own frame
 
-        // in cells: the field is the same every way in them, so turning it there leaves the eddies' shape be, but means it repeats
-        // straight up nowhere (only up and out together, where the shear has carried the copy elsewhere on the orbit)
-        float3 t = float3(512.0 * turn, 32.0 * x, 61.54 * zeta) + float3(512.0 * g.y, 256.0 * g.x, 128.0 * (5.0 * g.x + 3.0 * g.y));
+    // in cells: the field is the same every way in them, so turning it there leaves the eddies' shape be, but means it repeats
+    // straight up nowhere (only up and out together, where the shear has carried the copy elsewhere on the orbit)
+    float3 cells = float3(512.0 * TURNS * turn, 32.0 * x, 61.54 * zeta), shift = float3(512.0 * g.y, 256.0 * g.x, 128.0 * (5.0 * g.x + 3.0 * g.y));
 
-        n = sqrt(ww) * field.sample(rep, float3(t.x, 0.852 * t.y - 0.525 * t.z, 0.525 * t.y + 0.852 * t.z) * (1.0 / float3(512, 256, 128)), level(pick)).x;
+    float reach = along(q + float3(back, 0, 0), stretch.xyz, u), finer = 1.0, fine = size / (0.0163 * H);
+    float4 out = 0.0;
+
+    for (int m = 0; m < LAYERS; m++, finer *= FINER) {
+        float lm = log2(max(fine * finer, 1.0));
+        if (lm >= 5.0) break;
+
+        // (ℓ^(2/3) in variance; less where the stretch averages it, and gone by the level where it would be blurred away)
+        float fade = smoothstep(5.0, 4.0, lm), v = most * fade * fade * pow(finer, -2.0 / 3.0) / (1.0 + stretch.w * finer / (2.0 * reach));
+        int l = min(int(lm), 6);
+        float left = mix(FVARS[l], FVARS[l + 1], lm - float(l));
+
+        if (m > 0) {   // a finer layer that would change the density by under 2% isn't read (nor are those after it, weaker still), and fades in above that
+            v *= smoothstep(4e-4, 1.6e-3, v * left);
+            if (v <= 0.0) break;
+        }
+
+        float at = m == 0 ? pick : floor(lm) + step(h1, fract(lm));
+        float3 t = cells * finer + shift + float(m) * float3(187.0, 71.0, 41.0);
+        float n = field.sample(rep, float3(t.x, 0.852 * t.y - 0.525 * t.z, 0.525 * t.y + 0.852 * t.z) * (1.0 / float3(512, 256, 128)), level(at)).x;   // (it holds ±4σ)
+
+        out.zw += float2(4.0 * sqrt(v) * n, v * left);
+        if (m == 0) out.xy = out.zw;
     }
 
-    float v = 0.21 * SIGMA * SIGMA * WISP / (1.0 + stretch.w / (2.0 * along(q + float3(back, 0, 0), stretch.xyz, u))) * (smoothstep(5.0, 4.0, la) * smoothstep(5.0, 4.0, la));   // 21% of the map's variance
-    int l = min(int(la), 6);
-
-    return float2(4.0 * sqrt(v / ww) * n, v * mix(FVARS[l], FVARS[l + 1], la - float(l)));   // (the texture holds ±4σ; independent generations, back to unit strength)
+    return out;
 }
 
 // The corona's light where it reaches the gas at q (φ, r, ζ), next to its mean, as it was when it left: the light from here left
@@ -399,6 +460,7 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
     bool beyond = false;
     int2 at = 0;
     Piece pc;
+    float gone = lost(float3(noise.get_width(), noise.get_height(), noise.get_depth())), most = SIGMA * SIGMA * WISP * (0.21 + gone);   // (eddy)
 
     while (tr > 0.015 && nextPiece(ps, at, pc)) {
         Path h = unpack(pc);
@@ -496,11 +558,11 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     float size = max(mix(a.foot, b.foot, f), GAP * length(c.v) / float(M) / dS);
 
                     // (spread over 3 × 3 pixels, the picture is averaged over them again, so the eddies needn't be sharper than that)
-                    float2 fray = sharp ? eddy(q, mix(a.back, b.back, f), size * (1.0 + (strata - 1.0) / 8.0), float4(w, length(c.v) / float(M) / dS / strata), u, eddies) : 0.0;
+                    float4 fray = sharp ? eddy(q, mix(a.back, b.back, f), size * (1.0 + (strata - 1.0) / 8.0), float4(w, length(c.v) / float(M) / dS / strata), most, u, eddies) : 0.0;
 
                     // the eddies carry the gas about, so the clouds' edges billow: by a quarter of their size (rms, at full strength). Much more
                     // and the mapping would fold the gas over on itself in places, which a flow can't do; seen edge on, the folds show as bright webs ...
-                    float k = 0.25 / max(0.458 * SIGMA, 1e-3);   // (fray.x is 0.458 σ √WISP, rms)
+                    float k = 0.25 * sqrt(WISP) / max(sqrt(most), 1e-3);   // (fray.x is √most, rms)
 
                     q += float3(0.5 * HR, 0.125 * HR * q.y, 0.065) * (fray.x * k);
                     q.x += STALESIGN * kep(max(q.y, RIN)).x * u.stale.x;   // (a map made a frame ago: where the gas was then)
@@ -514,8 +576,22 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     else d = density(q.x, q.y, q.z, size, noise);
 
                     // ... and make it lumpier, by a log-normal factor of mean 1. Where the gas is thin, at the clouds' edges, that tears it up
-                    d *= exp(fray.x - 0.5 * fray.y);
-                    dc = 0.75 * d * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light) * corona(q, mix(a.when, b.when, f), u));
+                    // (near the surface, heat − ⅔ is the depth above)
+                    float top = surface(mix(a.heat, b.heat, f) - 2.0 / 3.0, depth(q.y)), more = rough(top);
+                    float s0 = log(max(d, 1e-6)), hot = d * exp(fray.x - 0.5 * fray.y);
+
+                    float var = SIGMA * SIGMA * (1.0 - gone) + fray.w;   // (ln ρ's)
+
+                    if (top > 0.0) {
+                        float even = max(density(q.x, q.y, q.z, max(size, hr(q.y) * q.y), noise), 1e-6);
+                        hot = mix(hot, even * exp(WARMTH * more * (s0 - log(even) + fray.x - 0.5 * fray.y)), top) * exp(-LEAK * top * more * more * var);
+                    }
+
+                    dc = 0.75 * hot * (1.0 - CORONA + 1.5 * CORONA * lamp(q.x, q.y, q.z, light) * corona(q, mix(a.when, b.when, f), u));
+
+                    // (a log-normal factor of mean 1, e^(s − v/2), to the power k has the mean e^(k(k−1)v/2): divided out, so that the gas
+                    // is only shared out differently)
+                    d = exp(more * (s0 + fray.z - 0.5 * fray.w) - 0.5 * more * (more - 1.0) * var);
                     empty = false;
                 }
 
