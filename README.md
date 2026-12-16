@@ -12,7 +12,7 @@
 
 [**Download**](https://github.com/Niranjan-Nair/Totally-Accurate-Black-Hole-Simulator/releases/latest) · [What it shows](#what-it-shows) · [Using the app](#using-the-app) · [Build from source](#build-from-source) · [The physics](swift/docs/physics.md)
 
-<img src="swift/docs/images/hero.jpg" alt="A spinning black hole with a glowing, turbulent accretion disc, whose far side is bent up over the hole's shadow">
+<img src="swift/docs/images/hero.jpg" alt="Close above the glowing, turbulent accretion disc, with its far side bent up over the black hole's shadow and a thin ring of light inside the arch">
 
 </div>
 
