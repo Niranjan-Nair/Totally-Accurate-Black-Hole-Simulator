@@ -181,11 +181,12 @@ final class Still {
             renderer.flow.debt = min(want - renderer.flow.time, every > 0 ? min(4, next - renderer.flow.time) : 4, often > 0 ? nextTrack - renderer.flow.time : 20)
             let cb = renderer.queue.makeCommandBuffer()!
 
-            renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: arguments.contains("--boundstep") ? nil : renderer.ratePSO)
+            let moved = renderer.flow.step(cb, to: 0, renderer.disc, pso, shift: renderer.shiftPSO, noise: renderer.flowNoise, rate: arguments.contains("--boundstep") ? nil : renderer.ratePSO)
             renderer.measureFlow(cb)
             cb.commit()
             cb.waitUntilCompleted()
             renderer.noteInflow()
+            if !moved { break }   // (its effect on the clouds is set to 0: it stands still, and its clock with it)
 
             if often > 0 && renderer.flow.time >= nextTrack - 1e-6 {
                 let ff = FlowField(renderer.flow, renderer.disc)
