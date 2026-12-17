@@ -1078,36 +1078,52 @@ final class Renderer {
         return beam
     }
 
-    /// The ring in that picture, as the EHT measures it, lengths in M: fitted off the main thread, one at a time, at most twice a second
-    private(set) var ring: Sources.RingFit?
+    /// The ring in that picture, as the EHT measures it, lengths in M: fitted off the main thread, one at a time, two seconds apart (each takes some tenths of one)
+    private(set) var ring: Crescent.Fit?
     private var fitting = false, fitted = 0.0
-    private var fitDue: Bool { !isWallpaper && !fitting && ProcessInfo.processInfo.systemUptime - fitted > 0.5 }   // (the wallpaper shows no readouts)
+    private var fitDue: Bool { !isWallpaper && !fitting && ProcessInfo.processInfo.systemUptime - fitted > 2 }   // (the wallpaper shows no readouts)
 
     func noteRing(_ s: Spread) {
         guard fitDue else { return }
 
         fitting = true
-        fitted = ProcessInfo.processInfo.systemUptime
+
+        let beam = settings.beam
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let f = Renderer.fitRing(s)
+            let f = Renderer.fitRing(s, beam: beam)
 
             DispatchQueue.main.async {
                 self?.fitting = false
+                self?.fitted = ProcessInfo.processInfo.systemUptime
                 self?.ring = f
             }
         }
     }
 
-    static func fitRing(_ s: Spread) -> Sources.RingFit? {
-        let p = s.map.contents().bindMemory(to: Float.self, capacity: s.w * s.h)
-        let up = (0..<s.h).reversed().flatMap { y in UnsafeBufferPointer(start: p + y * s.w, count: s.w) }   // (fitRing's y runs up)
-        guard var f = Sources.fitRing(up, width: s.w, height: s.h) else { return nil }
+    /// The crescent, looked for where the light is and at about the size of a hole's shadow (2√27 M), or nil if there is none to speak of
+    static func fitRing(_ s: Spread, beam: Double) -> Crescent.Fit? {
+        let p = s.map.contents().bindMemory(to: Float.self, capacity: s.w * s.h), shadow = 2 * 27.0.squareRoot(), n = min(s.w, s.h, Int(3.2 * shadow / s.cell))
+        guard n > 8, beam < shadow else { return nil }
 
-        f.cx = (f.cx + 0.5 - 0.5 * Double(s.w)) * s.cell   // (from the middle of the picture)
-        f.cy = (f.cy + 0.5 - 0.5 * Double(s.h)) * s.cell
-        f.diameter *= s.cell
-        f.width *= s.cell
+        var top: Float = 0, x = 0.0, y = 0.0, sum = 0.0
+        for i in 0..<s.w * s.h where p[i].isFinite { top = max(top, p[i]) }
+
+        for j in 0..<s.h { for i in 0..<s.w where p[j * s.w + i] > 0.3 * top {
+            let v = Double(p[j * s.w + i])
+            x += v * Double(i)
+            y += v * Double(j)
+            sum += v
+        } }
+
+        guard sum > 0 else { return nil }
+
+        let x0 = min(max(Int(x / sum) - n / 2, 0), s.w - n), y0 = min(max(Int(y / sum) - n / 2, 0), s.h - n)
+        var square = [Double]()
+
+        for j in (y0..<y0 + n).reversed() { for i in x0..<x0 + n { square.append(Double(p[j * s.w + i])) } }   // (y up)
+
+        guard let f = Crescent.fit(square, width: n, pixel: s.cell, beam: beam, guess: shadow), f.residual < 0.06, f.diameter > 0.5 * shadow, f.diameter < 2 * shadow else { return nil }
         return f
     }
 

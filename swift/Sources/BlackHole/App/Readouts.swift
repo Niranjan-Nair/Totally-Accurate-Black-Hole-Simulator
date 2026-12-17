@@ -143,17 +143,17 @@ func radioFacts(_ c: Cam, _ r: Renderer) -> [Fact] {
     fluxFacts(c, r) + ringFacts(r) + gasFacts(r)
 }
 
-/// The ring in the picture as the telescope's beam leaves it, measured as the EHT does (KerrPhysics Sources.fitRing)
+/// The ring in the picture as the telescope's beam leaves it, measured as the EHT does (KerrPhysics Crescent)
 private func ringFacts(_ r: Renderer) -> [Fact] {
     guard settings.hot, settings.beam > 0, let f = r.ring else { return [] }
 
     let real = radioSource(), unit = real?.uas ?? 1
     func across(_ m: Double) -> String { String(format: real == nil ? "%.1f M" : "%.1f µas", m * unit) }
 
-    var out = [Fact("Ring diameter", across(Sources.unblurred(diameter: f.diameter, beam: settings.beam))), Fact("", "as blurred: " + across(f.diameter))]
+    var out = [Fact("Ring diameter", across(f.diameter))]
     if let seen = real?.source.ring { out.append(Fact("", String(format: "EHT: %.1f ± %.1f µas", seen.diameter, seen.error))) }
 
-    return out + [Fact("Ring width", across(f.width)), Fact("Asymmetry", String(format: "%.2f", f.asymmetry)), Fact("Brightest side", String(format: "%.0f° left of up", f.angle))]
+    return out + [Fact("Ring width", across(f.width * f.diameter)), Fact("Middle", String(format: "%.0f%% as bright as the ring", 100 * f.floor)), Fact("Asymmetry", String(format: "%.2f", f.asymmetry)), Fact("Brightest side", String(format: "%.0f° left of up", f.angle))]
 }
 
 /// How the simulated gas is doing (RadioGas)

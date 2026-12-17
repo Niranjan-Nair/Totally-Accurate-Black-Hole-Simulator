@@ -933,7 +933,7 @@ final class Still {
             let side = min(w, hh), x0 = (w - side) / 2, y0 = (hh - side) / 2
             var square = [Double]()
 
-            for y in y0..<y0 + side { square += bI[(y * w + x0)..<(y * w + x0 + side)] }
+            for y in (y0..<y0 + side).reversed() { square += bI[(y * w + x0)..<(y * w + x0 + side)] }
 
             if let c = Crescent.fit(square, width: side, pixel: pixUas, beam: 20, guess: across) {
                 print(String(format: "crescent: diameter %.1f µas, width %.2f of it, middle f_c = %.2f, off the 20 µas image by %.1f%% of its peak (EHT M87*: 43 µas, < 0.5, < 0.1)", c.diameter, c.width, c.floor, 100 * c.residual))
@@ -970,11 +970,11 @@ final class Still {
     private func measureBeam() {
         guard let s = renderer.spread, let h = renderer.hdr else { return }
 
-        let start = DispatchTime.now().uptimeNanoseconds, fit = Renderer.fitRing(s), ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+        let start = DispatchTime.now().uptimeNanoseconds, fit = Renderer.fitRing(s, beam: settings.beam), ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
 
         if let f = fit {
             let real = radioSource(), k = real?.uas ?? 1, unit = real == nil ? "M" : "µas"
-            print(String(format: "ring at a beam of %.1f %@: diameter %.1f (as blurred: %.1f), width %.1f, asymmetry %.2f, brightest %.0f° left of up", settings.beam * k, unit, Sources.unblurred(diameter: f.diameter, beam: settings.beam) * k, f.diameter * k, f.width * k, f.asymmetry, f.angle))
+            print(String(format: "ring at a beam of %.1f %@: diameter %.1f, width %.1f, middle f_c = %.2f, asymmetry %.2f, brightest %.0f° left of up", settings.beam * k, unit, f.diameter * k, f.width * f.diameter * k, f.floor, f.asymmetry, f.angle))
         } else { print("ring: none to fit") }
         guard arguments.contains("--beamcheck") else { return }
 

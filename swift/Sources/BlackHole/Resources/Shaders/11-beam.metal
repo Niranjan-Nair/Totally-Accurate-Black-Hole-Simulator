@@ -10,7 +10,7 @@ struct Beam {
     uint cell;       // pixels to a side of a cell; 0: no beam
     float sigma;     // the Gaussian's, in cells
     uint w, h;       // cells
-    uint keep;       // 1: keep Stokes I in `map`, for the ring fitted to it (Sources.fitRing)
+    uint keep;       // 1: keep Stokes I in `map`, for the ring fitted to it (Crescent)
 };
 
 kernel void beamIn(texture2d<float, access::read> hdr [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant Uniforms &u [[buffer(1)]],

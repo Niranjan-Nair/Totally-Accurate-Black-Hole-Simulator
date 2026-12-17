@@ -7,11 +7,13 @@ import Foundation
 /// They fit it to the telescope's visibilities; here it is blurred as the picture was, and fitted to that by least squares, which is the same
 /// with the fine detail weighted down by the beam.
 public enum Crescent {
-    public struct Fit {
+    public struct Fit: Sendable {
         /// R_out + R_in, in the picture's units; the crescent's width with its smoothing, and the smoothing alone, over the diameter (eqs. 20–22)
         public var diameter = 0.0, width = 0.0, sharpness = 0.0
         /// f_c: the floor's brightness over the crescent's mean (eq. 23)
         public var floor = 0.0
+        /// How lopsided it is, |∫I e^{iφ}| / ∫I round its middle (0: even); and where its brightest side is, degrees anticlockwise from up
+        public var asymmetry = 0.0, angle = 0.0
         /// What is left over: rms, over the picture's brightest
         public var residual = 0.0
     }
@@ -45,13 +47,13 @@ public enum Crescent {
         }
     }
 
-    /// The fit to `image` (row-major, width × width), which a beam (full width at half its height) has already blurred. `pixel`: how wide its pixels
+    /// The fit to `image` (row-major, y up, width × width, the hole near its middle), which a beam (full width at half its height) has already blurred. `pixel`: how wide its pixels
     /// are, in the same units as `beam` and `guess`, the ring's rough diameter; blobs: how many (the EHT used two or three)
     public static func fit(_ image: [Double], width w: Int, pixel: Double, beam: Double, guess: Double, blobs: Int = 2) -> Fit? {
         guard w > 8, image.count == w * w, pixel > 0, beam > 0, guess > 0 else { return nil }
 
-        // coarse enough to be quick, fine enough for the beam
-        let each = max(1, Int(beam / 6 / pixel)), n = min(w / each, Int(3 * guess / (Double(each) * pixel)))
+        // coarse enough to be quick, fine enough for the beam and the ring
+        let each = max(1, Int(max(beam / 6, guess / 30) / pixel)), n = min(w / each, Int(3 * guess / (Double(each) * pixel)))
         let g = Grid(n: n, pixel: Double(each) * pixel), from = (w - n * each) / 2
         var seen = [Double](repeating: 0, count: n * n)
 
@@ -91,14 +93,18 @@ public enum Crescent {
         f.residual = (end.left / Double(n * n)).squareRoot()
 
         // (the slope across the crescent leaves its mean nearly as it was: summed)
-        var light = 0.0, area = 0.0
+        var light = 0.0, area = 0.0, re = 0.0, im = 0.0
 
         for j in 0..<200 { for i in 0..<200 {
             let x = (Double(i) + 0.5) / 100 - 1, y = (Double(j) + 0.5) / 100 - 1, px = c.x + x * c.outer, py = c.y + y * c.outer
             guard x * x + y * y < 1, hypot(px - c.hx, py - c.hy) > c.inner else { continue }
 
-            light += c.light * (1 + c.tilt * (x * c.cosPhi + y * c.sinPhi))
+            let here = c.light * (1 + c.tilt * (x * c.cosPhi + y * c.sinPhi)), out = max(hypot(x, y), 1e-9)
+
+            light += here
             area += 1
+            re += here * y / out
+            im -= here * x / out
         } }
 
         guard area > 0, light > 0 else { return nil }
@@ -108,6 +114,8 @@ public enum Crescent {
         let spread = (out * out - hole * hole) / (c.outer * c.outer - c.inner * c.inner), mean = light / area / spread
 
         f.floor = c.floor / mean
+        f.asymmetry = hypot(re, im) / light
+        f.angle = (atan2(im, re) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
         return f
     }
 

@@ -50,10 +50,9 @@ spread Q and U, so that directions that differ within a beam cancel as they do i
 
 - The beam: `--beamcheck` compares it with the same Gaussian summed over every pixel, at 200 places: within 0.12% of the peak, from
   beams of a few pixels to hundreds. The finished picture against a separate program's blur of the sharp one: 0.2–0.3% (rms), about what its 8 bits can show.
-- The ring (`Sources.fitRing`), measured on the blurred picture: the centre from which the brightness peaks at the most even
-  distance, its diameter, width, lopsidedness and brightest side. Blurring alone moves a ring's peak inwards, by beam²/(4 ln 2 · d) across: the
-  readout gives the diameter with that put back, and as seen. Tested on a thin ring (`testRingSizeThroughABeam`). Through 20 µas, M87*
-  comes to 47.3 µas (EHT: 42 ± 3) and Sgr A* to 52.6 (51.8 ± 2.3), by the formulas. The correction is for a thin, even ring; these are neither.
+- The ring, in the readout too: a crescent fitted to the blurred picture as the EHT fits its data ([below](#against-the-ehts-pictures)), which gives the diameter
+  with the blur undone, the width, how bright the middle is, lopsidedness and the brightest side. Through 20 µas, the middle of 21 moments with the gas simulated:
+  M87* 40.4 µas (EHT: 42 ± 3), Sgr A* 53.3 (51.8 ± 2.3); by the formulas 49.4 and 56.5. None is fitted through a beam wider than the hole's shadow.
 - Left out: the real telescope sees only some of the picture's spatial frequencies, adds noise, and its pictures are reconstructions;
   Sgr A*'s are also blurred by the gas between it and us.
 
@@ -121,11 +120,10 @@ Single moments range widely: M87* at 20 µas from 2 to 27%. The angles are 18° 
 - The crescent (`KerrPhysics/Crescent.swift`, after EHT 2019 Paper VI §5.1) is fitted to the picture through a 20 µas beam; the EHT fitted the telescope's
   data. The middle stays black with none to three extra blobs of light (at most 0.12 in any moment), and is black in the sharp picture (within 8 µas of the centre, under 0.05 of the
   ring). Nothing in front of the hole lights it, partly because gas its field dominates (σ > 1), the funnel over the poles, is left out, as the EHT's own simulations do.
-  `testDarkMiddleIsFoundThroughTheBeam`, `testFloorIsRecovered`: a black middle found under 0.06, light in it to 0.08.
+  `testDarkMiddleIsFoundThroughTheBeam`, `testFloorIsRecovered`: a black middle found under 0.06; light in it a fifth over, as the EHT's definition has it.
 - The middle of the *blurred* picture, 0.53 of M87*'s ring, isn't to be compared with the EHT's 0.1: the beam alone fills a black hole in a thin ring of 37.5 µas to
   0.47, of 42 to 0.29.
 - M87*'s ring varies from 33 to 49 µas between moments, where the EHT's later pictures give a steady 43.9 ± 0.6 ([2025](https://arxiv.org/abs/2509.24593)).
-  Through 20 µas the app's readout, which fits no crescent, finds its ring in some moments (38–39 µas); in others it finds none, or a false one of some 90 µas.
 
 Not simulated: the electrons' own heating and cooling, electrons out of thermal equilibrium, radiation's push, a disc tilted to the spin.
 

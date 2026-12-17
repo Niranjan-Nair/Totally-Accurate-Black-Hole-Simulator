@@ -2,22 +2,6 @@
 import XCTest
 import KerrPhysics
 
-private func srcSynthetic(_ w: Int, _ h: Int, _ cx: Double, _ cy: Double, _ r: Double, _ sigma: Double, _ k: Double, _ phi0: Double) -> [Float] {
-    var img = [Float](repeating: 0, count: w * h)
-
-    for j in 0..<h {
-        for i in 0..<w {
-            let (dx, dy) = (Double(i) - cx, Double(j) - cy)
-            let rr = (dx * dx + dy * dy).squareRoot()
-            let phi = atan2(-dx, dy) // anticlockwise from up
-
-            img[j * w + i] = Float(exp(-0.5 * ((rr - r) / sigma) * ((rr - r) / sigma)) * (1.0 + k * cos(phi - phi0)))
-        }
-    }
-
-    return img
-}
-
 final class SourcesTests: XCTestCase {
     /// θ_g for the EHT's own numbers: M87* 6.5e9 suns at 16.8 Mpc is 3.8 µas
     /// (paper VI); Sgr A* 4.0e6 suns at 8.15 kpc is 4.8 µas (2022 paper I).
@@ -49,29 +33,6 @@ final class SourcesTests: XCTestCase {
             let d = Sources.shadowDiameter(spin: 0.0, inclDeg: i)
             XCTAssertLessThan(abs(d - 2.0 * 27.0.squareRoot()), 1e-3, "\(d)")
         }
-    }
-
-    /// A ring far off the image centre, so the search starts outside it and has to
-    /// cross the ring itself without settling there.
-    func testRingFitDoesNotSettleOnTheRing() {
-        let img = srcSynthetic(300, 300, 190.0, 150.0, 40.0, 4.0, 0.5, 0.0)
-        let f = Sources.fitRing(img, width: 300, height: 300)!
-
-        XCTAssertTrue(abs(f.cx - 190.0) < 1.0 && abs(f.diameter - 80.0) < 1.5, "\(f)")
-    }
-
-    func testRingFitRecoversASyntheticCrescent() {
-        let (cx, cy, r, sigma) = (163.0, 141.0, 70.0, 6.0)
-        let img = srcSynthetic(320, 300, cx, cy, r, sigma, 0.6, 2.0)
-        let f = Sources.fitRing(img, width: 320, height: 300)!
-
-        XCTAssertTrue(abs(f.cx - cx) < 1.0 && abs(f.cy - cy) < 1.0, "\(f)")
-        XCTAssertLessThan(abs(f.diameter - 2.0 * r), 1.5)
-        XCTAssertLessThan(abs(f.width - 2.3548 * sigma), 1.0)
-
-        // For I ∝ 1 + k cos(φ − φ₀) the asymmetry is k/2.
-        XCTAssertLessThan(abs(f.asymmetry - 0.3), 0.02)
-        XCTAssertLessThan(abs(f.angle - 2.0 * 180.0 / Double.pi), 2.0)
     }
 
     // MARK: - Charge
@@ -110,30 +71,5 @@ final class SourcesTests: XCTestCase {
         XCTAssertEqual(set1["charge"], 0.05)
         XCTAssertEqual(set0["temp"], min(Kerr.diskPeakTemperature(a: 0.998, mSun: 21.2, mdotEdd: 0.02, j: Kerr.defaultTorque), 1e6))
         XCTAssertEqual(set1["temp"], min(Kerr.diskPeakTemperature(a: 0.998, q: 0.05, mSun: 21.2, mdotEdd: 0.02, j: Kerr.defaultTorque), 1e6))
-    }
-
-    /// A thin ring 42 across, blurred by beams up to the EHT's 20: the fit, corrected for the blur, gives its size back
-    func testRingSizeThroughABeam() throws {
-        let n = 121, c = 60.0, d = 42.0
-
-        for beam in [5.0, 10, 20] {
-            let s2 = pow(beam / 2.354_82, 2)
-            var img = [Float](repeating: 0, count: n * n)
-
-            for i in 0..<(n * n) {
-                let x = Double(i % n) - c, y = Double(i / n) - c
-
-                for k in 0..<180 {
-                    let a = Double(k) * .pi / 90, dx = x - 0.5 * d * cos(a), dy = y - 0.5 * d * sin(a)
-                    img[i] += Float(exp(-0.5 * (dx * dx + dy * dy) / s2))
-                }
-            }
-
-            let f = try XCTUnwrap(Sources.fitRing(img, width: n, height: n)), back = Sources.unblurred(diameter: f.diameter, beam: beam)
-
-            print(String(format: "ring of 42 through a beam of %.0f: seen %.1f, corrected %.1f", beam, f.diameter, back))
-            XCTAssertEqual(back, d, accuracy: 1)
-            if beam == 20 { XCTAssertLessThan(f.diameter, 39.5) }
-        }
     }
 }
