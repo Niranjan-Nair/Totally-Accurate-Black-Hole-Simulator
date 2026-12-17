@@ -692,7 +692,10 @@ final class Renderer {
     /// Whether the radio view's flow is to be simulated: it is a hot one, all the way in and out. (The wallpaper keeps to the formulas: it must be light)
     var simulatesRadio: Bool { !isWallpaper && settings.hot && settings.hotSim && (disc.state.map { $0.hotFlow || !$0.thinDisc } ?? true) }
 
-    /// The app's simulated gas, on by a frame; until it is ready, and on a hole it can't do, the formulas' flow shows. speed: M a second, 0: paused
+    /// Whether that gas is still being loaded, for a hole just chosen: there is nothing true to show until it is
+    var awaitsRadio: Bool { simulatesRadio && making && radio == nil }
+
+    /// The app's simulated gas, on by a frame; on a hole it can't do, the formulas' flow shows. speed: M a second, 0: paused
     func runRadioGas(_ cb: MTLCommandBuffer, speed: Double) {
         let hole = D2(settings.spin, settings.charge), now = CACurrentMediaTime(), dt = min(now - radioClock, 0.1)
 

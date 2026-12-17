@@ -23,7 +23,6 @@ final class RadioGas {
         guard let s = same ? found : GRMHD.adapt(found, a: spin, q: charge) else { return nil }
 
         s.pace(most: 6)
-        guard s.timePieces() else { return nil }
         sim = s
         views = s.makeViews()
         settled = s.t + (same ? 0 : 1000)

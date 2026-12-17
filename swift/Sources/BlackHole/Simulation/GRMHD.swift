@@ -27,7 +27,8 @@ final class GRMHD {
     private let x0: Double, squeeze: Double
     var ringed: Bool { !blocks.allSatisfy { $0 == 1 } }
     private(set) var blocks: [Int], joins: [Join] = []
-    private var todo: [Piece] = [], busy = false, stepping = 0.0, pieceTime = 4e-5
+    private var todo: [Piece] = [], busy = false, stepping = 0.0
+    private var pieceTime = Double.infinity   // s of GPU work for a piece, once one has been done
 
     /// r: from inside the horizon to the far end. squeeze: how much finer the grid is at the equator (1: the same everywhere; the h of
     /// McKinney & Gammie 2004 eq. 2). flat: a box of those sizes with no gravity, for the tests
@@ -363,17 +364,6 @@ final class GRMHD {
         return true
     }
 
-    /// How long a piece of the work takes with nothing else going on, from a few steps. False if the gas went bad
-    func timePieces() -> Bool {
-        guard advance(by: 1e9, most: 1) else { return false }   // (the first wakes the GPU up)
-
-        let before = gpu, count = 4
-        guard advance(by: 1e9, most: count) else { return false }
-
-        pieceTime = (gpu - before) / (Double(count) * pieces(shell: joins.count, dt: 0).map { $0.cost }.reduce(0, +))
-        return true
-    }
-
     /// The app's way: about `budget` seconds of GPU work more, without waiting for it; nothing if the last is still under way. At the end of a whole step
     /// the gas is copied to `keep`, and then `done` called. False if the gas went bad
     func tick(budget: Double, keep: MTLBuffer, done: @escaping () -> Void) -> Bool {
@@ -418,7 +408,7 @@ final class GRMHD {
 
                 self.busy = false
                 self.gpu += took
-                self.pieceTime = min(self.pieceTime, took / cost)   // (with the picture drawn at the same time, all of it looks slower than it is)
+                if took > 0 { self.pieceTime = min(self.pieceTime, took / cost) }   // (with the picture drawn at the same time, all of it looks slower than it is)
                 guard last else { return }
 
                 self.t += self.stepping

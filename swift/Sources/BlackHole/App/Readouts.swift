@@ -159,7 +159,7 @@ private func ringFacts(_ r: Renderer) -> [Fact] {
 /// How the simulated gas is doing (RadioGas)
 private func gasFacts(_ r: Renderer) -> [Fact] {
     guard r.simulatesRadio else { return [] }
-    guard let g = r.radio else { return [Fact("Gas", "None: shown by formulas")] }
+    guard let g = r.radio else { return [Fact("Gas", r.awaitsRadio ? "Loading" : "None: shown by formulas")] }
 
     let left = g.settled - g.shownAt
     return [Fact("Gas simulated", String(format: "%.1f M a second", g.rate))] + (left > 0 ? [Fact("", String(format: "settling: %.0f M to go", left))] : [])

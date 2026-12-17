@@ -137,6 +137,19 @@ final class Viewport: NSObject, MTKViewDelegate {
         scale = min(scale, top)
         renderer.bake(cb, u)
         renderer.runRadioGas(cb, speed: paused ? 0 : settings.speed * pace)
+
+        if renderer.awaitsRadio {   // (black, not the formulas' flow: that would show another picture for a moment)
+            last = nil
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            cb.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+            cb.present(drawable)
+            cb.addCompletedHandler { [weak self] _ in self?.inFlight.signal() }
+            cb.commit()
+            onFrame(cam, flight, "loading the gas")
+            return
+        }
+
         u.stale.x = u.film.w - renderer.mapTime
         if settings.hot && !paused && settings.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
 
