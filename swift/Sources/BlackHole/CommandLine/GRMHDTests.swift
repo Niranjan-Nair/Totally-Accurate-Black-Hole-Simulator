@@ -9,6 +9,7 @@ enum GRMHDTests {
 
         shocks(dev)
         wave(dev)
+        chessboard(dev)
         bondi(dev)
         torus(dev)
     }
@@ -95,6 +96,42 @@ enum GRMHDTests {
             print(String(format: "grtest: Alfvén wave, %d cells: off by %.2e%@%@", n, off, last > 0 ? String(format: " (order %.2f)", log2(last / off)) : "", ok ? "" : " — WENT BAD"))
             last = off
         }
+    }
+
+    /// A weak field that alternates from cell to cell, on gas moving steadily across the grid: no gas could carry it, so it should fade. (The plain
+    /// average of Gardiner & Stone 2005, E° (eq. 41), leaves it: see corner in grmhd.metal.)
+    private static func chessboard(_ dev: MTLDevice) {
+        let n = 32
+        guard let s = try? GRMHD(dev: dev, n: (n, n, 1), gamma: 5.0 / 3, r: (1, 2), flat: (1, 1, 1)) else { return }
+
+        s.cfl = 0.4
+        s.grid.wrap1 = 1
+        s.grid.wrap2 = 1
+
+        // (from a potential on the cells' corners, so that no field line ends; smooth along neither)
+        func b(_ i: Int, _ j: Int) -> (Float, Float) {
+            let odd: Float = (i + j) % 2 == 0 ? 1e-3 : -1e-3
+            return (odd, -odd)
+        }
+
+        for j in 0...n { for i in 0...n {
+            let at = s.index(i, j, 0), f = b(i % n, j % n)
+            s.prims[at] = GRMHD.Prim(rho: 1, u: 1, v1: 0.3, v2: 0.2)   // (a cell's own field: the mean of its faces', which is nothing)
+            s.faces[8 * at + 5] = f.0
+            s.faces[8 * at + 6] = f.1
+        } }
+
+        func left() -> Double {
+            var sum = 0.0
+            for j in 0..<n { for i in 0..<n { sum += pow(Double(s.faces[8 * s.index(i, j, 0) + 5]), 2) } }
+            return (sum / Double(n * n)).squareRoot()
+        }
+
+        s.begin()
+
+        let start = left(), ok = s.advance(by: 1)
+
+        print(String(format: "grtest: a chessboard in the field: %.1e of it left after %d cells' light-crossing%@", left() / start, n, ok ? "" : " — WENT BAD"))
     }
 
     /// Gas falling straight in (Michel 1972; the test of Gammie et al. 2003 § 4.5: sonic point 8 M, γ = 4/3), which should stay as it is, and the
@@ -243,6 +280,79 @@ extension GRMHDTests {
             if s.t - saved >= 500 || s.t >= o[6] {
                 try? s.save(url)
                 saved = s.t
+            }
+        }
+    }
+
+    /// How much of a saved gas alternates from cell to cell like a chessboard, in each plane of the grid: what is left of it by the filter
+    /// (1, −2, 1)/4 both ways, which passes that pattern whole and nothing that is even along either; next to how much the gas varies at all.
+    /// "keeps": how far that keeps its sign four cells on: 1 for a chessboard, 0 for turbulence's finest eddies
+    static func grain(_ path: String) {
+        guard let g = GRMHD.load(URL(fileURLWithPath: path), dev: MTLCreateSystemDefaultDevice()!) else { return }
+
+        let p = g.prim.contents().bindMemory(to: GRMHD.Prim.self, capacity: g.prim.length / MemoryLayout<GRMHD.Prim>.stride), n = g.n
+        let names = ["ln rho", "ln heat", "v r", "v th", "v ph", "b r", "b th", "b ph", "ln b2"]
+
+        print(String(format: "t %.0f, spin %.2f", g.t, g.a))
+
+        for (from, to) in [(1.5, 3.0), (3.0, 6.0), (6.0, 12.0), (12.0, 25.0)] {
+            let i0 = (0..<n.0).first { g.r(Double($0)) > from } ?? 0, i1 = (0..<n.0).last { g.r(Double($0)) < to } ?? 0, j0 = n.1 / 5, j1 = n.1 - n.1 / 5
+
+            func value(_ q: Int, _ i: Int, _ j: Int, _ k: Int) -> Double {
+                let c = p[g.index(i, j, (k + n.2) % n.2)], r = g.r(Double(i) + 0.5), th = g.theta((Double(j) + 0.5) / Double(n.1))
+                let s = [r, r * th.2, r * sin(th.0)], f = pow(r, 1.25)
+
+                switch q {
+                case 0: return log(Double(c.rho))
+                case 1: return log(Double(c.u / c.rho))
+                case 2: return Double(c.v1) * s[0]
+                case 3: return Double(c.v2) * s[1]
+                case 4: return Double(c.v3) * s[2]
+                case 5: return Double(c.b1) * s[0] * f
+                case 6: return Double(c.b2) * s[1] * f
+                case 7: return Double(c.b3) * s[2] * f
+                default: return log(pow(Double(c.b1) * s[0], 2) + pow(Double(c.b2) * s[1], 2) + pow(Double(c.b3) * s[2], 2))
+                }
+            }
+
+            print(String(format: "r %.1f to %.1f M: chessboard rms over the gas's own, %%, (keeps its sign), in planes r-th, r-ph, th-ph", from, to))
+
+            for q in 0..<9 {
+                var line = names[q].padding(toLength: 9, withPad: " ", startingAt: 0), sum = 0.0, square = 0.0, count = 0.0
+
+                for k in 0..<n.2 { for j in j0..<j1 { for i in i0..<i1 {
+                    let v = value(q, i, j, k)
+                    sum += v
+                    square += v * v
+                    count += 1
+                } } }
+
+                let own = (square / count - pow(sum / count, 2)).squareRoot()
+
+                for (u, v) in [((1, 0, 0), (0, 1, 0)), ((1, 0, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, 1))] {
+                    func odd(_ i: Int, _ j: Int, _ k: Int) -> Double {
+                        var s = 0.0
+
+                        for a in -1...1 { for b in -1...1 {
+                            s += (a == 0 ? 2 : -1) * (b == 0 ? 2 : -1) * value(q, i + a * u.0 + b * v.0, j + a * u.1 + b * v.1, k + a * u.2 + b * v.2) / 16
+                        } }
+
+                        return s
+                    }
+
+                    var same = 0.0, all = 0.0, m = 0.0
+
+                    for k in stride(from: 0, to: n.2, by: 2) { for j in j0..<j1 { for i in i0..<i1 {
+                        let h = odd(i, j, k)
+                        all += h * h
+                        same += h * odd(i + 4 * v.0, j + 4 * v.1, k + 4 * v.2)
+                        m += 1
+                    } } }
+
+                    line += String(format: "  %5.2f (%+.2f)", 100 * (all / m).squareRoot() / own, same / all)
+                }
+
+                print(line)
             }
         }
     }

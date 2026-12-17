@@ -78,7 +78,8 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--qsed` | the disc and corona's spectrum (`--kte keV`, `--lamp h,R` for a compact corona, `--flatlamp`) |
 | `--mritest`, `--mriturb`, `--mribench` | the 3-D shearing box's checks (`Simulation/MHD3D.swift`; `--orbits N`) |
 | `--mridisc`, `--mridiscturb`, `--mridiscbench`, `--mriticks` | the 3-D disc's checks (`Simulation/MHDDisc.swift`) |
-| `--grtest` | the simulated gas's solver (GRMHD, `Simulation/GRMHD.swift`) against exact solutions: shocks, waves, infall, a torus at rest |
+| `--grtest` | the simulated gas's solver (GRMHD, `Simulation/GRMHD.swift`) against exact solutions: shocks, waves, infall, a torus at rest; and that a field alternating from cell to cell fades |
+| `--grgrain FILE` | how much of a saved state alternates from cell to cell, like a chessboard, in each plane and shell |
 | `--grrun FILE` | runs it, from the state in FILE if there is one, and saves it there: `BH_GR=spin,n_r,n_θ,n_φ,outer edge,squeeze,until[,charge]`, `BH_GRKEEP=M` (a packed copy each 100 M from then on) |
 | `--grpack FILE --to FILE`, `--grpackcheck FILE` | packs a state as the app ships them; what packing costs |
 | `--statecheck` | the 3-D disc's saved state, written and read back |

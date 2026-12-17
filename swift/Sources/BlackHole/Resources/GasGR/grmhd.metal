@@ -4,7 +4,7 @@
 // T^t_i, on a grid in Kerr–Schild coordinates (x1 = ln r, x2 → θ, x3 = φ) that runs through the horizon. Finite volumes with HLLE fluxes
 // (Einfeldt 1988) and van Leer's two steps (Stone & Gardiner 2009: a first-order half step, then a full one with slopes), as White, Stone
 // & Quataert 2019 used for arrested discs. The field lives on the cells' faces and is moved by the electric field along their edges
-// (constrained transport: Gardiner & Stone 2005, its E₀ average), so no field line ever ends. Back to densities and velocities by Kastaun,
+// (constrained transport: Gardiner & Stone 2005, its E^c), so no field line ever ends. Back to densities and velocities by Kastaun,
 // Kalinani & Ciolfi 2021 (Phys. Rev. D 103, 023018), which always finds the one solution. Cells round the poles share their φ
 // (ring), as in H-AMR (Liska et al. 2022, ApJS 263, 26): else their width would set everyone's step.
 // All in 32 bits: differences of nearly equal numbers (1 + u_t, γ − 1, 1 − α) are worked out in forms that keep their digits.
@@ -262,8 +262,20 @@ static inline float3 electric(Prim p, Flow f, Geo G) {
     return -G.gd * cross(v, float3(p.b1, p.b2, p.b3));
 }
 
-// The electric field along the cell's lower edges (Gardiner & Stone 2005 eq. 41's average, E₀): half the four faces' sum, less a quarter of
-// the four cells'
+// The electric field along an edge, from the four faces and four cells round it (Gardiner & Stone 2005 eq. 43): the faces' mean, carried on to
+// the edge by the slopes between cells and faces, each taken from the side the gas comes from, by the sign of the mass crossing the
+// face (eq. 52: their E^c). The plain mean of both sides (eq. 41, E°) has nothing to damp a field that alternates from cell to cell: they found it
+// oscillates, and here it filled the gas with a chessboard.
+// x: faces across the first direction, at the edge's lower and upper cells along the second; y: the other way about; mx, my: the mass through
+// them; c: the cells (lower, lower), (upper, lower), (lower, upper), (upper, upper)
+static inline float corner(float2 x, float2 mx, float2 y, float2 my, float4 c) {
+    float2 sx = 0.5 + 0.5 * sign(mx), sy = 0.5 + 0.5 * sign(my);   // (1: from the lower side)
+
+    return 0.25 * (x.x + x.y + y.x + y.y + mix(y.y - c.y, y.x - c.x, sx.x) + mix(y.y - c.w, y.x - c.z, sx.y)
+                   + mix(x.y - c.z, x.x - c.x, sy.x) + mix(x.y - c.w, x.x - c.y, sy.y));
+}
+
+// … along each of the cell's lower edges
 kernel void grEdges(device const Cons *F1 [[buffer(1)]], device const Cons *F2 [[buffer(2)]], device const Cons *F3 [[buffer(6)]],
                     constant Grid &g [[buffer(5)]], device packed_float3 *E [[buffer(7)]],
                     device const packed_float3 *C [[buffer(8)]], uint3 id [[thread_position_in_grid]]) {
@@ -288,12 +300,18 @@ kernel void grEdges(device const Cons *F1 [[buffer(1)]], device const Cons *F2 [
     float3 e = 0.0;
 
     // (F^i of B^j is ∓E: F1(B2) = −E3, F1(B3) = E2, F2(B1) = E3, F2(B3) = −E1, F3(B1) = −E2, F3(B2) = E1)
+#define F(n, a, b, c) F##n[at(a, b, c, g)]
     if (!pole) {
-        e.z = 0.5 * (-F1[at(i, j0, k, g)].b2 - F1[at(i, jm, k, g)].b2 + F2[at(i0, j, k, g)].b1 + F2[at(im, j, k, g)].b1) - 0.25 * (c00.z + cm0.z + c0m.z + cmm.z);
-        e.x = 0.5 * (-F2[at(i0, j, k, g)].b3 - F2[at(i0, j, km, g)].b3 + F3[at(i0, j0, k, g)].b2 + F3[at(i0, jm, k, g)].b2) - 0.25 * (c00.x + c0m.x + k00.x + k0m.x);
+        Cons xl = F(1, i, jm, k), xu = F(1, i, j0, k), yl = F(2, im, j, k), yu = F(2, i0, j, k);
+        e.z = corner(-float2(xl.b2, xu.b2), float2(xl.d, xu.d), float2(yl.b1, yu.b1), float2(yl.d, yu.d), float4(cmm.z, c0m.z, cm0.z, c00.z));
+
+        Cons zl = F(3, i0, jm, k), zu = F(3, i0, j0, k), tl = F(2, i0, j, km);
+        e.x = corner(-float2(tl.b3, yu.b3), float2(tl.d, yu.d), float2(zl.b2, zu.b2), float2(zl.d, zu.d), float4(k0m.x, k00.x, c0m.x, c00.x));
     }
 
-    e.y = 0.5 * (F1[at(i, j0, k, g)].b3 + F1[at(i, j0, km, g)].b3 - F3[at(i0, j0, k, g)].b1 - F3[at(im, j0, k, g)].b1) - 0.25 * (c00.y + cm0.y + k00.y + km0.y);
+    Cons pl = F(3, im, j0, k), pu = F(3, i0, j0, k), rl = F(1, i, j0, km), ru = F(1, i, j0, k);
+    e.y = corner(-float2(pl.b1, pu.b1), float2(pl.d, pu.d), float2(rl.b3, ru.b3), float2(rl.d, ru.d), float4(km0.y, cm0.y, k00.y, c00.y));
+#undef F
     E[at(i, j, k, g)] = e;
 }
 

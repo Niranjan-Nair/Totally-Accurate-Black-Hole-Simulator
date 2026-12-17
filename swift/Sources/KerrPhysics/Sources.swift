@@ -79,7 +79,7 @@ public enum Sources {
             rHigh: 160.0,
             simRHigh: 160.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give 5.4 and 3.2 (Chael 2025), and far too much of it
             simRLow: 10.0,
-            simNe0: 8.06e5,   // the same flux, the middle of 21 moments over 4000 M: `--radiogas FILE --fitflux 0.5`
+            simNe0: 9.80e5,   // the same flux, the middle of 21 moments over 4000 M: `--radiogas FILE --fitflux 0.5`
             jet: 1.0,
             ring: (42.0, 3.0),
             beta0: 1.0,
@@ -99,7 +99,7 @@ public enum Sources {
             rHigh: 10.0,
             simRHigh: 40.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give about 3 (Salas et al. 2025), and too much of it
             simRLow: 10.0,
-            simNe0: 1.65e7,   // … and 2.4 Jy
+            simNe0: 1.33e7,   // … and 2.4 Jy
             jet: 0.0,
             ring: (51.8, 2.3)
         ),

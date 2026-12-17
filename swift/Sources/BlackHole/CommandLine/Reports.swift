@@ -131,6 +131,11 @@ private func runGasModelCheckIfAsked() {
         exit(0)
     }
 
+    if let path = option("--grgrain") {
+        GRMHDTests.grain(path)
+        exit(0)
+    }
+
     if let path = option("--grrun") {
         GRMHDTests.long(path)
         exit(0)
