@@ -178,8 +178,20 @@ final class Still {
     }
 
     /// --radiogas FILE: the radio view through a saved simulated gas (GRMHD); --gasdensity: g cm⁻³ per unit of its density
+    /// A saved wallpaper (--wall, --wallid) that has its gas simulated: as it starts out in the window
     private func loadRadioGas() {
-        guard settings.hot, let f = option("--radiogas") else { return }
+        guard let f = option("--radiogas") else {
+            if start.wallpaper != nil, renderer.simulatesRadio, let g = RadioGas(dev: renderer.dev, spin: settings.spin, charge: settings.charge) {
+                let cb = renderer.queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
+
+                g.show(e)
+                e.endEncoding()
+                cb.commit()
+                renderer.radioGas = (g.views, g.how(ne0: settings.simNe0, rHigh: settings.simRHigh, rLow: settings.simRLow))
+            }
+            return
+        }
+        guard settings.hot else { return }
         guard let g = f == "formulas" ? GRMHD.formulas(renderer.dev, settings) : GRMHD.load(URL(fileURLWithPath: f), dev: renderer.dev) else { fail("can't read the gas in \(f)") }
 
         guard abs(g.a - settings.spin) < 2e-3, abs(g.q - settings.charge) < 2e-3 else { fail("the gas in \(f) is round a hole of spin \(g.a), not \(settings.spin): say --spin \(g.a)") }

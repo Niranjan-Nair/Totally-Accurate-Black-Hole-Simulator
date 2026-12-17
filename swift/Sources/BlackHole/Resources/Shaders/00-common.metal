@@ -22,6 +22,7 @@ struct Uniforms {
     float4 fine[16];       // the same as below for the small eddies
     float4 gen[16];        // turbulence, two generations in each of 8 zones of radius: texture offset (xy), weight, age
     float4 stale;          // x: how much older the gas map is than this moment, M of the disc's time (it is made every other frame)
+                           // y: how long light takes from near the hole to the camera, M
     float4 echo[16];       // the corona's light, next to its mean, at 64 moments going back from now, ECHO.y apart (M)
     float4 echoInfo;       // x: 1 if it varies; y: the spacing; z: the jets' table's spacing
     float4 jecho[16];      // the same, longer ago and coarser: for the jets, whose plasma takes thousands of M to get far

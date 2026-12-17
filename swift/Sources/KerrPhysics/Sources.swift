@@ -75,7 +75,7 @@ public enum Sources {
             disk: 3,
             mdot: a(7.7e-4 / Accretion.eddingtonRate(mSun: 6.16e9), "Ṁ ≈ (3–20)×10⁻⁴ M☉/yr from the EHT's polarimetry and GRMHD models (2021 paper VIII); geometric mean, ≈ 6×10⁻⁶ Eddington"),
             fcol: 1.0,
-            ne0: 1.305e6,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
+            ne0: 1.341e6,   // set so the 230 GHz picture's total flux is, over time, the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
             rHigh: 160.0,
             simRHigh: 160.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give 5.4 and 3.2 (Chael 2025), and far too much of it
             simRLow: 10.0,
@@ -95,7 +95,7 @@ public enum Sources {
             disk: 3,
             mdot: a(7.0e-9 / Accretion.eddingtonRate(mSun: 4.297e6), "Ṁ ≈ (5.2–9.5)×10⁻⁹ M☉/yr in the EHT's best-scoring models (2022 paper V); ≈ 7×10⁻⁸ Eddington"),
             fcol: 1.0,
-            ne0: 1.432e7,   // set so the 230 GHz picture's total flux is the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
+            ne0: 1.381e7,   // set so the 230 GHz picture's total flux is, over time, the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
             rHigh: 10.0,
             simRHigh: 40.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give about 3 (Salas et al. 2025), and too much of it
             simRLow: 10.0,

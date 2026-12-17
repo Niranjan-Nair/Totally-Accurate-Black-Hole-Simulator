@@ -293,7 +293,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         if (RJET > 0.0 && r < HOTRMAX + 2.0 && abs(x.z) > 0.4 * JZ0 && length(x.xy) < 1.5 * jetWall(abs(x.z)))
             dt = min(dt, 0.15 * jetWall(abs(x.z)) / max(sqrt(v2), 1.0));   // (in the jets: steps a fraction of their width, or their edge shows the steps)
         if (r < HOTRMAX + 2.0 && NOHOT == 0.0) {
-            HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD);
+            HotOut h = hot(x, p, pt, float4(g.dt, g.v), r, T + u.stale.y, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD);
             nHot += 1.0;
 
             // light from here is turned by all the plasma between here and the camera; and within one step, by a turn of more than a
@@ -329,7 +329,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 for (int b = 0; b < 6; b++) {
                     float sm = 0.5 * (lo + hi);
                     float3 xm = mix(xPrev, x, sm);
-                    HotOut hm = hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD);
+                    HotOut hm = hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm) + u.stale.y, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD);
 
                     if (hm.alpha > 0.0) {
                         hi = sm;
@@ -345,7 +345,7 @@ kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 for (int b = 1; b <= 8 && clear > 0.004; b++) {
                     float sm = hi + (1.0 - hi) * float(b) / 8.0;
                     float3 xm = mix(xPrev, x, sm);
-                    HotOut hm = b == 8 ? h : hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm), u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD);
+                    HotOut hm = b == 8 ? h : hot(xm, mix(pPrev, p, sm), pt, float4(g.dt, g.v), rKS(xm), mix(tPrev, T, sm) + u.stale.y, u.film.w, kc1, kc2, noise, flow, fl, rowMean, u.view.w, deepB, deepD);
                     float3 sm3 = float3(hm.tb, hm.tb * turn(hm.qu, rot));
                     float d = (1.0 - hi) / 8.0 * hPrev * 0.5 * (aP + hm.alpha), e = exp(-d);
 

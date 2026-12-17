@@ -17,7 +17,9 @@ final class Viewport: NSObject, MTKViewDelegate {
     var ready: Bool { finished > 40 }
     func refresh() { finished = 0 }
 
-    private var budget: Double { preferences.budget / 1e3 }
+    /// GPU seconds a frame. The wallpaper's few are for pictures that are traced once and then sharpen; the radio view's is traced whole every
+    /// frame, and gets two thirds of the time between them (at less, the GPU slows its clock and takes as long over a quarter of the pixels)
+    private var budget: Double { max(preferences.budget / 1e3, wallpaper && settings.hot ? 0.65 / Double(preferences.fps) : 0) }
     private var pixels: Double { preferences.pixels * 1e6 }
     private var lit = settings, next: Flight?, hole = D2(settings.spin, settings.charge)   // what the rays were last traced for; a view to jump to
     var pace = 1.0                             // how fast the disc runs, next to its own speed
@@ -135,8 +137,8 @@ final class Viewport: NSObject, MTKViewDelegate {
         let top = wallpaper ? min(Viewport.maxScale, fit) : Viewport.maxScale
 
         scale = min(scale, top)
-        renderer.bake(cb, u)
         renderer.runRadioGas(cb, speed: paused ? 0 : settings.speed * pace)
+        renderer.bake(cb, u)
 
         if renderer.awaitsRadio {   // (black, not the formulas' flow: that would show another picture for a moment)
             last = nil
@@ -227,7 +229,7 @@ final class Viewport: NSObject, MTKViewDelegate {
         let n = traced ? liveSamples : samples, newSky = traced || shown !== src, settled = !traced && !newSky && src === full
 
         shown = src
-        if settled { finished += 1 }
+        if settled || (settings.hot && traced) { finished += 1 }   // (the hot flow's are never settled while it turns)
         if settled && finished == 1 { self.live = nil }   // (made again if the view changes)
 
         // the picture's textures need only be as big as the picture can get: no bigger than the window, nor than the most traced

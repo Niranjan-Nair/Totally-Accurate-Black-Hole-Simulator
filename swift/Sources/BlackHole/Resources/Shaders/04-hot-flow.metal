@@ -143,7 +143,7 @@ static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 
     return 4.73e4 * n * B * cosB * f / (nuF * nuF) * Eem * RG;
 }
 
-// The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, before now: < 0). kc1, kc2: κ of the screen's axes.
+// The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, next to now: what the light takes from the hole is left out, u.stale.y). kc1, kc2: κ of the screen's axes.
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
                   texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view, texture2d<float> deepB, texture2d<float> deepD) {
     HotOut o;
@@ -160,8 +160,19 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     // turbulent clumps, turning with the gas, as they were when the light left
     constexpr sampler rep(filter::linear, mip_filter::linear, address::repeat);
 
-    float om0 = kep(max(r, RIN)).x, ph = az - om0 * (now + T);
-    float nz = noise.sample(rep, float3(ph / (2.0 * M_PI_F) * 3.0, log(r) * 0.7, s * 0.25), level(0)).x;
+    // Two sets of them, each wound up by the orbits for CLUMPS M at most, faded in and out in turn: one kept for good would be wound too fine to see
+    const float CLUMPS = 100.0;
+    float om0 = kep(max(r, RIN)).x, nz = 0.0, both = 0.0;
+
+    for (int k = 0; k < 2; k++) {
+        float c = (now + T) / CLUMPS + 0.5 * float(k), n = floor(c), age = c - n, w = 1.0 - abs(2.0 * age - 1.0), ph = az - om0 * (age - 0.5) * CLUMPS;
+        float2 at = fract(float2(0.618034, 0.754878) * (2.0 * n + float(k)));   // (another part of the texture each time)
+
+        nz += w * noise.sample(rep, float3(ph / (2.0 * M_PI_F) * 3.0, log(r) * 0.7 + at.x, s * 0.25 + at.y), level(0)).x;
+        both += w * w;
+    }
+
+    nz *= rsqrt(both);
     float clump = exp(HTURB * 4.0 * 1.4 * nz);   // (the texture holds ±4σ in ±1)
     float aSum = 0.0, sSum = 0.0;
     float2 qu = 0.0;

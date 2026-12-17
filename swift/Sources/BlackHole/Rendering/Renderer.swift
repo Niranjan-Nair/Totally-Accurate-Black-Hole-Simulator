@@ -620,6 +620,11 @@ final class Renderer {
         u.C = f(D4(c.C, 0))
         u.K = f(D4(c.K, c.f))
         u.U0 = f(-c.uo)
+
+        // What light takes to get here from 6 M (straight out, Kerr–Schild time, no spin). The hot flow is seen that much later: there is only
+        // the gas as it is now to wind back, and 1000 M of orbits, faster further in, would wind its field into noise
+        let far = length(c.C)
+        u.stale.y = far > 6 ? Float(far - 6 + 4 * log((far - 2) / 4)) : 0
         u.E0 = f(c.dir(c.vF))
 
         let R = c.us * c.dir(c.vR), U = c.us * c.dir(c.vU), cr = cos(settings.roll), sr = sin(settings.roll)
@@ -689,8 +694,8 @@ final class Renderer {
     }
 
     // ── the stages ──
-    /// Whether the radio view's flow is to be simulated: it is a hot one, all the way in and out. (The wallpaper keeps to the formulas: it must be light)
-    var simulatesRadio: Bool { !isWallpaper && settings.hot && settings.hotSim && (disc.state.map { $0.hotFlow || !$0.thinDisc } ?? true) }
+    /// Whether the radio view's flow is to be simulated: it is a hot one, all the way in and out.
+    var simulatesRadio: Bool { settings.hot && settings.hotSim && (disc.state.map { $0.hotFlow || !$0.thinDisc } ?? true) }
 
     /// Whether that gas is still being loaded, for a hole just chosen: there is nothing true to show until it is
     var awaitsRadio: Bool { simulatesRadio && making && radio == nil }
@@ -701,7 +706,7 @@ final class Renderer {
 
     /// The app's simulated gas, on by a frame; on a hole it can't do, the formulas' flow shows. speed: M a second, 0: paused
     func runRadioGas(_ cb: MTLCommandBuffer, speed: Double) {
-        let hole = D2(settings.spin, settings.charge), now = CACurrentMediaTime(), dt = min(now - radioClock, 0.1)
+        let hole = D2(settings.spin, settings.charge), now = CACurrentMediaTime(), dt = min(now - radioClock, 0.25)   // (the wallpaper draws a few frames a second)
 
         radioClock = now
 
@@ -744,7 +749,10 @@ final class Renderer {
 
     /// The disc's density at this moment. Goes before everything that looks at the gas.
     func bake(_ cb: MTLCommandBuffer, _ u: Uniforms) {
-        if settings.hot && radioGas != nil { return }   // (the simulated flow is looked at instead)
+        if settings.hot && (radioGas != nil || awaitsRadio) {   // (the simulated flow is looked at instead: the maps' memory is given back)
+            if gas.width > 8 { releaseMaps() }
+            return
+        }
 
         let away = length(D4(u.C)) / settings.edge   // (C's last component is 0)
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
@@ -1264,6 +1272,13 @@ final class Renderer {
         hdr = nil
         fresh = nil
         back = nil
+        radio = nil
+        radioGas = nil
+        radioFor = nil
+        releaseMaps()
+    }
+
+    private func releaseMaps() {
         gas = Renderer.gasTexture(dev, (8, 8, 8), mips: 1)
         light = gas
         baked = ([], nil)

@@ -52,7 +52,7 @@ spread Q and U, so that directions that differ within a beam cancel as they do i
   beams of a few pixels to hundreds. The finished picture against a separate program's blur of the sharp one: 0.2–0.3% (rms), about what its 8 bits can show.
 - The ring, in the readout too: a crescent fitted to the blurred picture as the EHT fits its data ([below](#against-the-ehts-pictures)), which gives the diameter
   with the blur undone, the width, how bright the middle is, lopsidedness and the brightest side. Through 20 µas, the middle of 21 moments with the gas simulated:
-  M87* 40.4 µas (EHT: 42 ± 3), Sgr A* 53.3 (51.8 ± 2.3); by the formulas 49.4 and 56.5. None is fitted through a beam wider than the hole's shadow.
+  M87* 40.2 µas (EHT: 42 ± 3), Sgr A* 53.3 (51.8 ± 2.3); of 12 by the formulas, 50.4 and 54.4. None is fitted through a beam wider than the hole's shadow.
 - Left out: the real telescope sees only some of the picture's spatial frequencies, adds noise, and its pictures are reconstructions;
   Sgr A*'s are also blurred by the gas between it and us.
 
@@ -92,6 +92,10 @@ Hot Flow → Simulated replaces the formulas' smooth flow with general-relativis
   dominated by its field (σ < 1). That edge is sharp, so a stretch of ray that comes near it is gone over in four looks at the gas: bands of 3.8 of 255
   (rms) against 31.7 without, on a bright M87* and against steps many times finer. Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
 
+The formulas' flow is seen as it was when its light passed 6 M on its way out, the rest of the way left out: there is one moment of its field to wind back, and the orbits
+would wind it into noise over the 1000 M to the camera. Its clumps are two sets in turn, neither wound up for more than 100 M. The wallpaper simulates the gas too
+where the saved view does.
+
 ### Against the EHT's pictures
 
 What is well measured is held to its measurement: Sgr A*'s mass and distance, M87*'s distance and the tilt of its jet. Sgr A*'s spin is
@@ -103,9 +107,9 @@ Middle of 21 moments over 4000 M, four of which the choice was made on (`--radio
 |---|---|---|---|---|
 | Spin; R_high, R_low | 0.5; 160, 10 | | 0.9; 40, 10 | |
 | Ring's brightest radius, twice, µas | 37.5 | 42 ± 3 | 50.5 | 51.8 ± 2.3 |
-| Crescent fitted as the EHT does: diameter, µas | 40.6 | 42 ± 3 | 53.3 | |
+| Crescent fitted as the EHT does: diameter, µas | 39.9 | 42 ± 3 | 53.0 | |
 | … its middle over its mean, f_c | 0 | under 0.1 | 0 | |
-| … its width over its diameter | 0.25 | under 0.5 | 0.40 | |
+| … its width over its diameter | 0.24 | under 0.5 | 0.39 | |
 | Polarised at 20 µas | 11.0% | 5.7–10.7% | 25.6% | 24–28% |
 | Polarised overall | 3.2% | 1–3.7% | 5.5% | 2–7.3% |
 | \|β₂\| | 0.07 | 0.04–0.07 | 0.17 | 0.14–0.24 |
