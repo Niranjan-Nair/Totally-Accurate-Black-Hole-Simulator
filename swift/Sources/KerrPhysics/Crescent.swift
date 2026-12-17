@@ -1,5 +1,6 @@
 // How dark the middle of a ring is, as the EHT measures it: by fitting a crescent to the picture, rather than from the blurred picture
 // itself, whose beam spills the ring's light into the hole.
+import Dispatch
 import Foundation
 
 /// The EHT's "xs-ring" (2019 Paper VI, §5.1 and appendix B): a round, evenly lit disc with a round hole, not quite centred, brighter to one
@@ -65,24 +66,27 @@ public enum Crescent {
 
         for i in seen.indices { seen[i] /= top }
 
-        let s = beam / 2.354820
-        var best: (p: [Double], left: Double)?
+        let s = beam / 2.354820, goal = seen
+        var found = [(p: [Double], left: Double)?](repeating: nil, count: 4)
 
-        for side in 0..<4 {   // (brightest to each side in turn)
-            var p = [0, 0, log(0.6 * guess), 1, 0, Double(side) * .pi / 2, 0.3, 0, -2, log(0.1 * beam)]
+        // Brightest to each side in turn, all of them all the way: in a clumpy picture the blobs can take the ring's place, and the start that
+        // does best early on is often one of those
+        found.withUnsafeMutableBufferPointer { found in
+            nonisolated(unsafe) let found = found
 
-            for k in 0..<blobs {
-                let a = Double(side) * .pi / 2 + Double(k) * .pi
-                p += [-2.5, 0.5 * guess * cos(a), 0.5 * guess * sin(a), log(0.4 * guess), log(0.4 * guess), 0]
+            DispatchQueue.concurrentPerform(iterations: 4) { side in
+                var p = [0, 0, log(0.6 * guess), 1, 0, Double(side) * .pi / 2, 0.3, 0, -2, log(0.1 * beam)]
+
+                for k in 0..<blobs {
+                    let a = Double(side) * .pi / 2 + Double(k) * .pi
+                    p += [-2.5, 0.5 * guess * cos(a), 0.5 * guess * sin(a), log(0.4 * guess), log(0.4 * guess), 0]
+                }
+
+                found[side] = descend(p, to: goal, steps: 100) { draw($0, g, s, blobs) }
             }
-
-            let found = descend(p, to: seen, steps: 12) { draw($0, g, s, blobs) }
-            if best == nil || found.left < best!.left { best = found }
         }
 
-        guard let start = best?.p else { return nil }
-
-        let end = descend(start, to: seen, steps: 100) { draw($0, g, s, blobs) }   // (the most promising, all the way)
+        guard let end = found.compactMap({ $0 }).min(by: { $0.left < $1.left }) else { return nil }
 
         let c = Shape(end.p), soft = 2.354820 * c.smooth
         var f = Fit()
