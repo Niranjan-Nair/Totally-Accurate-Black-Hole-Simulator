@@ -574,7 +574,7 @@ extension GRMHD {
     struct Shown {
         var n1: Float, n2: Float, x0: Float, dx1: Float
         var squeeze: Float, density: Float = 0, rMax: Float = 40, sigma: Float = 1
-        var gam: Float, polarity: Float = 1, step: Float = 0.03, pad: Float = 0
+        var gam: Float, polarity: Float = 1, step: Float = 0.022, pad: Float = 0
         var rHigh: Float = 40, rLow: Float = 10, pad1: Float = 0, pad2: Float = 0
     }
 

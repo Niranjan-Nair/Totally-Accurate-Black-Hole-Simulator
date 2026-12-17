@@ -52,7 +52,7 @@ spread Q and U, so that directions that differ within a beam cancel as they do i
   beams of a few pixels to hundreds. The finished picture against a separate program's blur of the sharp one: 0.2–0.3% (rms), about what its 8 bits can show.
 - The ring, in the readout too: a crescent fitted to the blurred picture as the EHT fits its data ([below](#against-the-ehts-pictures)), which gives the diameter
   with the blur undone, the width, how bright the middle is, lopsidedness and the brightest side. Through 20 µas, the middle of 21 moments with the gas simulated:
-  M87* 40.2 µas (EHT: 42 ± 3), Sgr A* 53.3 (51.8 ± 2.3); of 12 by the formulas, 50.4 and 54.4. None is fitted through a beam wider than the hole's shadow.
+  M87* 38.2 µas (EHT: 42 ± 3), Sgr A* 53.1 (51.8 ± 2.3); of 12 by the formulas, 50.4 and 54.4. None is fitted through a beam wider than the hole's shadow.
 - Left out: the real telescope sees only some of the picture's spatial frequencies, adds noise, and its pictures are reconstructions;
   Sgr A*'s are also blurred by the gas between it and us.
 
@@ -73,24 +73,27 @@ vector files: 400 ticks, eight arrangements of velocity and field.
 Hot Flow → Simulated replaces the formulas' smooth flow with general-relativistic magnetohydrodynamics, worked out while it is shown.
 
 - The equations: ideal GRMHD in ingoing Kerr–Schild coordinates, finite volumes (Gammie, McKinney & Tóth 2003), HLLE fluxes, parabolic
-  reconstruction, constrained transport, primitives recovered as in Kastaun et al. 2021. Inner shells take shorter steps than outer ones.
+  reconstruction, constrained transport upwinded by the gas (Gardiner & Stone 2005's E^c), primitives recovered as in Kastaun et al. 2021. Inner shells take shorter steps than outer ones.
   128 × 64 × 64 cells out to 1000 M, in single precision: coarse next to published runs (Chael 2025: 288 × 192 × 144).
 - The start: a torus (Fishbone & Moncrief 1976) with one large loop of field, run until the hole holds all the field it can (a magnetically
-  arrested disc), 7,500–12,500 M. The app ships one such moment for each of seven spins. Any other spin or charge starts from the nearest and
+  arrested disc), 9,700–17,500 M. The app ships one such moment for each of seven spins. Any other spin or charge starts from the nearest and
   is marked as settling for 1000 M.
 - `--grtest`: shocks of Komissarov 1999 keep their speed within 1%; waves converge at second order; infall onto a hole converges to the exact
-  solution; a torus at rest stays.
-- The field on the hole, φ, over 3000–4000 M, against the fit of [Narayan et al. 2022](https://arxiv.org/abs/2108.12380):
+  solution; a torus at rest stays; a field that alternates from cell to cell fades to nothing. With the field's edges a plain average (E°, which the same
+  paper finds oscillates) all of it stayed, and the gas filled with a chessboard that showed as rows of dots: its heat alternated by up to 14% of its own spread, in step
+  four cells on (0.5 of it); now not in step at all (`--grgrain`).
+- The field on the hole, φ, over 4000 M, against the fit of [Narayan et al. 2022](https://arxiv.org/abs/2108.12380):
 
 | Spin | −0.94 | −0.5 | 0 | 0.5 | 0.75 | 0.9 | 0.94 |
 |---|---|---|---|---|---|---|---|
-| here | 30.3 | 45.1 | 50.6 | 56.0 | 60.9 | 57.7 | 54.7 |
+| here | 30.4 | 50.7 | 53.7 | 61.8 | 62.2 | 55.9 | 53.7 |
 | published fit | 24.3 | 34.4 | 52.6 | 63.4 | 61.2 | 56.4 | 54.6 |
 
-  Within 12% for spins from 0 up; 25–31% too much field for gas that orbits against the spin.
+  Within 3% for spins from 0 up; 25–47% too much field for gas that orbits against the spin.
 - The light: thermal synchrotron emission, absorption and Faraday rotation and conversion (Dexter 2016), followed back along each ray, where the gas isn't
-  dominated by its field (σ < 1). That edge is sharp, so a stretch of ray that comes near it is gone over in four looks at the gas: bands of 3.8 of 255
-  (rms) against 31.7 without, on a bright M87* and against steps many times finer. Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
+  dominated by its field (σ < 1). That edge is sharp, so a stretch of ray that comes near it is gone over in up to 12 finer looks at the gas, the more the
+  steeper it is there: 0.9 of 255 (rms) off steps many times finer, on a close M87* with the gas pressed into thin sheets; 2.4 with four looks, which jumped over some sheets' far faces and
+  drew hatching. Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
 
 The formulas' flow is seen as it was when its light passed 6 M on its way out, the rest of the way left out: there is one moment of its field to wind back, and the orbits
 would wind it into noise over the 1000 M to the camera. Its clumps are two sets in turn, neither wound up for more than 100 M. The wallpaper simulates the gas too
@@ -101,21 +104,22 @@ where the saved view does.
 What is well measured is held to its measurement: Sgr A*'s mass and distance, M87*'s distance and the tilt of its jet. Sgr A*'s spin is
 [Daly et al. 2024](https://arxiv.org/abs/2310.12108)'s 0.90 ± 0.06, though other methods disagree. What isn't measured was chosen by how well the polarisation fits: M87*'s spin,
 and both flows' electron temperatures (R_high, R_low), out of six spins and four pairs of temperatures. The density gives the measured flux, as the EHT sets it.
-Middle of 21 moments over 4000 M, four of which the choice was made on (`--radiogas FILE --fitflux JY --polstats`):
+The choice, and the two comparisons with other temperatures and masses below, were made on the gas as it was before its chessboard was mended. Middle of 21 moments
+over 4000 M since (`--radiogas FILE --fitflux JY --polstats`):
 
 | | M87* simulated | EHT | Sgr A* simulated | EHT |
 |---|---|---|---|---|
 | Spin; R_high, R_low | 0.5; 160, 10 | | 0.9; 40, 10 | |
-| Ring's brightest radius, twice, µas | 37.5 | 42 ± 3 | 50.5 | 51.8 ± 2.3 |
-| Crescent fitted as the EHT does: diameter, µas | 39.9 | 42 ± 3 | 53.0 | |
+| Ring's brightest radius, twice, µas | 37.5 | 42 ± 3 | 47.5 | 51.8 ± 2.3 |
+| Crescent fitted as the EHT does: diameter, µas | 38.3 | 42 ± 3 | 53.4 | |
 | … its middle over its mean, f_c | 0 | under 0.1 | 0 | |
-| … its width over its diameter | 0.24 | under 0.5 | 0.39 | |
-| Polarised at 20 µas | 11.0% | 5.7–10.7% | 25.6% | 24–28% |
-| Polarised overall | 3.2% | 1–3.7% | 5.5% | 2–7.3% |
-| \|β₂\| | 0.07 | 0.04–0.07 | 0.17 | 0.14–0.24 |
-| arg β₂ (average) | 106° | 129–163° | 77° | 85–168° |
+| … its width over its diameter | 0.27 | under 0.5 | 0.38 | |
+| Polarised at 20 µas | 8.4% | 5.7–10.7% | 25.5% | 24–28% |
+| Polarised overall | 2.8% | 1–3.7% | 5.2% | 2–7.3% |
+| \|β₂\| | 0.06 | 0.04–0.07 | 0.17 | 0.14–0.24 |
+| arg β₂ (average) | 115° | 129–163° | 77° | 85–168° |
 
-Single moments range widely: M87* at 20 µas from 2 to 27%. The angles are 23° and 8° short; with the field the other way round, 54° and 53°.
+Single moments range widely: M87* at 20 µas from 3 to 20%. The angles are 14° and 8° short; with the field the other way round, 58° and 54°.
 
 - This is a fit, not a prediction: electrons this cold aren't what simulations of their heating give (T_i/T_e 3 to 5: [Chael 2025](https://arxiv.org/abs/2501.12448),
   [Salas et al. 2025](https://arxiv.org/abs/2411.09556)). With those, and both spins at 0.9, the light here comes out 29% polarised at 20 µas for M87* and 41% for Sgr A*;
@@ -126,9 +130,9 @@ Single moments range widely: M87* at 20 µas from 2 to 27%. The angles are 23° 
   data. The middle stays black with none to three extra blobs of light (at most 0.12 in any moment), and is black in the sharp picture (within 8 µas of the centre, under 0.05 of the
   ring). Nothing in front of the hole lights it, partly because gas its field dominates (σ > 1), the funnel over the poles, is left out, as the EHT's own simulations do.
   `testDarkMiddleIsFoundThroughTheBeam`, `testFloorIsRecovered`: a black middle found under 0.06; light in it a fifth over, as the EHT's definition has it.
-- The middle of the *blurred* picture, 0.53 of M87*'s ring, isn't to be compared with the EHT's 0.1: the beam alone fills a black hole in a thin ring of 37.5 µas to
+- The middle of the *blurred* picture, 0.61 of M87*'s ring, isn't to be compared with the EHT's 0.1: the beam alone fills a black hole in a thin ring of 37.5 µas to
   0.47, of 42 to 0.29.
-- M87*'s ring varies from 33 to 49 µas between moments, where the EHT's later pictures give a steady 43.9 ± 0.6 ([2025](https://arxiv.org/abs/2509.24593)).
+- M87*'s ring varies from 34 to 43 µas between moments, where the EHT's later pictures give a steady 43.9 ± 0.6 ([2025](https://arxiv.org/abs/2509.24593)).
 
 Not simulated: the electrons' own heating and cooling, electrons out of thermal equilibrium, radiation's push, a disc tilted to the spin.
 

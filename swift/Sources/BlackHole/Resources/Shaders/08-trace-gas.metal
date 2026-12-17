@@ -149,7 +149,7 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
     float2 kc1 = kappaWP(x, g.r, k0, f1 / l1), kc2 = kappaWP(x, g.r, k0, f2 / l2);
 
     float4 I = 0.0, oI = float4(1, 0, 0, 0), oQ = float4(0, 1, 0, 0), oU = float4(0, 0, 1, 0);
-    float rPrev = 0.0, before = 1e9, dtBefore = 0.0;   // before: ln of σ over where the light stops, at the last look
+    float rPrev = 0.0, before = 1e9, dtBefore = 0.0, steep = 0.0;   // before: ln of σ over where the light stops, at the last look; steep: how fast it has changed lately
     float cgs = sim.density, gauss = sqrt(12.5663706 * cgs) * C_CGS;
 
     for (int i = 0; i < 3000; i++) {
@@ -165,9 +165,11 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
 
         // The gas is looked at in the middle of each half of the step. But the light stops dead where σ passes sim.sigma: looks that fall
         // to this side of that edge or the other, as the steps happen to lie, draw lines over the picture. So a half with the edge in
-        // or near it is gone over again in four looks, and one the edge passes through counts for the part of it that shines.
+        // or near it is gone over again in finer looks, the more the steeper σ is there, and one the edge passes through counts for the part of
+        // it that shines. The steepness is remembered for about a step: where the gas is pressed into a sheet between fields that run opposite ways,
+        // nearly all the light is in two spikes at its faces, and σ is level for a moment between them, which would pass for calm.
         float done = min(g.r, gn.r) < sim.rMax ? 0.0 : 1.0, width = 0.5;   // how much of the step is done; how much the next look is for
-        int fine = 0;                                                     // looks to come of the four
+        int fine = 0;                                                     // finer looks to come
 
         while (done < 0.999) {
             // (along the cubic through the step's ends, with the light's speed there)
@@ -186,10 +188,12 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
             float E = dot(w.u, kl), over = log(max(w.b2 / w.rho, 1e-9) / sim.sigma);
             float change = before < 1e8 ? abs(over - before) * 2.0 * dl / (dl + dtBefore) : 0.0;   // (across this look's stretch)
 
-            if (first && abs(over) < 1.5 * max(change, 0.1)) {
+            float steepNow = max(change / dl, steep * exp2(-dl / dt)), turn = steepNow * dl;
+
+            if (first && abs(over) < 1.5 * max(turn, 0.1)) {
                 done = from;
-                width = 0.125;
-                fine = 4;
+                fine = clamp(int(4.0 * turn), 2, 12);
+                width = 0.5 / float(fine);
                 continue;
             }
 
@@ -197,6 +201,7 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
 
             before = over;
             dtBefore = dl;
+            steep = steepNow;
 
             if (part > 0.0 && E > 1e-3 && E < 1e3) {
                 // electrons a share of the protons' heat that falls as the gas pressure wins over the field's (Mościbrodzka et al. 2016;

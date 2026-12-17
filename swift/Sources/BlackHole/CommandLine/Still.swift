@@ -201,7 +201,7 @@ final class Still {
         how.polarity = Float(number("--gaspolarity", 1))
         how.rHigh = Float(f == "formulas" ? settings.rHigh : settings.simRHigh)
         how.rLow = Float(f == "formulas" ? 1 : settings.simRLow)
-        how.step = Float(number("--gasstep", 0.03))
+        how.step = Float(number("--gasstep", 0.022))
         how.rMax = Float(number("--gasrmax", 40))
 
         let views = g.makeViews(), cb = renderer.queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
