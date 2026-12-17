@@ -10,8 +10,8 @@ APP="Totally Accurate Black Hole Simulator.app/Contents"
 mkdir -p "$APP/MacOS" "$APP/Resources"
 rm -f "$APP/MacOS/BlackHole"   # a running copy keeps its own file
 cp "$BIN/BlackHole" "$APP/MacOS/"
-rm -rf "$APP/Resources/Shaders" "$APP/Resources/Shaders.metal" "$APP/Resources/Gas3D"
-cp -R Sources/BlackHole/Resources/Shaders Sources/BlackHole/Resources/Gas3D "$APP/Resources/"
+rm -rf "$APP/Resources/Shaders" "$APP/Resources/Shaders.metal" "$APP/Resources/Gas3D" "$APP/Resources/GasGR"
+cp -R Sources/BlackHole/Resources/Shaders Sources/BlackHole/Resources/Gas3D Sources/BlackHole/Resources/GasGR "$APP/Resources/"
 cp Sources/BlackHole/Resources/stars.bin Sources/BlackHole/Resources/milkyway.jpg "$APP/Resources/"
 cp Icons/App.icns "$APP/Resources/Icon.icns"   # drawn by scripts/icons.swift
 cat > "$APP/Info.plist" <<P
