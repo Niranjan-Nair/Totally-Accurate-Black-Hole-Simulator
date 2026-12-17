@@ -12,7 +12,14 @@ struct SimGas {
 struct Local {   // the gas in the chart: u^μ, b^μ; density (its units), Θ of protons and electrons together u/ρ, b²
     float4 u, b;
     float rho, heat, b2;
+    float3 K;   // the metric there: η + f l⊗l, l = (1, K)
+    float f;
 };
+
+static inline float4 lowered(Local w, float4 v) {
+    float s = w.f * (v.x + dot(w.K, v.yzw));
+    return float4(-v.x + s, v.yzw + s * w.K);
+}
 
 static inline Local simGas(float3 x, float r, float view, constant SimGas &s, texture3d<float> ga, texture3d<float> gb) {
     constexpr sampler smooth(filter::linear, s_address::clamp_to_edge, t_address::clamp_to_edge, r_address::repeat);
@@ -23,16 +30,19 @@ static inline Local simGas(float3 x, float r, float view, constant SimGas &s, te
         y -= e / (M_PI_F * (1.0 + (1.0 - s.squeeze) * cy));
     }
 
-    float3 at = float3((log(r) - s.x0) / (s.dx1 * s.n1), y, fract((atan2(x.y, x.x) - atan(A / r) + view) / (2.0 * M_PI_F)));
+    float lr = log(r);
+    float3 at = float3((lr - s.x0) / (s.dx1 * s.n1), y, fract((atan2(x.y * r - A * x.x, x.x * r + A * x.y) + view) / (2.0 * M_PI_F)));
     float4 a = ga.sample(smooth, at), b = gb.sample(smooth, at);
 
     // along ∂_r, ∂_θ and ∂_φ of the chart
     float d = r * r + A * A, f = (2.0 * r - Q2) * r * r / (r * r * r * r + A * A * x.z * x.z);
     float3 K = float3((r * x.x + A * x.y) / d, (r * x.y - A * x.x) / d, ct), eth = float3(x.x * ct / (st * r), x.y * ct / (st * r), -st), eph = float3(-x.y, x.x, 0.0) / (r * st);
-    float3 V = a.z * K + a.w * eth + b.x * eph, B = (b.y * K + b.z * eth + b.w * eph) * (0.01 * s.polarity * pow(r, -1.25));
+    float3 V = a.z * K + a.w * eth + b.x * eph, B = (b.y * K + b.z * eth + b.w * eph) * (0.01 * s.polarity * exp(-1.25 * lr));
     float kv = dot(K, V), gam = sqrt(1.0 + dot(V, V) + f * kv * kv), al = rsqrt(1.0 + f);
     Local o;
 
+    o.K = K;
+    o.f = f;
     o.rho = exp(a.x);
     o.heat = exp(a.y);
     o.u = float4(gam / al, V - gam * al * f * K);
@@ -147,34 +157,39 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         if ((r < RH * 1.005 && r < rPrev) || v2 > 800.0 || (r > RESC && r > rPrev && i > 0) || oI.x < 1e-3) break;
         rPrev = r;
 
-        float speed = max(sqrt(v2), 1e-3), dt = r > sim.rMax + 1.0 ? min(0.3 * r, max(r - sim.rMax, 0.5)) / speed : min(sim.step * r * (1.0 + 0.1 * r), max(0.01, 0.2 * abs(r - RH) + 0.01)) / max(speed, 1.0);
+        float speed = max(sqrt(v2), 1e-3), dt = r > sim.rMax + 1.0 ? min(0.3 * r, max(r - sim.rMax, 0.5)) / speed : 2.0 * min(sim.step * r * (1.0 + 0.1 * r), max(0.01, 0.2 * abs(r - RH) + 0.01)) / max(speed, 1.0);
         Geo g2 = geo(x + 0.5 * dt * g.v, p + 0.5 * dt * g.a, pt), g3 = geo(x + 0.5 * dt * g2.v, p + 0.5 * dt * g2.a, pt), g4 = geo(x + dt * g3.v, p + dt * g3.a, pt);
 
         float3 xn = x + dt / 6.0 * (g.v + 2.0 * (g2.v + g3.v) + g4.v), pn = p + dt / 6.0 * (g.a + 2.0 * (g2.a + g3.a) + g4.a);
         Geo gn = geo(xn, pn, pt);
 
-        // One look at the gas a step, at its middle. But the light stops dead where σ passes sim.sigma: looks that fall to this side of
-        // that edge or the other, as the steps happen to lie, draw lines over the picture. So a step with the edge in or near it is
-        // gone over again in four looks, and one the edge passes through counts for the part of it that shines.
-        int looks = min(g.r, gn.r) < sim.rMax ? 1 : 0;
+        // The gas is looked at in the middle of each half of the step. But the light stops dead where σ passes sim.sigma: looks that fall
+        // to this side of that edge or the other, as the steps happen to lie, draw lines over the picture. So a half with the edge in
+        // or near it is gone over again in four looks, and one the edge passes through counts for the part of it that shines.
+        float done = min(g.r, gn.r) < sim.rMax ? 0.0 : 1.0, width = 0.5;   // how much of the step is done; how much the next look is for
+        int fine = 0;                                                     // looks to come of the four
 
-        for (int look = 0; look < looks; look++) {
+        while (done < 0.999) {
             // (along the cubic through the step's ends, with the light's speed there)
-            float dl = dt / float(looks), s = (float(look) + 0.5) / float(looks), s1 = 1.0 - s;
+            float dl = dt * width, from = done, s = done + 0.5 * width, s1 = 1.0 - s;
+            bool first = width == 0.5;
             float3 xm = s1 * s1 * (1.0 + 2.0 * s) * x + s * s * (3.0 - 2.0 * s) * xn + dt * s * s1 * (s1 * g.v - s * gn.v);
             float3 vm = 6.0 * s * s1 / dt * (xn - x) + s1 * (1.0 - 3.0 * s) * g.v + s * (3.0 * s - 2.0) * gn.v;
             float rm = radiusAt(xm);
 
+            done += width;
+            if (fine > 0 && --fine == 0) width = 0.5;
             if (rm >= sim.rMax || rm <= RH) continue;
 
             Local w = simGas(xm, rm, u.view.w, sim, ga, gb);
-            float4 k4 = float4(mix(g.dt, gn.dt, s), vm), ul = lowerChart(xm, w.u, rm), kl = lowerChart(xm, k4, rm);
+            float4 k4 = float4(mix(g.dt, gn.dt, s), vm), kl = lowered(w, k4);
             float E = dot(w.u, kl), over = log(max(w.b2 / w.rho, 1e-9) / sim.sigma);
             float change = before < 1e8 ? abs(over - before) * 2.0 * dl / (dl + dtBefore) : 0.0;   // (across this look's stretch)
 
-            if (looks == 1 && abs(over) < 1.5 * max(change, 0.1)) {
-                looks = 4;
-                look = -1;
+            if (first && abs(over) < 1.5 * max(change, 0.1)) {
+                done = from;
+                width = 0.125;
+                fine = 4;
                 continue;
             }
 
@@ -192,7 +207,7 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                 // (k4 runs back along the light)
                 float bb = sqrt(max(w.b2, 1e-30)), cosB = clamp(-dot(w.b, kl) / (bb * E), -1.0, 1.0);
                 Synch c = synchrotron(n, bb * gauss, the, NU * E, cosB);
-                float2 ke = kappaWP(xm, rm, k4, epsilon3(ul, kl, lowerChart(xm, w.b, rm)));
+                float2 ke = kappaWP(xm, rm, k4, epsilon3(lowered(w, w.u), kl, lowered(w, w.b)));
                 float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, nrm = 1.0 / max(i1 * i1 + i2 * i2, 1e-30);
                 float ds = part * dl * E * RG, tI = c.aI * ds, tQ = c.aQ * ds, tr = FARADAY * c.rV * ds, tq = FARADAY * c.rQ * ds;
                 Through t;

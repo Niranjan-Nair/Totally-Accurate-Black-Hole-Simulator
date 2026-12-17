@@ -244,7 +244,7 @@ final class Viewport: NSObject, MTKViewDelegate {
                 guard let s = self else { return }
 
                 // (frames overlap on the GPU: count only this one's share; and the gas's, 2-D and 3-D, in their own buffers)
-                let t = to - max(from, s.gpuDone) + (s.renderer.flow.lastMs + (s.renderer.deep?.lastMs ?? 0)) / 1e3
+                let t = to - max(from, s.gpuDone) + (s.renderer.gasMs.flow + s.renderer.gasMs.deep) / 1e3
                 s.gpuDone = to
 
                 if let w = wanted, let c = cache {   // too little room for the gas the rays pass through: make more, and trace them again
@@ -284,12 +284,12 @@ final class Viewport: NSObject, MTKViewDelegate {
 
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
             lastLog = CACurrentMediaTime()
-            print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.flow.lastMs, renderer.deep?.lastMs ?? 0, src.w, src.h) + (renderer.radio.map { String(format: "  radio gas %.2f M/s, at %.1f M", $0.rate, $0.shownAt) } ?? ""))
+            print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.gasMs.flow, renderer.gasMs.deep, src.w, src.h) + (renderer.radio.map { String(format: "  radio gas %.2f M/s, at %.1f M", $0.rate, $0.shownAt) } ?? ""))
             fflush(stdout)
         }
 
-        rates = (fps, gpuMs, renderer.flow.lastMs + (renderer.deep?.lastMs ?? 0), src.w, src.h)
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, renderer.flow.lastMs) + (renderer.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
+        rates = (fps, gpuMs, renderer.gasMs.flow + renderer.gasMs.deep, src.w, src.h)
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, renderer.gasMs.flow) + (renderer.deep == nil ? "" : String(format: ", 3-D %.1f", renderer.gasMs.deep)) + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
     }
 
     /// What the GPU holds, MB: all of it, and the ray caches' records, directions and pieces (BH_STATS)

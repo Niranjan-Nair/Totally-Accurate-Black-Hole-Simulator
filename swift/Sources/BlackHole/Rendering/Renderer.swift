@@ -695,6 +695,10 @@ final class Renderer {
     /// Whether that gas is still being loaded, for a hole just chosen: there is nothing true to show until it is
     var awaitsRadio: Bool { simulatesRadio && making && radio == nil }
 
+    /// GPU time the disc's gas, 2-D and 3-D, takes of a frame. None with the simulated hot flow up: they stand still then (bake), and what they
+    /// last took is no part of it
+    var gasMs: (flow: Double, deep: Double) { settings.hot && radioGas != nil ? (0, 0) : (flow.lastMs, deep?.lastMs ?? 0) }
+
     /// The app's simulated gas, on by a frame; on a hole it can't do, the formulas' flow shows. speed: M a second, 0: paused
     func runRadioGas(_ cb: MTLCommandBuffer, speed: Double) {
         let hole = D2(settings.spin, settings.charge), now = CACurrentMediaTime(), dt = min(now - radioClock, 0.1)

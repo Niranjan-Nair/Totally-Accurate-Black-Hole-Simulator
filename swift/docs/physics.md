@@ -89,8 +89,8 @@ Hot Flow → Simulated replaces the formulas' smooth flow with general-relativis
 
   Within 12% for spins from 0 up; 25–31% too much field for gas that orbits against the spin.
 - The light: thermal synchrotron emission, absorption and Faraday rotation and conversion (Dexter 2016), followed back along each ray, where the gas isn't
-  dominated by its field (σ < 1). That edge is sharp, so a step that comes near it is gone over in four looks at the gas: bands of 3.4 of 255
-  (rms) against 31.7 without, on a bright M87* and against steps six times finer with four looks each. Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
+  dominated by its field (σ < 1). That edge is sharp, so a stretch of ray that comes near it is gone over in four looks at the gas: bands of 3.8 of 255
+  (rms) against 31.7 without, on a bright M87* and against steps many times finer. Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
 
 ### Against the EHT's pictures
 
@@ -103,11 +103,11 @@ Middle of 21 moments over 4000 M, four of which the choice was made on (`--radio
 |---|---|---|---|---|
 | Spin; R_high, R_low | 0.5; 160, 10 | | 0.9; 40, 10 | |
 | Ring's brightest radius, twice, µas | 37.5 | 42 ± 3 | 50.5 | 51.8 ± 2.3 |
-| Crescent fitted as the EHT does: diameter, µas | 40.6 | 42 ± 3 | 53.7 | |
+| Crescent fitted as the EHT does: diameter, µas | 40.6 | 42 ± 3 | 53.3 | |
 | … its middle over its mean, f_c | 0 | under 0.1 | 0 | |
-| … its width over its diameter | 0.24 | under 0.5 | 0.39 | |
+| … its width over its diameter | 0.25 | under 0.5 | 0.40 | |
 | Polarised at 20 µas | 11.0% | 5.7–10.7% | 25.6% | 24–28% |
-| Polarised overall | 3.8% | 1–3.7% | 5.4% | 2–7.3% |
+| Polarised overall | 3.2% | 1–3.7% | 5.5% | 2–7.3% |
 | \|β₂\| | 0.07 | 0.04–0.07 | 0.17 | 0.14–0.24 |
 | arg β₂ (average) | 106° | 129–163° | 77° | 85–168° |
 
