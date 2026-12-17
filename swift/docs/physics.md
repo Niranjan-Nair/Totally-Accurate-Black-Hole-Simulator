@@ -89,7 +89,8 @@ Hot Flow → Simulated replaces the formulas' smooth flow with general-relativis
 
   Within 12% for spins from 0 up; 25–31% too much field for gas that orbits against the spin.
 - The light: thermal synchrotron emission, absorption and Faraday rotation and conversion (Dexter 2016), followed back along each ray, where the gas isn't
-  dominated by its field (σ < 1). Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
+  dominated by its field (σ < 1). That edge is sharp, so a step that comes near it is gone over in four looks at the gas: bands of 3.4 of 255
+  (rms) against 31.7 without, on a bright M87* and against steps six times finer with four looks each. Electron temperatures follow the gas's β (Mościbrodzka et al. 2016). They aren't simulated themselves.
 
 ### Against the EHT's pictures
 
@@ -102,15 +103,15 @@ Middle of 21 moments over 4000 M, four of which the choice was made on (`--radio
 |---|---|---|---|---|
 | Spin; R_high, R_low | 0.5; 160, 10 | | 0.9; 40, 10 | |
 | Ring's brightest radius, twice, µas | 37.5 | 42 ± 3 | 50.5 | 51.8 ± 2.3 |
-| Crescent fitted as the EHT does: diameter, µas | 40.5 | 42 ± 3 | 53.5 | |
+| Crescent fitted as the EHT does: diameter, µas | 40.6 | 42 ± 3 | 53.7 | |
 | … its middle over its mean, f_c | 0 | under 0.1 | 0 | |
 | … its width over its diameter | 0.24 | under 0.5 | 0.39 | |
-| Polarised at 20 µas | 10.7% | 5.7–10.7% | 25.7% | 24–28% |
-| Polarised overall | 3.9% | 1–3.7% | 5.4% | 2–7.3% |
+| Polarised at 20 µas | 11.0% | 5.7–10.7% | 25.6% | 24–28% |
+| Polarised overall | 3.8% | 1–3.7% | 5.4% | 2–7.3% |
 | \|β₂\| | 0.07 | 0.04–0.07 | 0.17 | 0.14–0.24 |
-| arg β₂ (average) | 111° | 129–163° | 77° | 85–168° |
+| arg β₂ (average) | 106° | 129–163° | 77° | 85–168° |
 
-Single moments range widely: M87* at 20 µas from 2 to 27%. The angles are 18° and 8° short; with the field the other way round, 59° and 54°.
+Single moments range widely: M87* at 20 µas from 2 to 27%. The angles are 23° and 8° short; with the field the other way round, 54° and 53°.
 
 - This is a fit, not a prediction: electrons this cold aren't what simulations of their heating give (T_i/T_e 3 to 5: [Chael 2025](https://arxiv.org/abs/2501.12448),
   [Salas et al. 2025](https://arxiv.org/abs/2411.09556)). With those, and both spins at 0.9, the light here comes out 29% polarised at 20 µas for M87* and 41% for Sgr A*;

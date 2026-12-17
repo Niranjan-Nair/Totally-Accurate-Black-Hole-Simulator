@@ -18,9 +18,9 @@ static inline Local simGas(float3 x, float r, float view, constant SimGas &s, te
     constexpr sampler smooth(filter::linear, s_address::clamp_to_edge, t_address::clamp_to_edge, r_address::repeat);
     float ct = clamp(x.z / r, -1.0, 1.0), th = acos(ct), y = th / M_PI_F, st = max(sqrt(1.0 - ct * ct), 1e-4);
 
-    for (int i = 0; i < 4; i++) {
-        float e = M_PI_F * y + 0.5 * (1.0 - s.squeeze) * sin(2.0 * M_PI_F * y) - th;
-        y -= e / (M_PI_F * (1.0 + (1.0 - s.squeeze) * cos(2.0 * M_PI_F * y)));
+    for (int i = 0; i < 3; i++) {
+        float cy, sy = sincos(2.0 * M_PI_F * y, cy), e = M_PI_F * y + 0.5 * (1.0 - s.squeeze) * sy - th;
+        y -= e / (M_PI_F * (1.0 + (1.0 - s.squeeze) * cy));
     }
 
     float3 at = float3((log(r) - s.x0) / (s.dx1 * s.n1), y, fract((atan2(x.y, x.x) - atan(A / r) + view) / (2.0 * M_PI_F)));
@@ -114,6 +114,11 @@ static inline float4 through(float4 o, Through t) {
     return float4(i, t.c2 * q1 - t.s2 * u2, t.s2 * q1 + t.c2 * u2, v2);
 }
 
+static inline float radiusAt(float3 x) {
+    float q = dot(x, x) - A * A;
+    return sqrt(0.5 * (q + sqrt(q * q + 4.0 * A * A * x.z * x.z)));
+}
+
 kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]], constant SimGas &sim [[buffer(8)]],
                      texture3d<float> ga [[texture(1)]], texture3d<float> gb [[texture(2)]], uint2 gid [[thread_position_in_grid]]) {
     uint2 px = gid + uint2(0, u.size.z);
@@ -134,7 +139,7 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
     float2 kc1 = kappaWP(x, g.r, k0, f1 / l1), kc2 = kappaWP(x, g.r, k0, f2 / l2);
 
     float4 I = 0.0, oI = float4(1, 0, 0, 0), oQ = float4(0, 1, 0, 0), oU = float4(0, 0, 1, 0);
-    float rPrev = 0.0;
+    float rPrev = 0.0, before = 1e9, dtBefore = 0.0;   // before: ln of σ over where the light stops, at the last look
     float cgs = sim.density, gauss = sqrt(12.5663706 * cgs) * C_CGS;
 
     for (int i = 0; i < 3000; i++) {
@@ -145,15 +150,40 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
         float speed = max(sqrt(v2), 1e-3), dt = r > sim.rMax + 1.0 ? min(0.3 * r, max(r - sim.rMax, 0.5)) / speed : min(sim.step * r * (1.0 + 0.1 * r), max(0.01, 0.2 * abs(r - RH) + 0.01)) / max(speed, 1.0);
         Geo g2 = geo(x + 0.5 * dt * g.v, p + 0.5 * dt * g.a, pt), g3 = geo(x + 0.5 * dt * g2.v, p + 0.5 * dt * g2.a, pt), g4 = geo(x + dt * g3.v, p + dt * g3.a, pt);
 
-        // what the stretch's middle is like, for all of it
-        float3 xm = x + 0.5 * dt * g2.v, pm = p + 0.5 * dt * g2.a;
+        float3 xn = x + dt / 6.0 * (g.v + 2.0 * (g2.v + g3.v) + g4.v), pn = p + dt / 6.0 * (g.a + 2.0 * (g2.a + g3.a) + g4.a);
+        Geo gn = geo(xn, pn, pt);
 
-        if (g3.r < sim.rMax && g3.r > RH) {
-            Local w = simGas(xm, g3.r, u.view.w, sim, ga, gb);
-            float4 k4 = float4(g3.dt, g3.v), ul = lowerChart(xm, w.u, g3.r), kl = lowerChart(xm, k4, g3.r);
-            float E = dot(w.u, kl), sigma = w.b2 / w.rho;
+        // One look at the gas a step, at its middle. But the light stops dead where σ passes sim.sigma: looks that fall to this side of
+        // that edge or the other, as the steps happen to lie, draw lines over the picture. So a step with the edge in or near it is
+        // gone over again in four looks, and one the edge passes through counts for the part of it that shines.
+        int looks = min(g.r, gn.r) < sim.rMax ? 1 : 0;
 
-            if (sigma < sim.sigma && E > 1e-3 && E < 1e3) {
+        for (int look = 0; look < looks; look++) {
+            // (along the cubic through the step's ends, with the light's speed there)
+            float dl = dt / float(looks), s = (float(look) + 0.5) / float(looks), s1 = 1.0 - s;
+            float3 xm = s1 * s1 * (1.0 + 2.0 * s) * x + s * s * (3.0 - 2.0 * s) * xn + dt * s * s1 * (s1 * g.v - s * gn.v);
+            float3 vm = 6.0 * s * s1 / dt * (xn - x) + s1 * (1.0 - 3.0 * s) * g.v + s * (3.0 * s - 2.0) * gn.v;
+            float rm = radiusAt(xm);
+
+            if (rm >= sim.rMax || rm <= RH) continue;
+
+            Local w = simGas(xm, rm, u.view.w, sim, ga, gb);
+            float4 k4 = float4(mix(g.dt, gn.dt, s), vm), ul = lowerChart(xm, w.u, rm), kl = lowerChart(xm, k4, rm);
+            float E = dot(w.u, kl), over = log(max(w.b2 / w.rho, 1e-9) / sim.sigma);
+            float change = before < 1e8 ? abs(over - before) * 2.0 * dl / (dl + dtBefore) : 0.0;   // (across this look's stretch)
+
+            if (looks == 1 && abs(over) < 1.5 * max(change, 0.1)) {
+                looks = 4;
+                look = -1;
+                continue;
+            }
+
+            float part = change > 1e-4 ? clamp(0.5 - over / change, 0.0, 1.0) : over < 0.0 ? 1.0 : 0.0;
+
+            before = over;
+            dtBefore = dl;
+
+            if (part > 0.0 && E > 1e-3 && E < 1e3) {
                 // electrons a share of the protons' heat that falls as the gas pressure wins over the field's (Mościbrodzka et al. 2016;
                 // EHT 2021 Paper VIII eqs. 9–10)
                 float beta = 2.0 * (sim.gam - 1.0) * w.rho * w.heat / max(w.b2, 1e-20), R = (sim.rHigh * beta * beta + sim.rLow) / (1.0 + beta * beta);
@@ -161,10 +191,10 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
 
                 // (k4 runs back along the light)
                 float bb = sqrt(max(w.b2, 1e-30)), cosB = clamp(-dot(w.b, kl) / (bb * E), -1.0, 1.0);
-                Synch s = synchrotron(n, bb * gauss, the, NU * E, cosB);
-                float2 ke = kappaWP(xm, g3.r, k4, epsilon3(ul, kl, lowerChart(xm, w.b, g3.r)));
+                Synch c = synchrotron(n, bb * gauss, the, NU * E, cosB);
+                float2 ke = kappaWP(xm, rm, k4, epsilon3(ul, kl, lowerChart(xm, w.b, rm)));
                 float i1 = kc1.y * ke.x - kc1.x * ke.y, i2 = kc2.y * ke.x - kc2.x * ke.y, nrm = 1.0 / max(i1 * i1 + i2 * i2, 1e-30);
-                float ds = dt * E * RG, tI = s.aI * ds, tQ = s.aQ * ds, tr = FARADAY * s.rV * ds, tq = FARADAY * s.rQ * ds;
+                float ds = part * dl * E * RG, tI = c.aI * ds, tQ = c.aQ * ds, tr = FARADAY * c.rV * ds, tq = FARADAY * c.rQ * ds;
                 Through t;
 
                 t.c2 = (i2 * i2 - i1 * i1) * nrm;
@@ -189,7 +219,7 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
                     }
 
                     float q = 0.5 * S * (ep - em);
-                    float4 e = float4(0.5 * S * (ep + em), q * F.x, q * F.y, S * s.aV / s.aI * lost);
+                    float4 e = float4(0.5 * S * (ep + em), q * F.x, q * F.y, S * c.aV / c.aI * lost);
 
                     e.yz = float2(t.c2 * e.y - t.s2 * e.z, t.s2 * e.y + t.c2 * e.z);
                     I.x += dot(oI, e);
@@ -203,9 +233,9 @@ kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buff
             }
         }
 
-        x += dt / 6.0 * (g.v + 2.0 * (g2.v + g3.v) + g4.v);
-        p += dt / 6.0 * (g.a + 2.0 * (g2.a + g3.a) + g4.a);
-        g = geo(x, p, pt);
+        x = xn;
+        p = pn;
+        g = gn;
     }
 
     Rec rec;
