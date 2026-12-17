@@ -102,8 +102,10 @@ Middle of 21 moments over 4000 M, four of which the choice was made on (`--radio
 | | M87* simulated | EHT | Sgr A* simulated | EHT |
 |---|---|---|---|---|
 | Spin; R_high, R_low | 0.5; 160, 10 | | 0.9; 40, 10 | |
-| Ring, µas | 37.5 | 42 ± 3 | 50.5 | 51.8 ± 2.3 |
-| Centre over ring, at 20 µas | 0.53 | under 0.1 | 0.28 | |
+| Ring's brightest radius, twice, µas | 37.5 | 42 ± 3 | 50.5 | 51.8 ± 2.3 |
+| Crescent fitted as the EHT does: diameter, µas | 40.5 | 42 ± 3 | 53.5 | |
+| … its middle over its mean, f_c | 0 | under 0.1 | 0 | |
+| … its width over its diameter | 0.24 | under 0.5 | 0.39 | |
 | Polarised at 20 µas | 10.7% | 5.7–10.7% | 25.7% | 24–28% |
 | Polarised overall | 3.9% | 1–3.7% | 5.4% | 2–7.3% |
 | \|β₂\| | 0.07 | 0.04–0.07 | 0.17 | 0.14–0.24 |
@@ -116,8 +118,14 @@ Single moments range widely: M87* at 20 µas from 2 to 27%. The angles are 18° 
   Chael's own pictures of M87* have about 30%.
 - M87*'s mass. The EHT's ring gives 6.5 × 10⁹ Suns (2019) and 6.16 (+0.71 −0.57) over two years (2025), used here; its stars 6.1 (+1.1 −0.6; Gebhardt et al. 2011)
   or 5.38 ± 0.26 ([Liepold et al. 2026](https://arxiv.org/abs/2611.05486)). At 5.38 none of the flows tried makes a ring wider than 33.5 µas.
-- M87*'s ring is still small (1.5σ; the EHT's later pictures give 43.9 ± 0.6: [2025](https://arxiv.org/abs/2509.24593)) and its middle not dark enough.
-  Through 20 µas the readout finds its ring in some moments (38–39 µas); in others it finds none, or a false one of some 90 µas.
+- The crescent (`KerrPhysics/Crescent.swift`, after EHT 2019 Paper VI §5.1) is fitted to the picture through a 20 µas beam; the EHT fitted the telescope's
+  data. The middle stays black with none to three extra blobs of light (at most 0.12 in any moment), and is black in the sharp picture (within 8 µas of the centre, under 0.05 of the
+  ring). Nothing in front of the hole lights it, partly because gas its field dominates (σ > 1), the funnel over the poles, is left out, as the EHT's own simulations do.
+  `testDarkMiddleIsFoundThroughTheBeam`, `testFloorIsRecovered`: a black middle found under 0.06, light in it to 0.08.
+- The middle of the *blurred* picture, 0.53 of M87*'s ring, isn't to be compared with the EHT's 0.1: the beam alone fills a black hole in a thin ring of 37.5 µas to
+  0.47, of 42 to 0.29.
+- M87*'s ring varies from 33 to 49 µas between moments, where the EHT's later pictures give a steady 43.9 ± 0.6 ([2025](https://arxiv.org/abs/2509.24593)).
+  Through 20 µas the app's readout, which fits no crescent, finds its ring in some moments (38–39 µas); in others it finds none, or a false one of some 90 µas.
 
 Not simulated: the electrons' own heating and cooling, electrons out of thermal equilibrium, radiation's push, a disc tilted to the spin.
 
@@ -166,7 +174,7 @@ Q lets go of an apple from where the viewer is (`Simulation/Apple.swift`, `11-ap
 
 ## Not done yet
 
-- M87*'s ring as wide, and its middle as dark, as the EHT saw them ([above](#against-the-ehts-pictures)).
+- M87*'s ring as steady, and its polarisation's pattern turned as far, as the EHT saw them ([above](#against-the-ehts-pictures)).
 - The simulated gas's electron temperatures, worked out with the gas rather than from its β (as Ressler et al. 2015 and Chael 2025 do).
 - The radio view's hot flow moves on mean orbits (and plunges inside the innermost one): the 2-D flow's and the 3-D gas's own
   motions shift the thin disc's light, not the hot flow's.

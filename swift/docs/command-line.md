@@ -47,7 +47,7 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--shadebench N` | shading alone, N frames: median and quartiles |
 | `--rooms` | how much room the rays' pieces needed |
 | `--flux` | radio view of a preset: total flux at 230 GHz |
-| `--polstats` | radio view of a preset: polarisation, β₂ and the ring's diameter, as the EHT measures them |
+| `--polstats` | radio view of a preset: polarisation, β₂, the ring's diameter and the crescent fitted to it, as the EHT measures them |
 | `--beamcheck` | with a beam: how far it is from the same Gaussian summed over every pixel (a beam by itself prints the ring fitted to the picture) |
 | `--ringcheck` | radio view with no spin: a thin ring's ticks against [Narayan et al. 2021](https://arxiv.org/abs/2105.01804) (below) |
 | `--radiogas FILE` | radio view of a preset: through a saved simulated gas (its spin must be the hole's: `--spin a`), or the formulas' flow laid on its grid (`formulas`); with `--rlow`, `--fitflux JY` (the density that gives this flux), `--gasdensity`, `--gaspolarity ±1`, `--gasstep`, `--gasrmax` |

@@ -912,8 +912,9 @@ final class Still {
                 }
             } }
 
-            // the diameter from the image itself (the photon ring and the emission at it), and the central dip at 20 µas: its depth as
-            // f_c, the 20 µas image's brightness at the centre over that at the ring's radius (EHT 2019 Paper VI: M87* f_c < 0.1)
+            // the diameter from the image itself (the photon ring and the emission at it), and how bright the middle is: by the EHT's
+            // fit of a crescent (f_c: M87* < 0.1, 2019 Paper VI), and straight from the 20 µas image, at its centre over at the ring's
+            // radius. The second isn't f_c: the beam alone fills a black hole in a thin ring to 0.47 at 37.5 µas, 0.29 at 42
             var rawS = [Double](repeating: 0, count: nb)
 
             for y in 0..<hh {
@@ -926,7 +927,17 @@ final class Still {
             let rawP = (0..<nb).map { cnt[$0] > 0 ? rawS[$0] / cnt[$0] : 0 }, kr = (4..<nb).max { rawP[$0] < rawP[$1] }!
             let blurP = (0..<nb).map { cnt[$0] > 0 ? sum[$0] / cnt[$0] : 0 }, fc = blurP[0...3].reduce(0, +) / 4 / max(blurP[kr], 1e-30)
 
-            print(String(format: "ring: diameter %.1f µas (where the image, averaged round the hole, peaks); central dip at 20 µas f_c = %.2f (EHT M87*: 42 ± 3 µas, f_c < 0.1; Sgr A*: 51.8 ± 2.3 µas)", 2 * (Double(kr) + 0.5) * 0.5, fc))
+            let across = 2 * (Double(kr) + 0.5) * 0.5
+            print(String(format: "ring: diameter %.1f µas (where the image, averaged round the hole, peaks); middle at 20 µas, as blurred, %.2f of the ring (EHT M87*: 42 ± 3 µas; Sgr A*: 51.8 ± 2.3 µas)", across, fc))
+
+            let side = min(w, hh), x0 = (w - side) / 2, y0 = (hh - side) / 2
+            var square = [Double]()
+
+            for y in y0..<y0 + side { square += bI[(y * w + x0)..<(y * w + x0 + side)] }
+
+            if let c = Crescent.fit(square, width: side, pixel: pixUas, beam: 20, guess: across) {
+                print(String(format: "crescent: diameter %.1f µas, width %.2f of it, middle f_c = %.2f, off the 20 µas image by %.1f%% of its peak (EHT M87*: 43 µas, < 0.5, < 0.1)", c.diameter, c.width, c.floor, 100 * c.residual))
+            } else { print("crescent: none to fit") }
 
             let prof = blurP, k = prof.indices.max { prof[$0] < prof[$1] }!
             var rp = (Double(k) + 0.5) * 0.5   // (refined by a parabola through the peak and its neighbours)
