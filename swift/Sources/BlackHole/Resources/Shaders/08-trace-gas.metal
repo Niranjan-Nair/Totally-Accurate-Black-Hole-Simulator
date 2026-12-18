@@ -131,7 +131,9 @@ static inline float radiusAt(float3 x) {
 
 kernel void traceGas(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]], constant SimGas &sim [[buffer(8)]],
                      texture3d<float> ga [[texture(1)]], texture3d<float> gb [[texture(2)]], uint2 gid [[thread_position_in_grid]]) {
-    uint2 px = gid + uint2(0, u.size.z);
+    uint2 px;
+    if (!pixelOf(gid, u.size, px)) return;
+
     uint at = px.y * u.size.x + px.x;
     float2 size = float2(u.size.xy), c0 = float2(px) + 0.5;
     float4 P = startRay(c0, size, u);

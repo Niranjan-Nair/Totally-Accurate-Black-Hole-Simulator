@@ -27,6 +27,7 @@ final class Viewport: NSObject, MTKViewDelegate {
     private var traces = 0                     // which set of full-resolution rays is being traced, so a late reading can't spoil a newer one
     private var last: Flight?, still = 0, rowsDone = 0, scale = 0.5, time = 0.0, clock = CACurrentMediaTime()
     private var gpuDone = 0.0, liveSamples = 8.0
+    private var half = 1                       // which half of the hot flow's pixels was traced last (1, 2)
     private var density = 0.0, liveArea = 0   // pieces a pixel the last live rays needed (to size the next caches), and how many pixels they were
     private var gpuMs = 0.0, fps = 60.0, samples = 9.0, shown: RayCache?
     private let inFlight = DispatchSemaphore(value: 2)
@@ -153,9 +154,12 @@ final class Viewport: NSObject, MTKViewDelegate {
         }
 
         u.stale.x = u.film.w - renderer.mapTime
-        if settings.hot && !paused && settings.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
-
-        var traced = false, wanted: MTLBuffer?, fullDone = false
+        // The hot flow turns, and its hotspot orbits: its rays are traced again every frame. With the view and the look as they were, only half
+        // of them are, a checkerboard of pixels, the other half each time: none is older than a frame, and a frame is a few hundredths of an M
+        // of the gas's time (the light's whole way here, a thousand M, is already left out: "fast light"), over which it moves a small part of
+        // a pixel. So twice as many pixels in the same time
+        let turning = settings.hot && !paused && settings.speed > 0
+        var traced = false, wanted: MTLBuffer?, fullDone = false, halved = false
 
         // (these don't change what the rays meet)
         var like = settings
@@ -174,7 +178,15 @@ final class Viewport: NSObject, MTKViewDelegate {
         func room(_ pixels: Int) -> UInt32? { density > 0 ? UInt32(density * Double(pixels) * 1.1) : nil }
         if live == nil && (flight != last || like != lit || rowsDone < FH) { last = nil }
 
-        if flight != last || like != lit {
+        if turning, let live, flight == last, like == lit, live.w == Int(Double(W) * scale), live.h == Int(Double(H) * scale) {
+            half = 3 - half
+            halved = true
+            traced = true
+            wanted = renderer.trace(cb, u, into: live, rows: 0..<live.h, half: half)
+            traces += 1
+        } else if turning { last = nil }
+
+        if !halved && (flight != last || like != lit) {
             last = flight
             lit = like
             still = 0
@@ -197,7 +209,7 @@ final class Viewport: NSObject, MTKViewDelegate {
             live.fit(w * h)
             wanted = renderer.trace(cb, u, into: live, rows: 0..<live.h)
             traces += 1
-        } else {
+        } else if !halved {
             still += 1
 
             if still > 5 && rowsDone < FH {
@@ -266,7 +278,7 @@ final class Viewport: NSObject, MTKViewDelegate {
                 s.gpuMs += 0.1 * (t * 1e3 - s.gpuMs)
                 if settled && t > 0 && (t > s.budget * 1.07 || t < s.budget * 0.85) { s.samples = min(max(s.samples * (t > s.budget ? 0.97 : 1.01), preferences.samples), 30) }
 
-                if traced && t > 0 {   // steer the resolution towards the time budget, quick to drop, slow to climb, so it doesn't hunt
+                if traced && t > 0 && (halved || !turning) {   // steer the resolution towards the time budget, quick to drop, slow to climb, so it doesn't hunt
                     let k = sqrt(s.budget / t)
 
                     if s.scale > top - 0.01 && k > 1.1 { s.liveSamples = min(s.liveSamples * 1.03, 24) }   // as sharp as it gets: sample more

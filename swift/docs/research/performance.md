@@ -74,3 +74,10 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
   No new textures or buffers.
 - Of the 23 ms more at 13 M, the finer layers' reads were 15, the even temperature's density read 5. Layers that would change the
   density by under 2% rms aren't read (−3%; the picture changes by a tenth of its own sampling noise).
+
+## The radio view, traced by halves (2026-12-18)
+- With the view and the look held, the hot flow's rays are traced for half the pixels a frame, a checkerboard, the other half the
+  next (`pixelOf`, `Uniforms.size.w`); any change traces them all. None is older than a frame (~0.03 M of the gas's time).
+- Two halves against one whole trace: the same picture to the byte, odd sizes too, simulated and formulas' gas; one half leaves the other
+  half's pixels as they were. Stills trace whole: regression 27 of 27 the same.
+- Live, the user's window, M87* simulated: 565 → 784 px wide at 30 fps (650 before the chessboard and sheet fixes).

@@ -900,9 +900,10 @@ final class Renderer {
     }
 
     /// Returns where, once the GPU is done, the number of overflow pieces the rays so far asked for will be (room or not).
-    @discardableResult func trace(_ cb: MTLCommandBuffer, _ u: Uniforms, into c: RayCache, rows: Range<Int>) -> MTLBuffer {
+    /// half: 0, or (the hot flow's) 1 + which half of a checkerboard of pixels to trace, the others kept as they are
+    @discardableResult func trace(_ cb: MTLCommandBuffer, _ u: Uniforms, into c: RayCache, rows: Range<Int>, half: Int = 0) -> MTLBuffer {
         var u = u
-        u.size = SIMD4(UInt32(c.w), UInt32(c.h), UInt32(rows.lowerBound), 0)
+        u.size = SIMD4(UInt32(c.w), UInt32(c.h), UInt32(rows.lowerBound), UInt32(half))
 
         if rows.lowerBound == 0 {
             let b = cb.makeBlitCommandEncoder()!
@@ -946,7 +947,7 @@ final class Renderer {
             e.setBytes(&g.how, length: MemoryLayout<GRMHD.Shown>.stride, index: 8)
         }
 
-        e.dispatchThreads(MTLSize(width: c.w, height: rows.count, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        e.dispatchThreads(MTLSize(width: half > 0 ? (c.w + 1) / 2 : c.w, height: rows.count, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
         e.endEncoding()
 
         let wanted = dev.makeBuffer(length: 4, options: .storageModeShared)!

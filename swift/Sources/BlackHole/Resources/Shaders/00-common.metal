@@ -11,13 +11,19 @@
 #include <metal_stdlib>
 using namespace metal;
 
+// The pixel a thread of the hot flow's tracing is for: across a strip, or (size.w > 0) half of a checkerboard; false past the right edge
+static inline bool pixelOf(uint2 gid, constant uint4 &size, thread uint2 &px) {
+    px = size.w == 0 ? gid + uint2(0, size.z) : uint2(2 * gid.x + ((gid.y + size.w - 1) & 1), gid.y);
+    return px.x < size.x;
+}
+
 struct Uniforms {
     float4 C;              // camera position
     float4 K;              // Kerr–Schild k there; w: f
     float4 U0, E0, E1, E2; // ray at screen position s: V = U0 + (E0 + s.x E1 + s.y E2) / √(1 + us²|s|²)
     float4 view;           // us, sin(az), cos(az), az
     float4 film;           // exposure, star scale, free fall, –
-    uint4  size;           // width, height, first row of this strip, –
+    uint4  size;           // width, height, first row of this strip; w: 0, or 1 + which half of a checkerboard is traced (pixel (x, y) with x + y even: 0)
     uint4  pace;           // samples along each ray, –, –, –
     float4 fine[16];       // the same as below for the small eddies
     float4 gen[16];        // turbulence, two generations in each of 8 zones of radius: texture offset (xy), weight, age

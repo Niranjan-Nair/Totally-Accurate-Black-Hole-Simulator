@@ -250,7 +250,9 @@ kernel void traceRays(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buf
 kernel void traceHot(constant Uniforms &u [[buffer(0)]], device Rec *recs [[buffer(1)]], device float4 *dirs [[buffer(2)]],
                      texture3d<float> noise [[texture(1)]], texture2d<float> flow [[texture(3)]], constant Flow &fl [[buffer(8)]], device const float *rowMean [[buffer(9)]],
                      texture2d<float> deepD [[texture(6)]], texture2d<float> deepB [[texture(7)]], uint2 gid [[thread_position_in_grid]]) {
-    uint2 px = gid + uint2(0, u.size.z);
+    uint2 px;
+    if (!pixelOf(gid, u.size, px)) return;
+
     uint at = px.y * u.size.x + px.x;
     float2 size = float2(u.size.xy), c0 = float2(px) + 0.5;
     float4 P = startRay(c0, size, u);
