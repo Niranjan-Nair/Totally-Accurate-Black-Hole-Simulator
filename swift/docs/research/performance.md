@@ -81,3 +81,10 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
 - Two halves against one whole trace: the same picture to the byte, odd sizes too, simulated and formulas' gas; one half leaves the other
   half's pixels as they were. Stills trace whole: regression 27 of 27 the same.
 - Live, the user's window, M87* simulated: 565 → 784 px wide at 30 fps (650 before the chessboard and sheet fixes).
+
+## The radio view's polarisation constant and θ lookup (2026-12-18)
+- `kappaWP` takes both vectors to Boyer–Lindquist components through one linear map worked out once from x (it took each across
+  separately, with an acos, then the sine and cosine of that). The simulated gas's θ lookup does its first Newton round from cos θ
+  and sin θ, without a sincos: the same three rounds.
+- Radio wallpaper (M87*, simulated, 1800 × 1170): trace 109.6 → 94.7 ms (−14%). Pictures the same to rounding (≤ 0.003% of values).
+- Tried and dropped: the jets' light out of line (Quasar 155 → 170 ms); thread caps on traceRays, 448 to 640 (all slower).

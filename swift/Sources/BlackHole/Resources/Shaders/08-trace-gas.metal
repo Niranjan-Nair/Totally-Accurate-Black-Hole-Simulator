@@ -23,11 +23,15 @@ static inline float4 lowered(Local w, float4 v) {
 
 static inline Local simGas(float3 x, float r, float view, constant SimGas &s, texture3d<float> ga, texture3d<float> gb) {
     constexpr sampler smooth(filter::linear, s_address::clamp_to_edge, t_address::clamp_to_edge, r_address::repeat);
-    float ct = clamp(x.z / r, -1.0, 1.0), th = acos(ct), y = th / M_PI_F, st = max(sqrt(1.0 - ct * ct), 1e-4);
+    float ct = clamp(x.z / r, -1.0, 1.0), th = acos(ct), st = max(sqrt(1.0 - ct * ct), 1e-4), q = 1.0 - s.squeeze;
 
-    for (int i = 0; i < 3; i++) {
-        float cy, sy = sincos(2.0 * M_PI_F * y, cy), e = M_PI_F * y + 0.5 * (1.0 - s.squeeze) * sy - th;
-        y -= e / (M_PI_F * (1.0 + (1.0 - s.squeeze) * cy));
+    // θ = πy + ½(1 − squeeze) sin 2πy, solved for y by Newton's method from y = θ/π, where sin 2πy and cos 2πy are sin 2θ and cos 2θ:
+    // that first round needs no sincos. Three rounds in all: within 3×10⁻⁶ of y (a cell is 1/64) for the shipped squeeze, 0.4.
+    float y = th / M_PI_F - q * sqrt(1.0 - ct * ct) * ct / (M_PI_F * (1.0 + q * (2.0 * ct * ct - 1.0)));
+
+    for (int i = 0; i < 2; i++) {
+        float cy, sy = sincos(2.0 * M_PI_F * y, cy), e = M_PI_F * y + 0.5 * q * sy - th;
+        y -= e / (M_PI_F * (1.0 + q * cy));
     }
 
     float lr = log(r);

@@ -47,21 +47,6 @@ static float4 fromBL(float3 x, float4 b, float r) {
 }
 
 // … and back (th: the polar angle)
-static float4 toBL(float3 x, float4 v, float r, thread float &th) {
-    float rho2 = dot(x, x), ct = clamp(x.z / r, -1.0, 1.0), st = max(sqrt(1.0 - ct * ct), 1e-6);
-    th = acos(ct);
-
-    float vr = (r * r * dot(x, v.yzw) + A * A * x.z * v.w) / (r * (2.0 * r * r - rho2 + A * A));
-    float vth = (ct * vr - v.w) / (r * st);
-
-    // x + iy = (r + iA) sin θ e^{iφ}: what is left of (v_x + i v_y) after the r and θ parts, over i(r + iA) sin θ e^{iφ}, is v^φ
-    float2 rest = v.yz - vr * float2(x.x, x.y) * (r / (r * r + A * A)) - vr * float2(A * x.y, -A * x.x) / (r * r + A * A) - vth * float2(x.x, x.y) * ct / st;
-    float vphi = dot(rest, float2(-x.y, x.x)) / max(dot(x.xy, x.xy), 1e-9);
-    float D = max(r * r - 2.0 * r + A * A + Q2, 1e-6);
-
-    return float4(v.x - (2.0 * r - Q2) / D * vr, vr, vth, vphi - A / D * vr);
-}
-
 static float4 lowerChart(float3 x, float4 v, float r) {   // with g = η + f l⊗l, l = (1, K)
     float d = r * r + A * A, f = (2.0 * r - Q2) * r * r / (r * r * r * r + A * A * x.z * x.z);
     float3 K = float3((r * x.x + A * x.y) / d, (r * x.y - A * x.x) / d, x.z / r);
@@ -70,15 +55,20 @@ static float4 lowerChart(float3 x, float4 v, float r) {   // with g = η + f l�
     return float4(-v.x + s, v.yzw + s * K);
 }
 
-// Walker–Penrose constant of chart vectors k and f at x: κ = (A − iB)(r − i a cos θ), the same for a charged hole (neutral photons)
+// Walker–Penrose constant of chart vectors k and f at x: κ = (A − iB)(r − i a cos θ), the same for a charged hole (neutral photons).
+// The chart's components are taken to Boyer–Lindquist ones by a linear map that depends on x alone: its terms are found once for both.
+// (v^φ: what is left of v_x + i v_y after the r part, over i(r + iA) sin θ e^{iφ}; the θ part, along x_xy, adds nothing to it.)
 static float2 kappaWP(float3 x, float r, float4 k, float4 f) {
-    float th;
-    float4 kb = toBL(x, k, r, th), fb = toBL(x, f, r, th);
-    float s = sin(th), c = cos(th);
-    float Ak = (kb.x * fb.y - kb.y * fb.x) + A * s * s * (kb.y * fb.w - kb.w * fb.y);
-    float Bk = ((r * r + A * A) * (kb.w * fb.z - kb.z * fb.w) - A * (kb.x * fb.z - kb.z * fb.x)) * s;
+    float a2 = A * A, ct = clamp(x.z / r, -1.0, 1.0), s2 = max(1.0 - ct * ct, 0.0), st = max(sqrt(s2), 1e-6), D = max(r * r - 2.0 * r + a2 + Q2, 1e-6);
+    float3 R = (r * r * x + float3(0.0, 0.0, a2 * x.z)) / (r * (2.0 * r * r - dot(x, x) + a2));
+    float iR = 1.0 / max(dot(x.xy, x.xy), 1e-9), m = (2.0 * r - Q2) / D, w = A / (r * r + a2) - A / D;
+    float kr = dot(R, k.yzw), fr = dot(R, f.yzw);
+    float4 kb = float4(k.x - m * kr, kr, (ct * kr - k.w) / (r * st), (x.x * k.z - x.y * k.y) * iR + w * kr);
+    float4 fb = float4(f.x - m * fr, fr, (ct * fr - f.w) / (r * st), (x.x * f.z - x.y * f.y) * iR + w * fr);
+    float Ak = (kb.x * fb.y - kb.y * fb.x) + A * s2 * (kb.y * fb.w - kb.w * fb.y);
+    float Bk = ((r * r + a2) * (kb.w * fb.z - kb.z * fb.w) - A * (kb.x * fb.z - kb.z * fb.x)) * sqrt(s2);
 
-    return float2(Ak * r - Bk * A * c, -Ak * A * c - Bk * r);
+    return float2(Ak * r - Bk * A * ct, -Ak * A * ct - Bk * r);
 }
 static inline float det3(float3 a, float3 b, float3 c) { return dot(a, cross(b, c)); }
 
