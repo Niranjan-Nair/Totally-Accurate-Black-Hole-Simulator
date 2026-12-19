@@ -88,3 +88,12 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
   and sin θ, without a sincos: the same three rounds.
 - Radio wallpaper (M87*, simulated, 1800 × 1170): trace 109.6 → 94.7 ms (−14%). Pictures the same to rounding (≤ 0.003% of values).
 - Tried and dropped: the jets' light out of line (Quasar 155 → 170 ms); thread caps on traceRays, 448 to 640 (all slower).
+
+## A node's light carried to the next bit of path (2026-12-18)
+- `lightBit` keeps the light at its far end when that is a node, and the next bit starts from it unless a sample has come between
+  (which changes the heating). The same light but for rounding.
+- Shading the same speed (±1%): the bb calls saved are paid back in registers. Tracing 8–10% faster on Above and Below (51.4 → 47.1,
+  62.3 → 56.4 ms, three runs each), 2.5% on Quasar: the overflow's lighting (lightNow, out of line) is smaller, and the trace kernel
+  around it is compiled better. A layout effect, measured, not designed: recheck it after changes to march.
+- Looked at and left: the eddies' field is already 8-bit and read once a sample (stochastic filtering): half of shading, at its floor
+  without changing the method. Shading is deterministic, so there is no noise for adaptive sampling to aim at.

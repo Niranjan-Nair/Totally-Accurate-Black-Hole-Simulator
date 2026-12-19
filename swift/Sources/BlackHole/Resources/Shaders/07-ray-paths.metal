@@ -435,14 +435,22 @@ static inline float spacing(float tr) { return tr < 0.1 ? 4.0 : tr < 0.3 ? 2.0 :
 // a source, thin or thick (∫ S e^−τ dτ): where the stretch is thick, it is its near end's light that is seen, as from a photosphere,
 // and not its middle's, deeper and hotter. (Lit at its middle, a thick stretch's brightness hung on where the samples happened to
 // fall: on the angle the ray came in at, so in rings round the point below the camera.)
+// carry: the far end's light, when that is a node (fb = 1): the next bit starts from it, and with no sample between them, it has the
+// same heating there too (has). Worked out again it is the same, but for rounding.
 static inline void lightBit(thread const Node &a, thread const Node &b, float fa, float fb, float tau, float d, float dc, float mk,
-                            constant float4 *col, constant Uniforms &u, thread float3 &em, thread float &tr) {
+                            constant float4 *col, constant Uniforms &u, thread float3 &em, thread float &tr, thread float3 &carry, thread bool &has) {
     float x = tau * d / mix(a.g, b.g, 0.5 * (fa + fb));   // the gas sees a path length dλ/g
+    bool from = has && fa == 0.0;
+
+    has = false;
     if (!(x > 0.0)) return;
     float e = exp(-x), w = x < 0.05 ? 0.5 - x / 12.0 : (1.0 - e * (1.0 + x)) / (x * (1.0 - e));   // w: the far end's share
     float h = sqrt(sqrt(dc));
-    float3 s0 = mix(a.dil, b.dil, fa) * bb(mix(a.T, b.T, fa) * h * sqrt(sqrt(mix(a.heat, b.heat, fa))), col);
+    float3 s0 = from ? carry : mix(a.dil, b.dil, fa) * bb(mix(a.T, b.T, fa) * h * sqrt(sqrt(mix(a.heat, b.heat, fa))), col);
     float3 s1 = mix(a.dil, b.dil, fb) * bb(mix(a.T, b.T, fb) * h * sqrt(sqrt(mix(a.heat, b.heat, fb))), col);
+
+    carry = s1;
+    has = fb == 1.0;
 
     em += (seen(tr) - seen(tr * e)) * paint(mix(s0, s1, w), mk, u);
     tr *= e;
@@ -455,8 +463,8 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
 
     // the last sample's density, times what the corona adds to its heating; whether there is one yet; whether it fell above all the gas
     float dc = 0.0;
-    bool got = false, empty = false;
-    float3 end = 1e9;
+    bool got = false, empty = false, has = false;   // has: carry holds the light at the last node (lightBit)
+    float3 end = 1e9, carry = 0.0;
     bool beyond = false;
     int2 at = 0;
     Piece pc;
@@ -465,6 +473,8 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
     while (tr > 0.015 && nextPiece(ps, at, pc)) {
         Path h = unpack(pc);
         Curve c = curve(h, pt);
+
+        has = false;
 
         // beyond the hole
         float3 w = normalize(c.v);
@@ -543,7 +553,7 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
             for (int guard = 0; guard < 2000 && (now || next <= S + dS); guard++) {
                 float f = now ? 0.0 : saturate((next - S) / dS);
                 tau += L * (f - f0) * mix(a.thick, b.thick, 0.5 * (f + f0));
-                if (got) lightBit(a, b, f0, f, tau, d, dc, mk, col, u, em, tr);   // (the path since the last sample, or node)
+                if (got) lightBit(a, b, f0, f, tau, d, dc, mk, col, u, em, tr, carry, has);   // (the path since the last sample, or node)
                 tau = 0.0;
                 f0 = f;
 
@@ -553,6 +563,7 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     mk = 0.0;
                     dc = 0.0;
                     empty = true;
+                    has = false;
                 } else {   // take a sample
                     float3 q = float3(a.q.x + f * turnBy, mix(a.q.yz, b.q.yz, f));
                     float size = max(mix(a.foot, b.foot, f), GAP * length(c.v) / float(M) / dS);
@@ -593,6 +604,7 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     // is only shared out differently)
                     d = exp(more * (s0 + fray.z - 0.5 * fray.w) - 0.5 * more * (more - 1.0) * var);
                     empty = false;
+                    has = false;
                 }
 
                 got = true;
@@ -604,7 +616,7 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
             tau += L * (1.0 - f0) * mix(a.thick, b.thick, 0.5 * (1.0 + f0));
 
             if (got && tr > 0.015) {   // (the rest of this bit of path)
-                lightBit(a, b, f0, 1.0, tau, d, dc, mk, col, u, em, tr);
+                lightBit(a, b, f0, 1.0, tau, d, dc, mk, col, u, em, tr, carry, has);
                 tau = 0.0;
             }
 
