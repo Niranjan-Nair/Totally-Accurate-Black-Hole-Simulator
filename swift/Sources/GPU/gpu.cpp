@@ -26,7 +26,7 @@ VK_GLOBAL(VK_DEFINE) VK_ALL(VK_DEFINE) VK_WINDOW(VK_DEFINE)
 
 Gpu gpu;
 static VmaAllocator allocator;
-static VkSampler samplers[5];
+static VkSampler samplers[6];
 static std::mutex queueLock, poolLock;
 static bool bc4 = false;
 
@@ -215,9 +215,10 @@ bool gpu_start(void) {
 
     // in the order of Vulkan/metal.slang: (between mip levels, u, v and w past the edges)
     const auto R = VK_SAMPLER_ADDRESS_MODE_REPEAT, C = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    const struct { VkSamplerMipmapMode mip; VkSamplerAddressMode u, v, w; } kinds[5] = { { VK_SAMPLER_MIPMAP_MODE_LINEAR, R, R, R }, { VK_SAMPLER_MIPMAP_MODE_NEAREST, R, R, R },
-        { VK_SAMPLER_MIPMAP_MODE_LINEAR, R, C, C }, { VK_SAMPLER_MIPMAP_MODE_LINEAR, C, R, C }, { VK_SAMPLER_MIPMAP_MODE_LINEAR, C, C, C } };
-    for (int i = 0; i < 5; i++) {
+    const struct { VkSamplerMipmapMode mip; VkSamplerAddressMode u, v, w; } kinds[6] = { { VK_SAMPLER_MIPMAP_MODE_LINEAR, R, R, R }, { VK_SAMPLER_MIPMAP_MODE_NEAREST, R, R, R },
+        { VK_SAMPLER_MIPMAP_MODE_LINEAR, R, C, C }, { VK_SAMPLER_MIPMAP_MODE_LINEAR, C, R, C }, { VK_SAMPLER_MIPMAP_MODE_LINEAR, C, C, C },
+        { VK_SAMPLER_MIPMAP_MODE_LINEAR, C, C, R } };
+    for (int i = 0; i < 6; i++) {
         VkSamplerCreateInfo si = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
         si.magFilter = si.minFilter = VK_FILTER_LINEAR;
         si.mipmapMode = kinds[i].mip;
@@ -339,7 +340,7 @@ static GpuPipeline *layout(const char *text, VkShaderStageFlags stages) {
         b.push_back({ x.at, type, 1, stages, nullptr });
         p->bindings.push_back(x);
     }
-    for (uint32_t i = 0; i < 5; i++) b.push_back({ SAMPLERS + i, VK_DESCRIPTOR_TYPE_SAMPLER, 1, stages, &samplers[i] });
+    for (uint32_t i = 0; i < 6; i++) b.push_back({ SAMPLERS + i, VK_DESCRIPTOR_TYPE_SAMPLER, 1, stages, &samplers[i] });
 
     VkDescriptorSetLayoutCreateInfo si = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, uint32_t(b.size()), b.data() };
     check(vkCreateDescriptorSetLayout(gpu.device, &si, nullptr, &p->set), "a descriptor layout");
@@ -571,23 +572,41 @@ void gpu_volume_levels(GpuCommands *c, GpuTexture *t, GpuPipeline *halve) {
     }
 }
 
-void gpu_present_pass(GpuCommands *c, GpuPipeline *p, const GpuBound *with, GpuTexture *target) {
-    WindowTarget w = {};
-    if (target) w = { target->image, target->written, uint32_t(target->width), uint32_t(target->height), uint32_t(target->width) };
-    else if (!window_target(&w)) return;
+// Begins drawing into target (NULL: the window's picture), cleared to colour. False: there is no picture to draw into this frame
+static bool begin_pass(GpuCommands *c, GpuTexture *target, const float colour[4], WindowTarget *w) {
+    *w = {};
+    if (target) *w = { target->image, target->written, uint32_t(target->width), uint32_t(target->height), uint32_t(target->width) };
+    else if (!window_target(w)) return false;
 
-    VkDescriptorSet set = bound(c, p, with);
     VkRenderingAttachmentInfo at = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
-    at.imageView = w.view;
+    at.imageView = w->view;
     at.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     at.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    for (int i = 0; i < 4; i++) at.clearValue.color.float32[i] = colour[i];
     VkRenderingInfo ri = { VK_STRUCTURE_TYPE_RENDERING_INFO };
-    ri.renderArea.extent = { w.width, w.height };
+    ri.renderArea.extent = { w->width, w->height };
     ri.layerCount = 1;
     ri.colorAttachmentCount = 1;
     ri.pColorAttachments = &at;
     vkCmdBeginRendering(c->buffer, &ri);
+    return true;
+}
+
+void gpu_clear_pass(GpuCommands *c, GpuTexture *target, float r, float g, float b, float a) {
+    const float colour[4] = { r, g, b, a };
+    WindowTarget w;
+    if (!begin_pass(c, target, colour, &w)) return;
+    vkCmdEndRendering(c->buffer);
+    gpu_barrier(c->buffer);
+}
+
+void gpu_present_pass(GpuCommands *c, GpuPipeline *p, const GpuBound *with, GpuTexture *target) {
+    const float none[4] = { 0, 0, 0, 0 };
+    WindowTarget w;
+    if (!begin_pass(c, target, none, &w)) return;
+
+    VkDescriptorSet set = bound(c, p, with);
     VkViewport vp = { 0, 0, float(w.pictureWidth), float(w.height), 0, 1 };
     VkRect2D sc = { { 0, 0 }, { w.pictureWidth, w.height } };
     vkCmdSetViewport(c->buffer, 0, 1, &vp);

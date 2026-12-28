@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translates the Metal shaders to Vulkan's SPIR-V, for Windows: Resources/Shaders and Resources/Gas3D -> Resources/Vulkan.
+"""Translates the Metal shaders to Vulkan's SPIR-V, for Windows: Resources/Shaders, Resources/Gas3D and Resources/GasGR -> Resources/Vulkan.
 
 The Metal files stay the only source. Each is rewritten as Slang (its syntax is near Metal's; Vulkan/metal.slang stands in for Metal's
 standard library), then each kernel is compiled on its own. What has no like in Slang is replaced by hand below (PATCHES); one that
@@ -23,6 +23,9 @@ TEXTURES = 16   # (Vulkan numbers a kernel's resources in one row: buffers from 
 GROUPS = {"stepFlow": (16, 8, 1), "stepFlowT": (16, 8, 1), "shiftFlow": (16, 8, 1), "bakeMarks": (16, 8, 1), "bakeGas": (8, 8, 4),
           "flowRate": (32, 1, 1), "flowMeans": (32, 1, 1), "bakeRings": (32, 1, 1), "appleLight": (32, 1, 1), "discRowMean": (32, 1, 1),
           "discStep": (8, 8, 4), "discShift": (8, 8, 4), "discRate": (8, 8, 4), "mhdStep": (8, 8, 4)}
+# (the simulated radio gas, GRMHD.run: 8 × 8 × 4, or 8 × 8 × 1 on its flat grids)
+GROUPS |= {k: (8, 8, 4) for k in ("grConserve", "grRing", "grRingPhi", "grRecover", "grRate", "grFlux1", "grFlux2", "grFlux3", "grEdges", "grUpdate", "grSave", "grPut", "grShow")}
+GROUPS |= {"grTally": (8, 8, 1), "grMend": (8, 8, 1)}
 LIGHT = [(16, 4, 1), (12, 5, 1), (8, 8, 1)]   # (a thread a height, for the gas maps of Renderer.gasMaps)
 
 # (file, what it says, what to say instead)
@@ -133,6 +136,54 @@ PATCHES += [(f, a, b) for f in ("box", "disc:gas") for a, b in [
     ("thread float *f = s == 0 ? FL : FR;", "float f[8], u[8];"), ("        thread float *u = s == 0 ? UL : UR;\n", ""),
     ("        u[7] = w.b.w;\n    }\n", "        u[7] = w.b.w;\n        if (s == 0) { FL = f; UL = u; } else { FR = f; UR = u; }\n    }\n")]]
 
+# The simulated radio gas (GasGR/grmhd.metal): its flux kernels' parameters, given by a macro, written out; its two atomics in the forms translate knows
+GIVEN = ("device const Prim *P [[buffer(0)]], device const Cons *S [[buffer(1)]], device Cons *F [[buffer(2)]], device const float *R [[buffer(3)]], "
+         "device const float4 *T [[buffer(4)]], constant GrGrid &g [[buffer(5)]], uint3 id [[thread_position_in_grid]]")
+PATCHES += [("grmhd:gas", f"kernel void grFlux{d}(GIVEN)", f"kernel void grFlux{d}({GIVEN})") for d in (1, 2, 3)]
+PATCHES += [("grmhd:gas", "atomic_fetch_add_explicit(count, 1, memory_order_relaxed);", "count[0].add(1);"),
+            ("grmhd:gas", "F[me] = Cons{0, 0, 0, 0, 0, 0, 0, 0};", "Cons none = { 0, 0, 0, 0, 0, 0, 0, 0 };\n        F[me] = none;"),
+            ("grmhd:gas", """            device Cons &c = S[at(i, j, k + n, g)];
+            c.b1 = b1 * w;
+            if (i >= g.hi) continue;
+
+            c.d = d * w;
+            c.e = e * w;
+            c.s1 = s1 * w;
+            c.s2 = s2 * w;
+            c.s3 = s3 * w;""", """            int cn = at(i, j, k + n, g);
+            S[cn].b1 = b1 * w;
+            if (i >= g.hi) continue;
+
+            S[cn].d = d * w;
+            S[cn].e = e * w;
+            S[cn].s1 = s1 * w;
+            S[cn].s2 = s2 * w;
+            S[cn].s3 = s3 * w;"""),
+            ("grmhd:gas", """    device Cons &c = S[at(q.i0, id.x, id.y, g)];
+    float h = 1.0 / g.dx1;
+
+    c.b2 -= h * t.e3;
+    if (int(id.x) >= g.n2) return;
+
+    c.d += h * t.d;
+    c.e += h * t.e;
+    c.s1 += h * t.s1;
+    c.s2 += h * t.s2;
+    c.s3 += h * t.s3;
+    c.b3 += h * t.e2;""", """    int cn = at(q.i0, id.x, id.y, g);
+    float h = 1.0 / g.dx1;
+
+    S[cn].b2 -= h * t.e3;
+    if (int(id.x) >= g.n2) return;
+
+    S[cn].d += h * t.d;
+    S[cn].e += h * t.e;
+    S[cn].s1 += h * t.s1;
+    S[cn].s2 += h * t.s2;
+    S[cn].s3 += h * t.s3;
+    S[cn].b3 += h * t.e2;"""),
+            ("grmhd:gas", "atomic_fetch_max_explicit(&best[i], bad ? 0x7f800000u : as_type<uint>(rate), memory_order_relaxed);", "best[i].max(bad ? 0x7f800000u : as_uint(rate));")]
+
 SAMPLERS = {"filter::linear, mip_filter::linear, address::repeat": "linear_all_repeat",
             "filter::linear, mip_filter::nearest, address::repeat": "linear_nearest_all_repeat",
             "filter::linear, s_address::repeat, t_address::clamp_to_edge": "linear_repeat_clamp",
@@ -140,7 +191,8 @@ SAMPLERS = {"filter::linear, mip_filter::linear, address::repeat": "linear_all_r
             "filter::linear, s_address::clamp_to_edge, t_address::repeat": "linear_clamp_repeat",
             "filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge": "linear_clamp_repeat",
             "filter::linear, mip_filter::linear, s_address::clamp_to_edge, t_address::repeat, r_address::clamp_to_edge": "linear_clamp_repeat",
-            "filter::linear, address::clamp_to_edge": "linear_clamp"}
+            "filter::linear, address::clamp_to_edge": "linear_clamp",
+            "filter::linear, s_address::clamp_to_edge, t_address::clamp_to_edge, r_address::repeat": "linear_clamp_clamp_repeat"}
 SCALARS = {"float", "float2", "float3", "float4", "int", "uint", "uint2", "uint3"}
 
 
@@ -162,6 +214,8 @@ def patched(name, text):
         if not name.startswith(file): continue
         if text.count(old) != 1: fail(f"{name}: expected once, found {text.count(old)} times:\n{old}")
         text = text.replace(old, new)
+
+    if name.startswith("grmhd"): text = re.sub(r"\bGrid\b", "GrGrid", text)   # (Grid is the dispatch's size here: metal.slang)
 
     if name.startswith("05-corona"):   # (bakeLight's L: its row of Ls)
         a = text.index("kernel void bakeLight(")
@@ -189,7 +243,7 @@ def parameter(p):
     rules = [(r"^thread const (\w+) ?& ?(\w+)$", r"\1 \2"), (r"^thread (\w+) ?& ?(\w+)$", r"inout \1 \2"),
              (r"^device atomic_uint ?& ?(\w+)$", r"RWStructuredBuffer<Atomic<uint>> \1"),
              (r"^thread float \*(\w+)$", r"inout float \1[8]"), (r"^thread Point \*(\w+)$", r"inout Point \1[HELD]"),
-             (r"^constant (Uniforms|Flow|SkyParams|Beam|P|D) ?& ?(\w+)$", r"ConstantBuffer<\1> \2"),
+             (r"^constant (Uniforms|Flow|SkyParams|Beam|P|D|SimGas|GrGrid|Strip) ?& ?(\w+)$", r"ConstantBuffer<\1> \2"),
              (r"^(?:constant|device const) (\w+) ?\* ?(\w+)$", r"StructuredBuffer<\1> \2"), (r"^device (\w+) ?\* ?(\w+)$", r"RWStructuredBuffer<\1> \2"),
              (r"^(?:constant|device const) (\w+) ?& ?(\w+)$", r"\1 \2"),
              (r"^texture([23])d<float(?:, access::read)?> (\w+)$", r"Texture\1D<float4> \2")]
@@ -326,7 +380,7 @@ def build():
     groups = {k: [v] for k, v in GROUPS.items()} | {"bakeLight": LIGHT}
 
     shaders = "".join(patched(f.name, f.read_text()) for f in sorted((RES / "Shaders").glob("*.metal")))
-    units = [("shaders", given, shaders)] + [(f.stem, "", patched(f.stem + ":gas", f.read_text())) for f in sorted((RES / "Gas3D").glob("*.metal"))]
+    units = [("shaders", given, shaders)] + [(f.stem, "", patched(f.stem + ":gas", f.read_text())) for f in sorted((RES / "Gas3D").glob("*.metal")) + sorted((RES / "GasGR").glob("*.metal"))]
     work = Path(os.environ.get("KEEP") or tempfile.mkdtemp())
     manifest, jobs = [], []
 

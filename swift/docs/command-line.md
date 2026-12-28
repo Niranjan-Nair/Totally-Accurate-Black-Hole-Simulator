@@ -11,7 +11,7 @@ These start from the default settings, not from the app's saved ones, and apply 
 |---|---|
 | `--look JSON` | settings by their names in `Settings/Settings.swift`, e.g. `'{"spin": 0.5, "edge": 30}'` |
 | `--preset NAME` | a measured black hole: `M87*`, `Sgr A*`, `Cyg X-1`, `GRS 1915+105`, `Gaia BH3`; with `--visible` (no radio view), `--ne0`, `--rhigh`, `--beta0`, `--jet` (the radio view's plasma, over the preset's) |
-| `--3c273`, `--quasar`, `--gargantua` | the inspector's other presets |
+| `--3c273`, `--j0529`, `--quasar`, `--gargantua` | the inspector's other presets |
 | `--open FILE` | a `.blackhole` file ([file-format.md](file-format.md)) |
 | `--beam B` | the radio view through a telescope's beam B µas wide (the EHT's is 20) for a preset's hole; in M for any other |
 | `--phi φ` | the magnetic flux the gas carries |
@@ -47,9 +47,11 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--shadebench N` | shading alone, N frames: median and quartiles |
 | `--rooms` | how much room the rays' pieces needed |
 | `--flux` | radio view of a preset: total flux at 230 GHz |
-| `--polstats` | radio view of a preset: polarisation, β₂ and the ring's diameter, as the EHT measures them |
+| `--polstats` | radio view of a preset: polarisation, β₂, the ring's diameter and the crescent fitted to it, as the EHT measures them |
 | `--beamcheck` | with a beam: how far it is from the same Gaussian summed over every pixel (a beam by itself prints the ring fitted to the picture) |
 | `--ringcheck` | radio view with no spin: a thin ring's ticks against [Narayan et al. 2021](https://arxiv.org/abs/2105.01804) (below) |
+| `--radiogas FILE` | radio view of a preset: through a saved simulated gas (its spin must be the hole's: `--spin a`), or the formulas' flow laid on its grid (`formulas`); with `--rlow`, `--fitflux JY` (the density that gives this flux), `--gasdensity`, `--gaspolarity ±1`, `--gasstep`, `--gasrmax` |
+| `--radiobench N` | with `"hotSim": true`: N frames of the radio view with its gas simulated, as the window draws them |
 | `--sed` | radio view of a preset: the hot flow's spectrum (`--sedgrid nR,nθ,nDir`, `--sedpackets N`, `--sedseed N`, `--kappa`, `--kappa-eps ε`, `--kappa-rinj r`, `--kappa-where all\|jet`) |
 | `--lightcurve N,dt` | with `--deep` and a radio preset: the flux as the 3-D gas evolves |
 | `--flowstats` | the gas's density, field, stresses and motions by radius |
@@ -76,6 +78,10 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--qsed` | the disc and corona's spectrum (`--kte keV`, `--lamp h,R` for a compact corona, `--flatlamp`) |
 | `--mritest`, `--mriturb`, `--mribench` | the 3-D shearing box's checks (`Simulation/MHD3D.swift`; `--orbits N`) |
 | `--mridisc`, `--mridiscturb`, `--mridiscbench`, `--mriticks` | the 3-D disc's checks (`Simulation/MHDDisc.swift`) |
+| `--grtest` | the simulated gas's solver (GRMHD, `Simulation/GRMHD.swift`) against exact solutions: shocks, waves, infall, a torus at rest; and that a field alternating from cell to cell fades |
+| `--grgrain FILE` | how much of a saved state alternates from cell to cell, like a chessboard, in each plane and shell |
+| `--grrun FILE` | runs it, from the state in FILE if there is one, and saves it there: `BH_GR=spin,n_r,n_θ,n_φ,outer edge,squeeze,until[,charge]`, `BH_GRKEEP=M` (a packed copy each 100 M from then on) |
+| `--grpack FILE --to FILE`, `--grpackcheck FILE` | packs a state as the app ships them; what packing costs |
 | `--statecheck` | the 3-D disc's saved state, written and read back |
 
 ## Environment variables

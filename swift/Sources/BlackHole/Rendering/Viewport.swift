@@ -16,7 +16,9 @@ final class Viewport: NSObject {
     var ready: Bool { finished > 40 }
     func refresh() { finished = 0 }
 
-    private var budget: Double { preferences.budget / 1e3 }
+    /// GPU seconds a frame. The wallpaper's few are for pictures that are traced once and then sharpen; the radio view's is traced whole every
+    /// frame, and gets two thirds of the time between them (at less, the GPU slows its clock and takes as long over a quarter of the pixels)
+    private var budget: Double { max(preferences.budget / 1e3, wallpaper && settings.hot ? 0.65 / Double(preferences.fps) : 0) }
     private var pixels: Double { preferences.pixels * 1e6 }
     private var lit = settings, next: Flight?, hole = D2(settings.spin, settings.charge)   // what the rays were last traced for; a view to jump to
     var pace = 1.0                             // how fast the disc runs, next to its own speed
@@ -24,6 +26,7 @@ final class Viewport: NSObject {
     private var traces = 0                     // which set of full-resolution rays is being traced, so a late reading can't spoil a newer one
     private var last: Flight?, still = 0, rowsDone = 0, scale = 0.5, time = 0.0, clock = CACurrentMediaTime()
     private var gpuDone = 0.0, liveSamples = 8.0
+    private var half = 1                       // which half of the hot flow's pixels was traced last (1, 2)
     private var density = 0.0, liveArea = 0   // pieces a pixel the last live rays needed (to size the next caches), and how many pixels they were
     private var gpuMs = 0.0, fps = 60.0, samples = 9.0, shown: RayCache?
     private let inFlight = DispatchSemaphore(value: 2)
@@ -133,11 +136,28 @@ final class Viewport: NSObject {
         let top = wallpaper ? min(Viewport.maxScale, fit) : Viewport.maxScale
 
         scale = min(scale, top)
+        renderer.runRadioGas(cb, speed: paused ? 0 : settings.speed * pace)
         renderer.bake(cb, u)
-        u.stale.x = u.film.w - renderer.mapTime
-        if settings.hot && !paused && settings.speed > 0 { last = nil }   // (the hot flow is traced whole every frame: it turns, and its hotspot orbits)
 
-        var traced = false, wanted: MTLBuffer?, fullDone = false
+        if renderer.awaitsRadio {   // (black, not the formulas' flow: that would show another picture for a moment)
+            last = nil
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            cb.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+            cb.present(drawable)
+            cb.addCompletedHandler { [weak self] _ in self?.inFlight.signal() }
+            cb.commit()
+            onFrame(cam, flight, "loading the gas")
+            return
+        }
+
+        u.stale.x = u.film.w - renderer.mapTime
+        // The hot flow turns, and its hotspot orbits: its rays are traced again every frame. With the view and the look as they were, only half
+        // of them are, a checkerboard of pixels, the other half each time: none is older than a frame, and a frame is a few hundredths of an M
+        // of the gas's time (the light's whole way here, a thousand M, is already left out: "fast light"), over which it moves a small part of
+        // a pixel. So twice as many pixels in the same time
+        let turning = settings.hot && !paused && settings.speed > 0
+        var traced = false, wanted: MTLBuffer?, fullDone = false, halved = false
 
         // (these don't change what the rays meet)
         var like = settings
@@ -156,7 +176,15 @@ final class Viewport: NSObject {
         func room(_ pixels: Int) -> UInt32? { density > 0 ? UInt32(density * Double(pixels) * 1.1) : nil }
         if live == nil && (flight != last || like != lit || rowsDone < FH) { last = nil }
 
-        if flight != last || like != lit {
+        if turning, let live, flight == last, like == lit, live.w == Int(Double(W) * scale), live.h == Int(Double(H) * scale) {
+            half = 3 - half
+            halved = true
+            traced = true
+            wanted = renderer.trace(cb, u, into: live, rows: 0..<live.h, half: half)
+            traces += 1
+        } else if turning { last = nil }
+
+        if !halved && (flight != last || like != lit) {
             last = flight
             lit = like
             still = 0
@@ -179,7 +207,7 @@ final class Viewport: NSObject {
             live.fit(w * h)
             wanted = renderer.trace(cb, u, into: live, rows: 0..<live.h)
             traces += 1
-        } else {
+        } else if !halved {
             still += 1
 
             if still > 5 && rowsDone < FH {
@@ -211,7 +239,7 @@ final class Viewport: NSObject {
         let n = traced ? liveSamples : samples, newSky = traced || shown !== src, settled = !traced && !newSky && src === full
 
         shown = src
-        if settled { finished += 1 }
+        if settled || (settings.hot && traced) { finished += 1 }   // (the hot flow's are never settled while it turns)
         if settled && finished == 1 { self.live = nil }   // (made again if the view changes)
 
         // the picture's textures need only be as big as the picture can get: no bigger than the window, nor than the most traced
@@ -228,7 +256,7 @@ final class Viewport: NSObject {
                 guard let s = self else { return }
 
                 // (frames overlap on the GPU: count only this one's share; and the gas's, 2-D and 3-D, in their own buffers)
-                let t = to - max(from, s.gpuDone) + (s.renderer.flow.lastMs + (s.renderer.deep?.lastMs ?? 0)) / 1e3
+                let t = to - max(from, s.gpuDone) + (s.renderer.gasMs.flow + s.renderer.gasMs.deep) / 1e3
                 s.gpuDone = to
 
                 if let w = wanted, let c = cache {   // too little room for the gas the rays pass through: make more, and trace them again
@@ -248,7 +276,7 @@ final class Viewport: NSObject {
                 s.gpuMs += 0.1 * (t * 1e3 - s.gpuMs)
                 if settled && t > 0 && (t > s.budget * 1.07 || t < s.budget * 0.85) { s.samples = min(max(s.samples * (t > s.budget ? 0.97 : 1.01), preferences.samples), 30) }
 
-                if traced && t > 0 {   // steer the resolution towards the time budget, quick to drop, slow to climb, so it doesn't hunt
+                if traced && t > 0 && (halved || !turning) {   // steer the resolution towards the time budget, quick to drop, slow to climb, so it doesn't hunt
                     let k = sqrt(s.budget / t)
 
                     if s.scale > top - 0.01 && k > 1.1 { s.liveSamples = min(s.liveSamples * 1.03, 24) }   // as sharp as it gets: sample more
@@ -268,12 +296,12 @@ final class Viewport: NSObject {
 
         if Renderer.fpsLog, CACurrentMediaTime() - lastLog > 2 {   // BH_FPSLOG: the frame rate to standard output, every 2 s
             lastLog = CACurrentMediaTime()
-            print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.flow.lastMs, renderer.deep?.lastMs ?? 0, src.w, src.h))
+            print(String(format: "fpslog %.1f fps  GPU %.1f ms (gas %.1f, 3-D %.1f)  %d × %d", fps, gpuMs, renderer.gasMs.flow, renderer.gasMs.deep, src.w, src.h) + (renderer.radio.map { String(format: "  radio gas %.2f M/s, at %.1f M", $0.rate, $0.shownAt) } ?? ""))
             fflush(stdout)
         }
 
-        rates = (fps, gpuMs, renderer.flow.lastMs + (renderer.deep?.lastMs ?? 0), src.w, src.h)
-        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, renderer.flow.lastMs) + (renderer.deep.map { String(format: ", 3-D %.1f", $0.lastMs) } ?? "") + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
+        rates = (fps, gpuMs, renderer.gasMs.flow + renderer.gasMs.deep, src.w, src.h)
+        onFrame(cam, flight, String(format: "%.0f fps   GPU %.1f ms (gas %.1f", fps, gpuMs, renderer.gasMs.flow) + (renderer.deep == nil ? "" : String(format: ", 3-D %.1f", renderer.gasMs.deep)) + String(format: ")   %d × %d", src.w, src.h) + (Renderer.verbose ? String(format: "   samples %.1f   canvas %d × %d   window %d × %d   full %d rows", n, canvas.0, canvas.1, W, H, rowsDone) + memory : ""))
     }
 
     /// What the GPU holds, MB: all of it, and the ray caches' records, directions and pieces (BH_STATS)

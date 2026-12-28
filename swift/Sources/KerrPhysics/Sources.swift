@@ -47,6 +47,11 @@ public enum Sources {
         /// Hot flow: electron density at r = 1 M (cm⁻³), R_high and jet strength.
         public var ne0: Double
         public var rHigh: Double
+        /// With the gas simulated: R_high, and R_low, ion over electron temperature where the field is strong
+        public var simRHigh: Double = 0
+        public var simRLow: Double = 0
+        /// The density that gives the measured flux with the gas simulated (GRMHD, whose equations hold at any density), as ne0
+        public var simNe0: Double = 0
         public var jet: Double
 
         /// Ring diameter the EHT measured (µas) and its 1σ error, if imaged.
@@ -63,15 +68,18 @@ public enum Sources {
         Source(
             name: "M87*",
             blurb: "The first black hole imaged (EHT, 2019), in the giant elliptical galaxy M87, with a jet 5,000 light years long. Fed slowly by hot gas; seen at 230 GHz.",
-            mass: m(6.5e9, "EHT 2019 paper VI, from the ring (±0.7)"),
+            mass: m(6.16e9, "EHT 2025, from the ring over two years (+0.71 −0.57); stars' motions give 6.1 (+1.1 −0.6: Gebhardt et al. 2011) and 5.38 ± 0.26 (Liepold et al. 2026), at which no flow simulated here makes a ring over 34 µas wide"),
             distance: m(16.8e6, "EHT 2019 paper VI (±0.8 Mpc)"),
-            spin: a(0.94, "assumed; the EHT favours a spinning hole that powers the jet (paper V), but the spin is not measured"),
+            spin: a(0.5, "fitted to the EHT's polarisation with the gas simulated (docs/physics.md); not measured: published estimates run from against the gas to 0.90 ± 0.05 (Tamburini et al. 2020, contested) and more"),
             incl: m(17.0, "from the jet's angle to the line of sight (Walker et al. 2018)"),
             disk: 3,
-            mdot: a(7.7e-4 / Accretion.eddingtonRate(mSun: 6.5e9), "Ṁ ≈ (3–20)×10⁻⁴ M☉/yr from the EHT's polarimetry and GRMHD models (2021 paper VIII); geometric mean, ≈ 5×10⁻⁶ Eddington"),
+            mdot: a(7.7e-4 / Accretion.eddingtonRate(mSun: 6.16e9), "Ṁ ≈ (3–20)×10⁻⁴ M☉/yr from the EHT's polarimetry and GRMHD models (2021 paper VIII); geometric mean, ≈ 6×10⁻⁶ Eddington"),
             fcol: 1.0,
-            ne0: 5.45e5,   // set so the 230 GHz picture's total flux is the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
+            ne0: 1.341e6,   // set so the 230 GHz picture's total flux is, over time, the EHT's 0.5 Jy (2019 paper IV): `--preset "M87*" --flux`
             rHigh: 160.0,
+            simRHigh: 160.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give 5.4 and 3.2 (Chael 2025), and far too much of it
+            simRLow: 10.0,
+            simNe0: 9.80e5,   // the same flux, the middle of 21 moments over 4000 M: `--radiogas FILE --fitflux 0.5`
             jet: 1.0,
             ring: (42.0, 3.0),
             beta0: 1.0,
@@ -82,13 +90,16 @@ public enum Sources {
             blurb: "The hole at the centre of the Milky Way (EHT, 2022), 1,600 times nearer than M87* and 1,500 times lighter. No jet is seen.",
             mass: m(4.297e6, "GRAVITY 2022, from the orbit of the star S2 (±0.012)"),
             distance: m(8277.0, "GRAVITY 2022 (±9 pc)"),
-            spin: a(0.5, "assumed; the EHT models do not pin it down (2022 paper V)"),
+            spin: a(0.9, "Daly et al. 2024, from its radio and X-ray outflow (0.90 ± 0.06); the EHT's best model has 0.94 (2024 paper VIII); other methods disagree, down to below 0.1 (Fragione & Loeb 2020)"),
             incl: a(30.0, "assumed; the EHT models favour 30° or less (2022 paper V)"),
             disk: 3,
             mdot: a(7.0e-9 / Accretion.eddingtonRate(mSun: 4.297e6), "Ṁ ≈ (5.2–9.5)×10⁻⁹ M☉/yr in the EHT's best-scoring models (2022 paper V); ≈ 7×10⁻⁸ Eddington"),
             fcol: 1.0,
-            ne0: 1.9e7,   // set so the 230 GHz picture's total flux is the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
+            ne0: 1.381e7,   // set so the 230 GHz picture's total flux is, over time, the EHT's 2.4 Jy (2022 paper II): `--preset "Sgr A*" --flux`
             rHigh: 10.0,
+            simRHigh: 40.0,   // fitted, with simRLow, to the EHT's polarisation; heating simulations give about 3 (Salas et al. 2025), and too much of it
+            simRLow: 10.0,
+            simNe0: 1.33e7,   // … and 2.4 Jy
             jet: 0.0,
             ring: (51.8, 2.3)
         ),
@@ -188,197 +199,5 @@ public enum Sources {
         }
 
         return v
-    }
-
-    /// What an image-domain ring fit reports (after Chael's REx, as in EHT 2019 paper IV).
-    public struct RingFit: Sendable {
-        /// Centre (pixels), diameter and full width at half maximum (pixels).
-        public var cx: Double = 0
-        public var cy: Double = 0
-        public var diameter: Double = 0
-        public var width: Double = 0
-
-        /// Brightness asymmetry |∫I e^{iφ}| / ∫I around the ring (0 = even, 1 = a point),
-        /// and the angle of its brightest side, degrees anticlockwise from up.
-        public var asymmetry: Double = 0
-        public var angle: Double = 0
-        public init() {}
-    }
-
-    static func sample(_ img: [Float], _ w: Int, _ h: Int, _ x: Double, _ y: Double) -> Double {
-        if x < 0.0 || y < 0.0 || x > Double(w - 1) || y > Double(h - 1) {
-            return 0.0
-        }
-
-        let (x0, y0) = (Int(x.rounded(.down)), Int(y.rounded(.down)))
-        let (x1, y1) = (min(x0 + 1, w - 1), min(y0 + 1, h - 1))
-        let (fx, fy) = (x - Double(x0), y - Double(y0))
-        func p(_ i: Int, _ j: Int) -> Double { Double(img[j * w + i]) }
-        return (p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx) * (1.0 - fy) + (p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx) * fy
-    }
-
-    static let angles = 90
-
-    /// Radius of peak brightness along each of `angles` rays from (cx, cy), or nil if the
-    /// image is empty there or (cx, cy) is not inside a ring: a centre must be clearly
-    /// dimmer than the ring around it, or a point on the ring itself would fit
-    /// perfectly. (A thin ring 2× the beam across, blurred, keeps its centre at about
-    /// half its peak, so the bar sits above that.)
-    static func peaks(_ img: [Float], _ w: Int, _ h: Int, _ cx: Double, _ cy: Double, _ rmax: Double) -> [Double]? {
-        let n = Int(rmax.rounded(.up)) * 2
-        var out: [Double] = []
-
-        out.reserveCapacity(angles)
-        var top = 0.0
-
-        for k in 0..<angles {
-            let phi = Double(k) / Double(angles) * 2.0 * Double.pi
-            let (dx, dy) = (-sin(phi), cos(phi))
-            var (best, at) = (0.0, 0.0)
-
-            for i in 1..<max(n, 1) {
-                let r = Double(i) * 0.5
-                let v = sample(img, w, h, cx + r * dx, cy + r * dy)
-
-                if v > best {
-                    (best, at) = (v, r)
-                }
-            }
-
-            if best <= 0.0 || at < 2.0 {
-                return nil
-            }
-
-            top += best / Double(angles)
-            out.append(at)
-        }
-
-        return sample(img, w, h, cx, cy) < 0.8 * top ? out : nil
-    }
-
-    /// Relative spread of the peak radii.
-    static func spread(_ p: [Double]) -> Double {
-        let n = Double(p.count)
-        let mean = p.reduce(0, +) / n
-
-        return p.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) } / n / (mean * mean)
-    }
-
-    /// How wide a thin ring is whose picture peaks at `seen` once a beam (full width at half its height) has blurred it. Blurring moves the
-    /// peak inwards, as more of the ring is near a point inside it than one outside: for I ∝ e^{−(r² + R²)/2σ²} I₀(rR/σ²), by σ²/2R to
-    /// first order, so seen = d − beam²/(4 ln 2 · d).
-    public static func unblurred(diameter seen: Double, beam: Double) -> Double {
-        0.5 * (seen + (seen * seen + beam * beam / log(2)).squareRoot())
-    }
-
-    /// Fit a ring to a brightness image (row-major, y up): the centre is the point
-    /// from which the radial peaks are most nearly equidistant.
-    public static func fitRing(_ img: [Float], width w: Int, height h: Int) -> RingFit? {
-        let rmax = 0.48 * Double(min(w, h))
-
-        // Start from the brightness centroid (inside a ring, even a lopsided one), or
-        // failing that the best point of a coarse grid.
-        var (sx, sy, sw) = (0.0, 0.0, 0.0)
-
-        for j in 0..<h {
-            for i in 0..<w {
-                let v = Double(max(img[j * w + i], 0))
-                (sx, sy, sw) = (sx + v * Double(i), sy + v * Double(j), sw + v)
-            }
-        }
-
-        if sw <= 0.0 {
-            return nil
-        }
-
-        var start = [(sx / sw, sy / sw)]
-
-        for j in 1..<12 {
-            for i in 1..<12 {
-                start.append((Double(i) / 12.0 * Double(w), Double(j) / 12.0 * Double(h)))
-            }
-        }
-
-        var found: (Double, Double, Double)?
-        for (x, y) in start {
-            if let p = peaks(img, w, h, x, y, rmax) {
-                found = (x, y, spread(p))
-                break
-            }
-        }
-        guard var (cx, cy, best) = found else { return nil }
-
-        var step = 0.08 * Double(min(w, h))
-
-        while step > 0.25 {
-            var moved = false
-
-            for (dx, dy) in [(step, 0.0), (-step, 0.0), (0.0, step), (0.0, -step)] {
-                if let p = peaks(img, w, h, cx + dx, cy + dy, rmax) {
-                    let s = spread(p)
-
-                    if s < best {
-                        (best, cx, cy, moved) = (s, cx + dx, cy + dy, true)
-                    }
-                }
-            }
-
-            if !moved {
-                step *= 0.5
-            }
-        }
-        guard let p = peaks(img, w, h, cx, cy, rmax) else { return nil }
-
-        let r0 = p.reduce(0, +) / Double(p.count)
-
-        // Width: mean full width at half maximum of the radial profiles; asymmetry from
-        // the brightness along the ring, integrated across its width.
-        var (width, sum, re, im) = (0.0, 0.0, 0.0, 0.0)
-
-        for (k, rk) in p.enumerated() {
-            let phi = Double(k) / Double(angles) * 2.0 * Double.pi
-            let (dx, dy) = (-sin(phi), cos(phi))
-            func at(_ r: Double) -> Double { sample(img, w, h, cx + r * dx, cy + r * dy) }
-
-            let top = at(rk)
-            var (lo, hi) = (rk, rk)
-
-            while lo > 0.5 && at(lo) > 0.5 * top {
-                lo -= 0.25
-            }
-
-            while hi < rmax && at(hi) > 0.5 * top {
-                hi += 0.25
-            }
-
-            width += hi - lo
-
-            var band = 0.0
-            var r = lo
-
-            while r <= hi {
-                band += at(r) * r
-                r += 0.25
-            }
-
-            sum += band
-            re += band * cos(phi)
-            im += band * sin(phi)
-        }
-
-        var f = RingFit()
-
-        f.cx = cx
-        f.cy = cy
-        f.diameter = 2.0 * r0
-        f.width = width / Double(angles)
-        f.asymmetry = (re * re + im * im).squareRoot() / sum
-
-        var ang = atan2(im, re) * 180.0 / Double.pi
-        ang = ang.truncatingRemainder(dividingBy: 360.0)
-        if ang < 0 { ang += 360.0 }
-
-        f.angle = ang
-        return f
     }
 }

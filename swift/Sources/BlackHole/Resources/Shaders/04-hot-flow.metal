@@ -47,21 +47,6 @@ static float4 fromBL(float3 x, float4 b, float r) {
 }
 
 // … and back (th: the polar angle)
-static float4 toBL(float3 x, float4 v, float r, thread float &th) {
-    float rho2 = dot(x, x), ct = clamp(x.z / r, -1.0, 1.0), st = max(sqrt(1.0 - ct * ct), 1e-6);
-    th = acos(ct);
-
-    float vr = (r * r * dot(x, v.yzw) + A * A * x.z * v.w) / (r * (2.0 * r * r - rho2 + A * A));
-    float vth = (ct * vr - v.w) / (r * st);
-
-    // x + iy = (r + iA) sin θ e^{iφ}: what is left of (v_x + i v_y) after the r and θ parts, over i(r + iA) sin θ e^{iφ}, is v^φ
-    float2 rest = v.yz - vr * float2(x.x, x.y) * (r / (r * r + A * A)) - vr * float2(A * x.y, -A * x.x) / (r * r + A * A) - vth * float2(x.x, x.y) * ct / st;
-    float vphi = dot(rest, float2(-x.y, x.x)) / max(dot(x.xy, x.xy), 1e-9);
-    float D = max(r * r - 2.0 * r + A * A + Q2, 1e-6);
-
-    return float4(v.x - (2.0 * r - Q2) / D * vr, vr, vth, vphi - A / D * vr);
-}
-
 static float4 lowerChart(float3 x, float4 v, float r) {   // with g = η + f l⊗l, l = (1, K)
     float d = r * r + A * A, f = (2.0 * r - Q2) * r * r / (r * r * r * r + A * A * x.z * x.z);
     float3 K = float3((r * x.x + A * x.y) / d, (r * x.y - A * x.x) / d, x.z / r);
@@ -70,15 +55,20 @@ static float4 lowerChart(float3 x, float4 v, float r) {   // with g = η + f l�
     return float4(-v.x + s, v.yzw + s * K);
 }
 
-// Walker–Penrose constant of chart vectors k and f at x: κ = (A − iB)(r − i a cos θ), the same for a charged hole (neutral photons)
+// Walker–Penrose constant of chart vectors k and f at x: κ = (A − iB)(r − i a cos θ), the same for a charged hole (neutral photons).
+// The chart's components are taken to Boyer–Lindquist ones by a linear map that depends on x alone: its terms are found once for both.
+// (v^φ: what is left of v_x + i v_y after the r part, over i(r + iA) sin θ e^{iφ}; the θ part, along x_xy, adds nothing to it.)
 static float2 kappaWP(float3 x, float r, float4 k, float4 f) {
-    float th;
-    float4 kb = toBL(x, k, r, th), fb = toBL(x, f, r, th);
-    float s = sin(th), c = cos(th);
-    float Ak = (kb.x * fb.y - kb.y * fb.x) + A * s * s * (kb.y * fb.w - kb.w * fb.y);
-    float Bk = ((r * r + A * A) * (kb.w * fb.z - kb.z * fb.w) - A * (kb.x * fb.z - kb.z * fb.x)) * s;
+    float a2 = A * A, ct = clamp(x.z / r, -1.0, 1.0), s2 = max(1.0 - ct * ct, 0.0), st = max(sqrt(s2), 1e-6), D = max(r * r - 2.0 * r + a2 + Q2, 1e-6);
+    float3 R = (r * r * x + float3(0.0, 0.0, a2 * x.z)) / (r * (2.0 * r * r - dot(x, x) + a2));
+    float iR = 1.0 / max(dot(x.xy, x.xy), 1e-9), m = (2.0 * r - Q2) / D, w = A / (r * r + a2) - A / D;
+    float kr = dot(R, k.yzw), fr = dot(R, f.yzw);
+    float4 kb = float4(k.x - m * kr, kr, (ct * kr - k.w) / (r * st), (x.x * k.z - x.y * k.y) * iR + w * kr);
+    float4 fb = float4(f.x - m * fr, fr, (ct * fr - f.w) / (r * st), (x.x * f.z - x.y * f.y) * iR + w * fr);
+    float Ak = (kb.x * fb.y - kb.y * fb.x) + A * s2 * (kb.y * fb.w - kb.w * fb.y);
+    float Bk = ((r * r + a2) * (kb.w * fb.z - kb.z * fb.w) - A * (kb.x * fb.z - kb.z * fb.x)) * sqrt(s2);
 
-    return float2(Ak * r - Bk * A * c, -Ak * A * c - Bk * r);
+    return float2(Ak * r - Bk * A * ct, -Ak * A * ct - Bk * r);
 }
 static inline float det3(float3 a, float3 b, float3 c) { return dot(a, cross(b, c)); }
 
@@ -143,7 +133,7 @@ static inline float faradayRate(float3 x, float r, float4 uc, float4 bc, float4 
     return 4.73e4 * n * B * cosB * f / (nuF * nuF) * Eem * RG;
 }
 
-// The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, before now: < 0). kc1, kc2: κ of the screen's axes.
+// The hot flow at x for the ray (p, pt, chart velocity k4), at time T (M, next to now: what the light takes from the hole is left out, u.stale.y). kc1, kc2: κ of the screen's axes.
 static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, float now, float2 kc1, float2 kc2, texture3d<float> noise,
                   texture2d<float> flow, constant Flow &fl, device const float *rowMean, float view, texture2d<float> deepB, texture2d<float> deepD) {
     HotOut o;
@@ -160,8 +150,19 @@ static HotOut hot(float3 x, float3 p, float pt, float4 k4, float r, float T, flo
     // turbulent clumps, turning with the gas, as they were when the light left
     constexpr sampler rep(filter::linear, mip_filter::linear, address::repeat);
 
-    float om0 = kep(max(r, RIN)).x, ph = az - om0 * (now + T);
-    float nz = noise.sample(rep, float3(ph / (2.0 * M_PI_F) * 3.0, log(r) * 0.7, s * 0.25), level(0)).x;
+    // Two sets of them, each wound up by the orbits for CLUMPS M at most, faded in and out in turn: one kept for good would be wound too fine to see
+    const float CLUMPS = 100.0;
+    float om0 = kep(max(r, RIN)).x, nz = 0.0, both = 0.0;
+
+    for (int k = 0; k < 2; k++) {
+        float c = (now + T) / CLUMPS + 0.5 * float(k), n = floor(c), age = c - n, w = 1.0 - abs(2.0 * age - 1.0), ph = az - om0 * (age - 0.5) * CLUMPS;
+        float2 at = fract(float2(0.618034, 0.754878) * (2.0 * n + float(k)));   // (another part of the texture each time)
+
+        nz += w * noise.sample(rep, float3(ph / (2.0 * M_PI_F) * 3.0, log(r) * 0.7 + at.x, s * 0.25 + at.y), level(0)).x;
+        both += w * w;
+    }
+
+    nz *= rsqrt(both);
     float clump = exp(HTURB * 4.0 * 1.4 * nz);   // (the texture holds ±4σ in ±1)
     float aSum = 0.0, sSum = 0.0;
     float2 qu = 0.0;

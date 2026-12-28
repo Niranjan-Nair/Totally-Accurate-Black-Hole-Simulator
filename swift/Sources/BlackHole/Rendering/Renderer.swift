@@ -35,6 +35,10 @@ final class Renderer {
 
     var deepFieldOrBlank: MTLTexture { settings.deep ? deepField ?? blank4 : blank4 }
     var deepField: MTLTexture?   // the 3-D gas's field, averaged through the height, over its ring's rms (r, φ, z): for the radio view
+    /// The radio view's gas, simulated (GRMHD), as textures, and how it is to be read; nil: the formulas' flow
+    var radioGas: (views: [MTLTexture], how: GRMHD.Shown)?
+    private(set) var radio: RadioGas?                        // … running, in the app
+    private var radioFor: D2?, radioClock = 0.0, making = false   // the hole it is for; when it last moved on
     var deep: MHDDisc?, deepMap: MTLTexture?   // the 3-D gas (Settings.deep) and its density map: n_r × 4 n_φ, density over its ring's mean
     private var markMap: MTLTexture?
     private var baked: ([UInt8], MTLComputePipelineState?) = ([], nil)   // what the gas map was last made from
@@ -268,7 +272,7 @@ final class Renderer {
         return m
     }
 
-    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "beamIn", "beamSpread", "tone"]
+    private static let kernels = ["stepFlow", "stepFlowT", "shiftFlow", "flowRate", "flowMeans", "bakeRings", "bakeMarks", "bakeGas", "bakeGasCol", "bakeLight", "bakeSwell", "traceRays", "traceHot", "traceGas", "shade", "resolve", "backdrop", "haloMap", "reduce", "streakIn", "streak", "beamIn", "beamSpread", "tone"]
     private static let appleKernels = ["appleLight", "appleTiles", "apples"]   // (compiled when the first apple is let go)
 
     /// The stages with these constants compiled in. Takes a fifth of a second, and works on any thread.
@@ -642,6 +646,11 @@ final class Renderer {
         u.C = f(D4(c.C, 0))
         u.K = f(D4(c.K, c.f))
         u.U0 = f(-c.uo)
+
+        // What light takes to get here from 6 M (straight out, Kerr–Schild time, no spin). The hot flow is seen that much later: there is only
+        // the gas as it is now to wind back, and 1000 M of orbits, faster further in, would wind its field into noise
+        let far = length(c.C)
+        u.stale.y = far > 6 ? Float(far - 6 + 4 * log((far - 2) / 4)) : 0
         u.E0 = f(c.dir(c.vF))
 
         let R = c.us * c.dir(c.vR), U = c.us * c.dir(c.vU), cr = cos(settings.roll), sr = sin(settings.roll)
@@ -711,8 +720,66 @@ final class Renderer {
     }
 
     // ── the stages ──
+    /// Whether the radio view's flow is to be simulated: it is a hot one, all the way in and out.
+    var simulatesRadio: Bool { settings.hot && settings.hotSim && (disc.state.map { $0.hotFlow || !$0.thinDisc } ?? true) }
+
+    /// Whether that gas is still being loaded, for a hole just chosen: there is nothing true to show until it is
+    var awaitsRadio: Bool { simulatesRadio && making && radio == nil }
+
+    /// GPU time the disc's gas, 2-D and 3-D, takes of a frame. None with the simulated hot flow up: they stand still then (bake), and what they
+    /// last took is no part of it
+    var gasMs: (flow: Double, deep: Double) { settings.hot && radioGas != nil ? (0, 0) : (flow.lastMs, deep?.lastMs ?? 0) }
+
+    /// The app's simulated gas, on by a frame; on a hole it can't do, the formulas' flow shows. speed: M a second, 0: paused
+    func runRadioGas(_ cb: MTLCommandBuffer, speed: Double) {
+        let hole = D2(settings.spin, settings.charge), now = CACurrentMediaTime(), dt = min(now - radioClock, 0.25)   // (the wallpaper draws a few frames a second)
+
+        radioClock = now
+
+        guard simulatesRadio else {
+            radio = nil
+            radioGas = nil
+            radioFor = nil
+            return
+        }
+
+        if radioFor != hole, !making {   // (half a second's work: elsewhere)
+            let dev = dev
+
+            radio = nil
+            radioGas = nil
+            radioFor = hole
+            making = true
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let made = RadioGas(dev: dev, spin: hole.x, charge: hole.y)
+
+                DispatchQueue.main.async {
+                    self?.making = false
+                    if self?.radioFor == hole { self?.radio = made }
+                }
+            }
+        }
+        guard let radio else { return }
+
+        if speed > 0, !radio.tick(budget: 0.0075, dt: dt, speed: speed) {   // (went bad: from the saved state again)
+            radioFor = nil
+            return
+        }
+
+        let e = cb.makeComputeCommandEncoder()!
+
+        radio.show(e)
+        e.endEncoding()
+        radioGas = (radio.views, radio.how(ne0: settings.simNe0, rHigh: settings.simRHigh, rLow: settings.simRLow))
+    }
+
     /// The disc's density at this moment. Goes before everything that looks at the gas.
     func bake(_ cb: MTLCommandBuffer, _ u: Uniforms) {
+        if settings.hot && (radioGas != nil || awaitsRadio) {   // (the simulated flow is looked at instead: the maps' memory is given back)
+            if gas.width > 8 { releaseMaps() }
+            return
+        }
+
         let away = length(D4(u.C)) / settings.edge   // (C's last component is 0)
         if away > 1.65 { far = true } else if away < 1.5 { far = false }   // from afar there is time for a finer map, and the whole disc is in view
 
@@ -859,9 +926,10 @@ final class Renderer {
     }
 
     /// Returns where, once the GPU is done, the number of overflow pieces the rays so far asked for will be (room or not).
-    @discardableResult func trace(_ cb: MTLCommandBuffer, _ u: Uniforms, into c: RayCache, rows: Range<Int>) -> MTLBuffer {
+    /// half: 0, or (the hot flow's) 1 + which half of a checkerboard of pixels to trace, the others kept as they are
+    @discardableResult func trace(_ cb: MTLCommandBuffer, _ u: Uniforms, into c: RayCache, rows: Range<Int>, half: Int = 0) -> MTLBuffer {
         var u = u
-        u.size = SIMD4(UInt32(c.w), UInt32(c.h), UInt32(rows.lowerBound), 0)
+        u.size = SIMD4(UInt32(c.w), UInt32(c.h), UInt32(rows.lowerBound), UInt32(half))
 
         if rows.lowerBound == 0 {
             let b = cb.makeBlitCommandEncoder()!
@@ -873,7 +941,7 @@ final class Renderer {
         var room = c.room
         let e = cb.makeComputeCommandEncoder()!
 
-        e.setComputePipelineState(stage[settings.hot ? "traceHot" : "traceRays"]!)
+        e.setComputePipelineState(stage[settings.hot ? radioGas == nil ? "traceHot" : "traceGas" : "traceRays"]!)
 
         // (the 3-D gas's maps: read only with DEEP)
         e.setTexture(deepOrBlank, index: 6)
@@ -898,7 +966,14 @@ final class Renderer {
         e.setTexture(flow.now, index: 3)
         e.setBytes(&fp, length: MemoryLayout<FlowParams>.stride, index: 8)
         e.setBuffer(flowRows, offset: 0, index: 9)
-        e.dispatchThreads(MTLSize(width: c.w, height: rows.count, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+
+        if settings.hot, var g = radioGas {
+            e.setTexture(g.views[0], index: 1)
+            e.setTexture(g.views[1], index: 2)
+            e.setBytes(&g.how, length: MemoryLayout<GRMHD.Shown>.stride, index: 8)
+        }
+
+        e.dispatchThreads(MTLSize(width: half > 0 ? (c.w + 1) / 2 : c.w, height: rows.count, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
         e.endEncoding()
 
         let wanted = dev.makeBuffer(length: 4, options: .storageModeShared)!
@@ -1045,36 +1120,52 @@ final class Renderer {
         return beam
     }
 
-    /// The ring in that picture, as the EHT measures it, lengths in M: fitted off the main thread, one at a time, at most twice a second
-    private(set) var ring: Sources.RingFit?
+    /// The ring in that picture, as the EHT measures it, lengths in M: fitted off the main thread, one at a time, two seconds apart (each takes some tenths of one)
+    private(set) var ring: Crescent.Fit?
     private var fitting = false, fitted = 0.0
-    private var fitDue: Bool { !isWallpaper && !fitting && ProcessInfo.processInfo.systemUptime - fitted > 0.5 }   // (the wallpaper shows no readouts)
+    private var fitDue: Bool { !isWallpaper && !fitting && ProcessInfo.processInfo.systemUptime - fitted > 2 }   // (the wallpaper shows no readouts)
 
     func noteRing(_ s: Spread) {
         guard fitDue else { return }
 
         fitting = true
-        fitted = ProcessInfo.processInfo.systemUptime
+
+        let beam = settings.beam
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let f = Renderer.fitRing(s)
+            let f = Renderer.fitRing(s, beam: beam)
 
             DispatchQueue.main.async {
                 self?.fitting = false
+                self?.fitted = ProcessInfo.processInfo.systemUptime
                 self?.ring = f
             }
         }
     }
 
-    static func fitRing(_ s: Spread) -> Sources.RingFit? {
-        let p = s.map.contents().bindMemory(to: Float.self, capacity: s.w * s.h)
-        let up = (0..<s.h).reversed().flatMap { y in UnsafeBufferPointer(start: p + y * s.w, count: s.w) }   // (fitRing's y runs up)
-        guard var f = Sources.fitRing(up, width: s.w, height: s.h) else { return nil }
+    /// The crescent, looked for where the light is and at about the size of a hole's shadow (2√27 M), or nil if there is none to speak of
+    static func fitRing(_ s: Spread, beam: Double) -> Crescent.Fit? {
+        let p = s.map.contents().bindMemory(to: Float.self, capacity: s.w * s.h), shadow = 2 * 27.0.squareRoot(), n = min(s.w, s.h, Int(3.2 * shadow / s.cell))
+        guard n > 8, beam < shadow else { return nil }
 
-        f.cx = (f.cx + 0.5 - 0.5 * Double(s.w)) * s.cell   // (from the middle of the picture)
-        f.cy = (f.cy + 0.5 - 0.5 * Double(s.h)) * s.cell
-        f.diameter *= s.cell
-        f.width *= s.cell
+        var top: Float = 0, x = 0.0, y = 0.0, sum = 0.0
+        for i in 0..<s.w * s.h where p[i].isFinite { top = max(top, p[i]) }
+
+        for j in 0..<s.h { for i in 0..<s.w where p[j * s.w + i] > 0.3 * top {
+            let v = Double(p[j * s.w + i])
+            x += v * Double(i)
+            y += v * Double(j)
+            sum += v
+        } }
+
+        guard sum > 0 else { return nil }
+
+        let x0 = min(max(Int(x / sum) - n / 2, 0), s.w - n), y0 = min(max(Int(y / sum) - n / 2, 0), s.h - n)
+        var square = [Double]()
+
+        for j in (y0..<y0 + n).reversed() { for i in x0..<x0 + n { square.append(Double(p[j * s.w + i])) } }   // (y up)
+
+        guard let f = Crescent.fit(square, width: n, pixel: s.cell, beam: beam, guess: shadow), f.residual < 0.06, f.diameter > 0.5 * shadow, f.diameter < 2 * shadow else { return nil }
         return f
     }
 
@@ -1208,6 +1299,13 @@ final class Renderer {
         hdr = nil
         fresh = nil
         back = nil
+        radio = nil
+        radioGas = nil
+        radioFor = nil
+        releaseMaps()
+    }
+
+    private func releaseMaps() {
         gas = Renderer.gasTexture(dev, (8, 8, 8), mips: 1)
         light = gas
         baked = ([], nil)

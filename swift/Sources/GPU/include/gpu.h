@@ -57,6 +57,7 @@ void gpu_mipmaps(GpuCommands *, GpuTexture *);                              // a
 void gpu_volume_levels(GpuCommands *, GpuTexture *, GpuPipeline *halve);    // a writable volume's, by the kernel halveVolume
 /// target NULL: the window's picture
 void gpu_present_pass(GpuCommands *, GpuPipeline *, const GpuBound *, GpuTexture *target);
+void gpu_clear_pass(GpuCommands *, GpuTexture *target, float r, float g, float b, float a);   // (a pass that draws nothing: cleared, as Metal's are)
 
 bool gpu_submit(GpuCommands *);
 /// Waits until they are done. Their time on the GPU, in seconds by its own clock

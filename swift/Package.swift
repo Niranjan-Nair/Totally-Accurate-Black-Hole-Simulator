@@ -14,7 +14,7 @@ let windows = false, vulkan = ProcessInfo.processInfo.environment["BH_VULKAN"] !
 
 // Apple's simd module is part of macOS. Elsewhere Sources/simd has what the code uses of it
 let simd: [Target.Dependency] = windows ? ["simd"] : []
-let resources: [Resource] = vulkan ? [.copy("Resources/Vulkan")] : [.copy("Resources/Shaders"), .copy("Resources/Gas3D")]
+let resources: [Resource] = (vulkan ? [.copy("Resources/Vulkan")] : [.copy("Resources/Shaders"), .copy("Resources/Gas3D")]) + [.copy("Resources/GasGR")]   // (GasGR: its states for both, its Metal code for macOS)
 let others = vulkan ? ["App", "Resources/Shaders", "Resources/Gas3D"] : ["Windows", "Resources/Vulkan"]   // (the other system's)
 
 var targets: [Target] = [

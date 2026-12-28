@@ -14,6 +14,7 @@ struct Grid { uint3 size; };
 [[vk::binding(34, 0)]] SamplerState linear_repeat_clamp;           // s repeats, t (and r) clamp to the edge
 [[vk::binding(35, 0)]] SamplerState linear_clamp_repeat;           // t repeats, s (and r) clamp to the edge
 [[vk::binding(36, 0)]] SamplerState linear_clamp;
+[[vk::binding(37, 0)]] SamplerState linear_clamp_clamp_repeat;     // s and t clamp to the edge, r repeats (the simulated gas: r, θ, φ)
 
 float fract(float x) { return frac(x); }
 float2 fract(float2 x) { return frac(x); }
@@ -45,6 +46,7 @@ float as_float(half2 v) { return asfloat(uint(asuint16(v.x)) | uint(asuint16(v.y
 half2 as_half2(float x) { uint u = asuint(x); return half2(asfloat16(uint16_t(u & 0xffffu)), asfloat16(uint16_t(u >> 16))); }
 ushort as_ushort(half x) { return asuint16(x); }
 half as_half(ushort x) { return asfloat16(x); }
+typealias packed_float3 = float3;   // (12 bytes in a buffer too, with the scalar layout the kernels are compiled with)
 
 // Metal's matrices: made of columns, and M v is the matrix times a column
 struct Mat3 {

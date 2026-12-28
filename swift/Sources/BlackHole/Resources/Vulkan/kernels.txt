@@ -11,6 +11,7 @@ bakeGasCol bakeGasCol 8x8x1 1:s 3:u 4:s 16:t3 17:w3 18:t2 19:t2 20:t2 21:t2
 bakeLight16 bakeLight 16x4x1 1:s 16:t3 17:w3 18:t2
 bakeLight12 bakeLight 12x5x1 1:s 16:t3 17:w3 18:t2
 bakeLight8 bakeLight 8x8x1 1:s 16:t3 17:w3 18:t2
+traceGas traceGas 8x8x1 0:u 1:s 2:s 8:u 17:t3 18:t3
 traceRays traceRays 8x8x1 0:u 1:s 2:s 3:s 4:s 5:s 6:s 7:s 16:t3 17:t3 18:t3 22:t2 24:t2
 traceHot traceHot 8x8x1 0:u 1:s 2:s 8:u 9:s 17:t3 19:t2 22:t2 23:t2
 reduce reduce 8x8x1 0:s 1:u 16:t2 17:w2
@@ -34,5 +35,20 @@ discMap discMap 8x8x1 0:u 1:s 4:s 16:w2 17:w2
 discStep discStep 8x8x4 0:u 1:s 2:s 3:s
 discRate discRate 8x8x4 0:u 1:s 4:s
 discShift discShift 8x8x4 0:u 1:s 3:s
+grFlux1 grFlux1 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u
+grFlux2 grFlux2 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u
+grFlux3 grFlux3 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u
+grEdges grEdges 8x8x4 1:s 2:s 5:u 6:s 7:s 8:s
+grUpdate grUpdate 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u 6:s 7:s 8:s 9:s
+grRing grRing 8x8x4 0:s 1:s 5:u
+grRingPhi grRingPhi 8x8x4 0:s 1:s 5:u
+grRecover grRecover 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u 6:s
+grRate grRate 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u
+grSave grSave 8x8x4 0:s 1:s 2:s 5:u 6:u
+grPut grPut 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u 6:u 7:s 8:s
+grTally grTally 8x8x1 0:s 1:s 2:s 5:u 6:u
+grMend grMend 8x8x1 0:s 1:s 5:u 6:u
+grConserve grConserve 8x8x4 0:s 1:s 3:s 4:s 5:u
+grShow grShow 8x8x4 0:s 1:s 2:s 3:s 4:s 5:u 16:w3 17:w3
 halveVolume halveVolume 8x8x4 16:t3 17:w3
 constants A BETA0 BHI BIG BLO BRX BRY BRZ BTX BTY BTZ BVX BVY BVZ CORONA DEEP EI FARADAY FLARE FLOW GLARE GMAX HFLOOR HJ HOT HOTCOUNT HOTH HOTOUT HOTRMAX HOTRMIN HOTSTEP HPEAK HPROF HR HTURB JET JETON JETX JETY JETZ JZ0 JZ1 LI LINES LNB0 LNCA LNCJ LNJ0 MAGNET MDOT NE0 NOHOT NSTEP NU OMF OMH PITCH POL Q2 RESC RG RH RHIGH RIM RIN RJET RLOW ROUT RTR SHEATHW SHEATHZ SIGCUT SIGMA SKY SMALL SPOT SPOTR SRX SRY SRZ STALESIGN STEPMAX STX STY STZ SVX SVY SVZ SWELL TAU TAUP TBREF TPEAK VERT WISP ZONE VAR0 VAR1 VAR2 VAR3 VAR4 VAR5 VAR6 VAR7 FVAR0 FVAR1 FVAR2 FVAR3 FVAR4 FVAR5 FVAR6 FVAR7

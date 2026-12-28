@@ -86,6 +86,7 @@ private func printPresets() -> Never {
     var all = Sources.all.map { ($0.name, Settings().preset($0).0) }
 
     all.append(("3C 273", Settings().quasar3C273().0))
+    all.append(("J0529−4351", Settings().quasarJ0529().0))
     all.append(("Template quasar", Settings().quasarTemplate().0))
     all.append(("Gargantua", Settings().gargantua().0))
 
@@ -112,6 +113,31 @@ private func runGasModelCheckIfAsked() {
 
     if arguments.contains("--mriticks") {
         MHDDisc.ticks(dev: systemGPU())
+        exit(0)
+    }
+
+    if arguments.contains("--grtest") {
+        GRMHDTests.run()
+        exit(0)
+    }
+
+    if let path = option("--grpack"), let to = option("--to"), let g = GRMHD.load(URL(fileURLWithPath: path), dev: MTLCreateSystemDefaultDevice()!) {   // a saved gas, packed to ship
+        try? g.packed().write(to: URL(fileURLWithPath: to))
+        exit(0)
+    }
+
+    if let path = option("--grpackcheck") {
+        GRMHDTests.packing(path)
+        exit(0)
+    }
+
+    if let path = option("--grgrain") {
+        GRMHDTests.grain(path)
+        exit(0)
+    }
+
+    if let path = option("--grrun") {
+        GRMHDTests.long(path)
         exit(0)
     }
 

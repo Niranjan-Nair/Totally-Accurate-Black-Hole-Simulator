@@ -31,8 +31,18 @@ func applyCommandLineSettings() -> StartView {
         start.preset = f
 
         // (to fit them)
-        if let v = option("--ne0").flatMap(Double.init) { settings.ne0 = v }
-        if let v = option("--rhigh").flatMap(Double.init) { settings.rHigh = v }
+        if let v = option("--ne0").flatMap(Double.init) {
+            settings.ne0 = v
+            settings.simNe0 = v
+        }
+
+        if let v = option("--spin").flatMap(Double.init) { settings.spin = v }
+        if let v = option("--rhigh").flatMap(Double.init) {
+            settings.rHigh = v
+            settings.simRHigh = v
+        }
+
+        if let v = option("--rlow").flatMap(Double.init) { settings.simRLow = v }
         if let v = option("--beta0").flatMap(Double.init) { settings.beta0 = v }
         if let v = option("--jet").flatMap(Double.init) { settings.jet = v }   // (the jet sheath's strength, over the preset's)
         if arguments.contains("--visible") { settings.hot = false }   // (the preset's hole in visible light, the radio view off)
@@ -40,6 +50,13 @@ func applyCommandLineSettings() -> StartView {
 
     if arguments.contains("--3c273") {
         let (l, f) = settings.quasar3C273()
+
+        settings = l
+        start.preset = f
+    }
+
+    if arguments.contains("--j0529") {
+        let (l, f) = settings.quasarJ0529()
 
         settings = l
         start.preset = f

@@ -3,7 +3,7 @@
 #
 #   scripts/regression.sh [BASE]     BASE: a commit, branch or tag (default: HEAD)
 #
-# The base is built in a temporary git worktree, the working tree as it is. Each build renders the same 25 cases (presets, the
+# The base is built in a temporary git worktree, the working tree as it is. Each build renders the same 27 cases (presets, the
 # radio view and its measurements, falls, apples, the gas checks, file export and import); pictures must be identical, and so must
 # every printed line except timings. Rendering is deterministic, so any difference is a real change: in the picture, the physics or
 # the numbers. A refactor must pass this; a change meant to alter the picture should alter only what it means to.
@@ -57,6 +57,7 @@ render() {   # render BINARY OUTDIR
   run --render @.png $S --quiet --vortices 20 --track 10 --evolve 40
   run --render @.png --size 300x200 --ss 1 --apple 10 --alltiles
   run --render @.png $S --preset "Sgr A*" --beam 20 --beamcheck --look '{"pol":true}'
+  run --render @.png $S --preset "M87*" --radiogas Sources/BlackHole/Resources/GasGR/states/0.5.bhgas --fitflux 0.5 --polstats
   rm -rf "$H"
 }
 echo "Rendering with $BASE…"; render "$WORK/base/$PKG/.build/release/BlackHole" "$WORK/before"

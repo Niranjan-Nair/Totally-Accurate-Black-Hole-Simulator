@@ -74,3 +74,26 @@ disc (app), the wallpaper's look (wall), the default look (def) and a strongly s
   No new textures or buffers.
 - Of the 23 ms more at 13 M, the finer layers' reads were 15, the even temperature's density read 5. Layers that would change the
   density by under 2% rms aren't read (−3%; the picture changes by a tenth of its own sampling noise).
+
+## The radio view, traced by halves (2026-12-18)
+- With the view and the look held, the hot flow's rays are traced for half the pixels a frame, a checkerboard, the other half the
+  next (`pixelOf`, `Uniforms.size.w`); any change traces them all. None is older than a frame (~0.03 M of the gas's time).
+- Two halves against one whole trace: the same picture to the byte, odd sizes too, simulated and formulas' gas; one half leaves the other
+  half's pixels as they were. Stills trace whole: regression 27 of 27 the same.
+- Live, the user's window, M87* simulated: 565 → 784 px wide at 30 fps (650 before the chessboard and sheet fixes).
+
+## The radio view's polarisation constant and θ lookup (2026-12-18)
+- `kappaWP` takes both vectors to Boyer–Lindquist components through one linear map worked out once from x (it took each across
+  separately, with an acos, then the sine and cosine of that). The simulated gas's θ lookup does its first Newton round from cos θ
+  and sin θ, without a sincos: the same three rounds.
+- Radio wallpaper (M87*, simulated, 1800 × 1170): trace 109.6 → 94.7 ms (−14%). Pictures the same to rounding (≤ 0.003% of values).
+- Tried and dropped: the jets' light out of line (Quasar 155 → 170 ms); thread caps on traceRays, 448 to 640 (all slower).
+
+## A node's light carried to the next bit of path (2026-12-18)
+- `lightBit` keeps the light at its far end when that is a node, and the next bit starts from it unless a sample has come between
+  (which changes the heating). The same light but for rounding.
+- Shading the same speed (±1%): the bb calls saved are paid back in registers. Tracing 8–10% faster on Above and Below (51.4 → 47.1,
+  62.3 → 56.4 ms, three runs each), 2.5% on Quasar: the overflow's lighting (lightNow, out of line) is smaller, and the trace kernel
+  around it is compiled better. A layout effect, measured, not designed: recheck it after changes to march.
+- Looked at and left: the eddies' field is already 8-bit and read once a sample (stochastic filtering): half of shading, at its floor
+  without changing the method. Shading is deterministic, so there is no noise for adaptive sampling to aim at.

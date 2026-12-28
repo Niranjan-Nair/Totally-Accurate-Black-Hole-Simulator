@@ -12,6 +12,7 @@ final class Still {
     private let windTest = arguments.contains("--windtest")
     private var camera = Cam(), uniforms = Uniforms()
     private var cache: RayCache!, target: MTLTexture!
+    private var radioGasMid = 0.0   // a loaded simulated gas's density in the midplane at 5 M
     private var traceMs = 1e9, shadeMs = 1e9, bakeMs = 1e9
 
     init(path: String, start: StartView) {
@@ -38,12 +39,15 @@ final class Still {
 
         applyGasOptions()
         startDeepGas()
+        loadRadioGas()
         evolveGas()
         dropApples()
         draw()
+        fitRadioGas()
         printLightCurve()
         printFlowStatistics()
         printStepRates()
+        benchmarkRadioGas()
         benchmarkShading()
         printRadioFlux()
         printHotFlowSpectrum()
@@ -170,6 +174,57 @@ final class Still {
             renderer.deep = disc
             print(String(format: "3-D gas: %.0f orbits at r = 10 in %.1f s", orbits, Date().timeIntervalSince(t0)))
         }
+    }
+
+    /// --radiogas FILE: the radio view through a saved simulated gas (GRMHD); --gasdensity: g cm⁻³ per unit of its density
+    /// A saved wallpaper (--wall, --wallid) that has its gas simulated: as it starts out in the window
+    private func loadRadioGas() {
+        guard let f = option("--radiogas") else {
+            if start.wallpaper != nil, renderer.simulatesRadio, let g = RadioGas(dev: renderer.dev, spin: settings.spin, charge: settings.charge) {
+                let cb = renderer.queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
+
+                g.show(e)
+                e.endEncoding()
+                cb.commit()
+                renderer.radioGas = (g.views, g.how(ne0: settings.simNe0, rHigh: settings.simRHigh, rLow: settings.simRLow))
+            }
+            return
+        }
+        guard settings.hot else { return }
+        guard let g = f == "formulas" ? GRMHD.formulas(renderer.dev, settings) : GRMHD.load(URL(fileURLWithPath: f), dev: renderer.dev) else { fail("can't read the gas in \(f)") }
+
+        guard abs(g.a - settings.spin) < 2e-3, abs(g.q - settings.charge) < 2e-3 else { fail("the gas in \(f) is round a hole of spin \(g.a), not \(settings.spin): say --spin \(g.a)") }
+
+        var how = g.shown
+        how.density = Float(number("--gasdensity", 1e-17))
+        how.polarity = Float(number("--gaspolarity", 1))
+        how.rHigh = Float(f == "formulas" ? settings.rHigh : settings.simRHigh)
+        how.rLow = Float(f == "formulas" ? 1 : settings.simRLow)
+        how.step = Float(number("--gasstep", 0.022))
+        how.rMax = Float(number("--gasrmax", 40))
+
+        let views = g.makeViews(), cb = renderer.queue.makeCommandBuffer()!, e = cb.makeComputeCommandEncoder()!
+
+        g.show(e, from: g.prim, to: g.prim, 1, into: views)
+        e.endEncoding()
+        cb.commit()
+        renderer.radioGas = (views, how)
+        radioGasMid = g.midDensity(5)
+    }
+
+    /// --fitflux JY: the simulated gas's density that gives this flux. The gas's own equations don't fix it: the EHT sets it the same way
+    private func fitRadioGas() {
+        let want = number("--fitflux", 0)
+        guard want > 0, renderer.radioGas != nil else { return }
+
+        for _ in 0..<12 {
+            guard let f = radioFlux(), f.jy > 0, abs(f.jy / want - 1) > 0.005 else { break }
+
+            renderer.radioGas!.how.density *= Float(min(max(pow(want / f.jy, 0.6), 0.1), 10))
+            draw()
+        }
+        // (as the app has it: the electrons at 1 M, by n ∝ r^−1.1 from the gas's midplane at 5 M)
+        print(String(format: "gas density %.4g g cm⁻³ a unit: simulated n_e0 %.4g", renderer.radioGas!.how.density, Double(renderer.radioGas!.how.density) / Synchrotron.mp * radioGasMid * pow(5, 1.1)))
     }
 
     /// --evolve M: how long the gas has flowed before the picture (12 M by default, enough to stir it up), in GPU-sized chunks
@@ -623,9 +678,50 @@ final class Still {
         print(String(format: "shadebench: median %.2f ms  (quartiles %.2f–%.2f, min %.2f) over %d frames", ts[n / 2], ts[n / 4], ts[3 * n / 4], ts[0], n))
     }
 
+    /// --radiobench N: N frames of the radio view with its gas simulated, as the window draws them (Viewport.draw), at most 30 a second: what each
+    /// takes, and how fast the gas goes
+    private func benchmarkRadioGas() {
+        guard let n = option("--radiobench").flatMap(Int.init), renderer.simulatesRadio else { return }
+
+        let p = MTLRenderPassDescriptor()
+
+        p.colorAttachments[0].texture = target
+        p.colorAttachments[0].loadAction = .dontCare
+        p.colorAttachments[0].storeAction = .store
+
+        var ts: [Double] = [], walls: [Double] = [], from = (t: 0.0, at: Date())
+
+        for i in 0..<(n + 60) {   // (the first 60 get it going)
+            let start = Date(), cb = renderer.queue.makeCommandBuffer()!
+
+            renderer.runRadioGas(cb, speed: 1e9)
+            _ = renderer.trace(cb, uniforms, into: cache, rows: 0..<height)
+            _ = renderer.shade(cb, uniforms, cache, canvas: (width, height), samples: 8, newSky: true, to: p)
+            cb.commit()
+            cb.waitUntilCompleted()
+
+            let wall = Date().timeIntervalSince(start)
+            RunLoop.main.run(until: start.addingTimeInterval(max(1.0 / 30, wall + 1e-4)))   // (the gas's steps are taken note of on the main thread)
+
+            if i == 59 { from = (renderer.radio?.sim.t ?? 0, Date()) }
+            if i >= 60 {
+                ts.append((cb.gpuEndTime - cb.gpuStartTime) * 1e3)
+                walls.append(wall * 1e3)
+            }
+        }
+
+        guard let g = renderer.radio else { return print("radiobench: no gas for this hole") }
+
+        let took = Date().timeIntervalSince(from.at)
+        ts.sort()
+        walls.sort()
+        print(String(format: "radiobench: %d × %d: %.1f frames a second, each busy %.1f ms (9 in 10 under %.1f), trace and shade %.1f ms (median; 9 in 10 under %.1f); gas %.2f M/s simulated, %.2f shown",
+                     width, height, Double(n) / took, walls[n / 2], walls[n * 9 / 10], ts[n / 2], ts[n * 9 / 10], (g.sim.t - from.t) / took, g.rate))
+    }
+
     /// --flux (the radio view of a --preset): the picture's total flux, S = Σ (2kν²/c²) T_b dΩ (T_b as the EHT defines it, Rayleigh–Jeans), at the source's distance
-    private func printRadioFlux() {
-        guard arguments.contains("--flux"), settings.hot, let n = option("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr else { return }
+    private func radioFlux() -> (jy: Double, peak: Double, src: Sources.Source)? {
+        guard settings.hot, let n = option("--preset"), let src = Sources.all.first(where: { $0.name == n }), let h = renderer.hdr else { return nil }
 
         let px = pixels(of: h)
         var tb = 0.0, peak = 0.0
@@ -642,6 +738,11 @@ final class Still {
         let tg = Sources.thetaGUas(massSuns: src.mass.v, distancePc: src.distance.v) * 4.848_136_8e-12   // rad per M
         let pix = settings.fov * Double.pi / 180 * camera.dist / Double(h.width) * tg                       // rad per pixel, at the source
         let jy = 2 * 1.380_649e-16 * settings.nu * settings.nu / (2.997_924_58e10 * 2.997_924_58e10) * tb * 1e9 * pix * pix / 1e-23
+        return (jy, peak, src)
+    }
+
+    private func printRadioFlux() {
+        guard arguments.contains("--flux"), let (jy, peak, src) = radioFlux() else { return }
 
         print(String(format: "flux at %.0f GHz: %.3g Jy  (peak T_b %.3g×10⁹ K, n_e0 %.3g, R_high %.0f)", settings.nu / 1e9, jy, peak, settings.ne0, settings.rHigh))
 
@@ -824,8 +925,9 @@ final class Still {
                 }
             } }
 
-            // the diameter from the image itself (the photon ring and the emission at it), and the central dip at 20 µas: its depth as
-            // f_c, the 20 µas image's brightness at the centre over that at the ring's radius (EHT 2019 Paper VI: M87* f_c < 0.1)
+            // the diameter from the image itself (the photon ring and the emission at it), and how bright the middle is: by the EHT's
+            // fit of a crescent (f_c: M87* < 0.1, 2019 Paper VI), and straight from the 20 µas image, at its centre over at the ring's
+            // radius. The second isn't f_c: the beam alone fills a black hole in a thin ring to 0.47 at 37.5 µas, 0.29 at 42
             var rawS = [Double](repeating: 0, count: nb)
 
             for y in 0..<hh {
@@ -838,7 +940,17 @@ final class Still {
             let rawP = (0..<nb).map { cnt[$0] > 0 ? rawS[$0] / cnt[$0] : 0 }, kr = (4..<nb).max { rawP[$0] < rawP[$1] }!
             let blurP = (0..<nb).map { cnt[$0] > 0 ? sum[$0] / cnt[$0] : 0 }, fc = blurP[0...3].reduce(0, +) / 4 / max(blurP[kr], 1e-30)
 
-            print(String(format: "ring: diameter %.1f µas (where the image, averaged round the hole, peaks); central dip at 20 µas f_c = %.2f (EHT M87*: 42 ± 3 µas, f_c < 0.1; Sgr A*: 51.8 ± 2.3 µas)", 2 * (Double(kr) + 0.5) * 0.5, fc))
+            let across = 2 * (Double(kr) + 0.5) * 0.5
+            print(String(format: "ring: diameter %.1f µas (where the image, averaged round the hole, peaks); middle at 20 µas, as blurred, %.2f of the ring (EHT M87*: 42 ± 3 µas; Sgr A*: 51.8 ± 2.3 µas)", across, fc))
+
+            let side = min(w, hh), x0 = (w - side) / 2, y0 = (hh - side) / 2
+            var square = [Double]()
+
+            for y in (y0..<y0 + side).reversed() { square += bI[(y * w + x0)..<(y * w + x0 + side)] }
+
+            if let c = Crescent.fit(square, width: side, pixel: pixUas, beam: 20, guess: across) {
+                print(String(format: "crescent: diameter %.1f µas, width %.2f of it, middle f_c = %.2f, off the 20 µas image by %.1f%% of its peak (EHT M87*: 43 µas, < 0.5, < 0.1)", c.diameter, c.width, c.floor, 100 * c.residual))
+            } else { print("crescent: none to fit") }
 
             let prof = blurP, k = prof.indices.max { prof[$0] < prof[$1] }!
             var rp = (Double(k) + 0.5) * 0.5   // (refined by a parabola through the peak and its neighbours)
@@ -871,11 +983,11 @@ final class Still {
     private func measureBeam() {
         guard let s = renderer.spread, let h = renderer.hdr else { return }
 
-        let start = DispatchTime.now().uptimeNanoseconds, fit = Renderer.fitRing(s), ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+        let start = DispatchTime.now().uptimeNanoseconds, fit = Renderer.fitRing(s, beam: settings.beam), ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
 
         if let f = fit {
             let real = radioSource(), k = real?.uas ?? 1, unit = real == nil ? "M" : "µas"
-            print(String(format: "ring at a beam of %.1f %@: diameter %.1f (as blurred: %.1f), width %.1f, asymmetry %.2f, brightest %.0f° left of up", settings.beam * k, unit, Sources.unblurred(diameter: f.diameter, beam: settings.beam) * k, f.diameter * k, f.width * k, f.asymmetry, f.angle))
+            print(String(format: "ring at a beam of %.1f %@: diameter %.1f, width %.1f, middle f_c = %.2f, asymmetry %.2f, brightest %.0f° left of up", settings.beam * k, unit, f.diameter * k, f.width * f.diameter * k, f.floor, f.asymmetry, f.angle))
         } else { print("ring: none to fit") }
         guard arguments.contains("--beamcheck") else { return }
 

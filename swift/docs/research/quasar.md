@@ -1559,6 +1559,7 @@ agreement with Ricci et al. is not a test.
   net |m| 0.6%, ⟨|m|⟩ 1.3% at 20 µas, β₂ 0.003. The ring and dip now match; the polarisation is still far too low
   (EHT net 1–3.7%, ⟨|m|⟩ 5.7–10.7%, β₂ 0.04–0.07): the parametric field is toroidal, and step 40 found the EHT's pattern needs
   the strong vertical field of a MAD, which it lacks. β₀ = 2 already brings the dip back (f_c 0.46–0.49).
+- (Since then `--polstats` fits a crescent, whose f_c can be compared with the EHT's; the f_c in these notes are the blurred image's.)
 - **Correction.** I compared f_c with the EHT's "under 0.1". That was wrong: f_c here is the 20 µas-blurred image's centre
   over its value at the ring radius, and blurring alone fills an empty ring's centre. An infinitely thin, empty ring gives
   f_c = 0.29 at 42 µas (0.36 at 40, 0.22 at 44; checked numerically). So 0.29 is an empty centre, 0.57 was a filled one, and

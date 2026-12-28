@@ -170,10 +170,11 @@ public final class MTLBlitCommandEncoder {
 
 public enum MTLLoadAction { case clear, dontCare }
 public enum MTLStoreAction { case store }
+public struct MTLClearColor { public var red, green, blue, alpha: Double; public init(red: Double, green: Double, blue: Double, alpha: Double) { (self.red, self.green, self.blue, self.alpha) = (red, green, blue, alpha) } }
 
 public final class MTLRenderPassDescriptor {
     /// texture: nil for the window's own picture
-    public struct Attachment { public var texture: MTLTexture?, loadAction = MTLLoadAction.clear, storeAction = MTLStoreAction.store }
+    public struct Attachment { public var texture: MTLTexture?, loadAction = MTLLoadAction.clear, storeAction = MTLStoreAction.store, clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0) }
     public var colorAttachments = [Attachment()]
 
     public init() {}
@@ -182,12 +183,13 @@ public final class MTLRenderPassDescriptor {
 public enum MTLPrimitiveType { case triangle }
 
 public final class MTLRenderCommandEncoder {
-    private let commands: MTLCommandBuffer, target: MTLTexture?
-    private var bound = GpuBound(), state: MTLRenderPipelineState?
+    private let commands: MTLCommandBuffer, target: MTLTexture?, clear: MTLClearColor?
+    private var bound = GpuBound(), state: MTLRenderPipelineState?, drawn = false
 
     init(_ c: MTLCommandBuffer, _ d: MTLRenderPassDescriptor) {
         commands = c
         target = d.colorAttachments[0].texture
+        clear = d.colorAttachments[0].loadAction == .clear ? d.colorAttachments[0].clearColor : nil
         if let t = target { c.hold(t) } else { window_prepare(c.gpu) }
     }
 
@@ -203,8 +205,14 @@ public final class MTLRenderCommandEncoder {
     }
 
     public func setFragmentBytes(_ bytes: UnsafeRawPointer, length: Int, index: Int) { bound.set(bytes, length, at: index, commands.gpu) }
-    public func drawPrimitives(type: MTLPrimitiveType, vertexStart: Int, vertexCount: Int) { gpu_present_pass(commands.gpu, state!.gpu, &bound, target?.gpu) }
-    public func endEncoding() {}
+    public func drawPrimitives(type: MTLPrimitiveType, vertexStart: Int, vertexCount: Int) {
+        gpu_present_pass(commands.gpu, state!.gpu, &bound, target?.gpu)
+        drawn = true
+    }
+
+    public func endEncoding() {   // (nothing drawn: the target is cleared all the same)
+        if !drawn, let c = clear { gpu_clear_pass(commands.gpu, target?.gpu, Float(c.red), Float(c.green), Float(c.blue), Float(c.alpha)) }
+    }
 }
 
 extension GpuBound {
