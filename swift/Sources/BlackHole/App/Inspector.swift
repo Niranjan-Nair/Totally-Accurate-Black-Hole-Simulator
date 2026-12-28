@@ -218,7 +218,7 @@ struct InspectorView: View {
 
             if fed {
                 row("Gas supply", \.supply, 1e-9...100, log: true, "Mass reaching the hole, in Suns a year. Accretion physics sets the rest: brightness, temperature, thin disc or hot flow") { sci($0, 2) + " M☉/yr" }
-                row("Magnetic flux", \.flux, 0...50, "Field the infalling gas carries, as φ = Φ/√(Ṁ r_g² c). A thick, hot flow brings all of it onto the hole, a thin disc only about H/R of it (Lubow, Papaloizou & Pringle 1994); with spin, what reaches the hole powers jets (Blandford–Znajek), up to 47, all a hole can hold") { $0 < 0.5 ? "None" : String(format: "φ = %.0f", $0) }
+                row("Magnetic flux", \.flux, 0...50, "Field the infalling gas carries, as φ = Φ/√(Ṁ r_g² c). A thick, hot flow brings all of it onto the hole, a thin disc only about H/R of it (Lubow, Papaloizou & Pringle 1994); with spin, what reaches the hole powers jets (Blandford–Znajek), up to 47, all a hole can hold") { $0 < 0.05 ? "None" : String(format: $0 < 10 ? "φ = %.1f" : "φ = %.0f", $0) }   // (a hole fed hard needs little: φ² Ṁc² sets the jets)
             } else if !hot {
                 row("Brightness", \.light, 1e-6...1, log: true, scale: 100, "Percent of the most it could shine (the Eddington limit). Brighter is hotter and bluer") { sci($0 * 100, 2) + "%" }
             }
