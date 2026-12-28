@@ -128,7 +128,7 @@ final class Viewport: NSObject {
         }
 
         let cam = flight.camera()
-        var u = renderer.uniforms(cam, time: time, refWidth: view.points)
+        let u = renderer.uniforms(cam, time: time, refWidth: view.points)
         let fit = min(1, sqrt(pixels / Double(W * H))), FW = Int(Double(W) * fit), FH = Int(Double(H) * fit)
 
         // the wallpaper's camera holds still, so its quick live picture is only seen for a moment before the full one replaces it:
@@ -151,7 +151,6 @@ final class Viewport: NSObject {
             return
         }
 
-        u.stale.x = u.film.w - renderer.mapTime
         // The hot flow turns, and its hotspot orbits: its rays are traced again every frame. With the view and the look as they were, only half
         // of them are, a checkerboard of pixels, the other half each time: none is older than a frame, and a frame is a few hundredths of an M
         // of the gas's time (the light's whole way here, a thousand M, is already left out: "fast light"), over which it moves a small part of

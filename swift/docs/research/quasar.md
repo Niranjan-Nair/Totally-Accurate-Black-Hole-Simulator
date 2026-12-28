@@ -106,6 +106,10 @@ Iterations alternate between performance and features; each is pushed to the `ex
   0.55/255; corrected the wrong way 1.0/255.
 - App, quasar look (0.5 M☉/yr onto 10⁸ M☉), the user's prefs (detail 3, 11 ms budget), 2560 × 1600 window:
   still 30 fps at GPU 20.5 ms (27 ms without); turning every frame 30 fps at GPU 22–24 ms. Before iterations 6–10, still: 22–26 fps at 41–50 ms.
+- Undone (2026-12-28): on the default black hole at Best, the clouds near the hole jittered. Not everything in the map turns with the orbit:
+  the plunge's gas turns faster and falls in, the flow's patterns move at their own speeds, and the swelling turns zone by zone. Frames
+  from an old map then sit off their neighbours' mean (0.5 M frames, r < 0.3 of the half-width: 1.30/255, against 1.09 made afresh; 1.20
+  with the plunge off). The map is made afresh every frame again: 17 ms on the GPU at detail 2 (1800 × 1170), about 8.6 ms a frame more.
 - While turning, the app holds the live view at 640 × 400, because the user's 11 ms budget is below what the frame takes; with the
   default 28 ms it would spend the headroom on resolution.
 

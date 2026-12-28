@@ -46,7 +46,7 @@ render() {   # render BINARY OUTDIR
   run --render @.png $S --flowstats --rates --inflow --profile --evolve 60
   run --render @.png $S --windtest --flowstats --evolve 30
   run --render @.png $S --look '{"deep":true}' --deep 1
-  run --render @.png $S --preset "Cyg X-1" --gas 2 --stale 0.5
+  run --render @.png $S --preset "Cyg X-1" --gas 2
   run --render @.png $S --look '{"supply":2,"mass":1e9,"spin":0.95,"flux":40,"edge":200}'
   run --presets
   run --qsed
