@@ -1,4 +1,4 @@
-// The ready-made black holes: the measured ones (KerrPhysics Sources), 3C 273, a template quasar, and Gargantua.
+// The ready-made black holes: the measured ones (KerrPhysics Sources), 3C 273 and J0529−4351, a template quasar, and Gargantua.
 import Foundation
 import KerrPhysics
 
@@ -221,6 +221,39 @@ extension Settings {
         l = l.sane   // (the disc's thickness, opacity and edge, from the supply)
         l.flux = Settings.flux(forJetPower: 1.6e44, l)
         return (l.sane, Flight(dist: 3000, tilt: (90 - 12) * .pi / 180))   // (along our line of sight: the inner disc and its fall-off)
+    }
+
+    /// J0529−4351, the most luminous quasar known (Wolf et al. 2024, Nat. Astron. 8, 520), z = 3.98, as measured: the hole's mass from
+    /// GRAVITY+'s resolved broad-line region, log M = 8.90 (−0.13 +0.11), seen 33.3° (±3°) from its axis (GRAVITY+ Collaboration 2026,
+    /// A&A 706, A99, table 4). That mass is a twentieth of what scaling relations gave (1.7×10¹⁰), whose lines a fast outflow
+    /// broadens. Its light, log L_bol = 47.74–48.28 erg/s, is 6–19 L_Edd: fed far past its Eddington limit. The gas supply is the
+    /// paper's, Ṁ = L / (0.05 c²) at the middle of that range, 361 Suns a year (the efficiency of super-Eddington discs in
+    /// radiation-MHD simulations: Jiang et al. 2019). The physics here caps such a disc's light at L_Edd (1 + ln L₀/L_Edd), so it shines
+    /// at ~4–5 L_Edd, under the 6–19 measured. Spin is not measured: 0.9 assumed, as for 3C 273. Its radio loudness, R ≈ 14, suggests a
+    /// jet (the paper's § 5.4): 0.6 mJy at 1.4 GHz (RACS), spectral index −0.65 from 0.9 GHz, at D_L = 36.5 Gpc (Planck 2018) is
+    /// νL_ν = 7.6×10⁴¹ erg/s at 1.4 GHz in its own frame, which gives jets of ~1.2×10⁴⁵ erg/s by the radio–jet-power relation of
+    /// Cavagnolo et al. 2010 (P = 5.8×10⁴³ (L/10⁴⁰)^0.70; scattered by ~0.7 dex, and the radio may not all be the jets').
+    func quasarJ0529() -> (Settings, Flight) {
+        var l = self
+
+        l.mass = pow(10, 8.90)
+        l.spin = 0.9
+        l.charge = 0
+        l.fed = []
+        l.flux = 0
+        l.edge = 1000
+        l.profile = false
+        l.torque = Settings().torque
+        l.supply = pow(10, 48.01) / (0.05 * 2.997_924_58e10 * 2.997_924_58e10) / 1.989e33 * 3.156e7   // g/s → Suns a year
+        l.hot = false
+        l.fov = 60
+        l.roll = 0
+        l.fieldLines = false
+        l.deep = false
+        l.exposure = 0.5
+        l = l.sane   // (the disc's thickness, opacity and edge, from the supply)
+        l.flux = Settings.flux(forJetPower: 1.2e45, l)
+        return (l.sane, Flight(dist: 3000, tilt: (90 - 33.3) * .pi / 180))   // (along our line of sight)
     }
 
     /// The magnetic flux the gas must carry for the jets to have `power` erg/s (Blandford–Znajek, KerrPhysics Jet: P ∝ φ² below

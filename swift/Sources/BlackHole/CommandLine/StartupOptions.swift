@@ -55,6 +55,13 @@ func applyCommandLineSettings() -> StartView {
         start.preset = f
     }
 
+    if arguments.contains("--j0529") {
+        let (l, f) = settings.quasarJ0529()
+
+        settings = l
+        start.preset = f
+    }
+
     if arguments.contains("--quasar") {   // (the panel's template quasar)
         let (l, f) = settings.quasarTemplate()
 

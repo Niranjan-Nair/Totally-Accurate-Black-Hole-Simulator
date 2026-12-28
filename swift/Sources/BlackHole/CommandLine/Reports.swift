@@ -87,6 +87,7 @@ private func printPresets() -> Never {
     var all = Sources.all.map { ($0.name, Settings().preset($0).0) }
 
     all.append(("3C 273", Settings().quasar3C273().0))
+    all.append(("J0529−4351", Settings().quasarJ0529().0))
     all.append(("Template quasar", Settings().quasarTemplate().0))
     all.append(("Gargantua", Settings().gargantua().0))
 

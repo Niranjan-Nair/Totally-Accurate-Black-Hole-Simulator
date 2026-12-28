@@ -61,7 +61,7 @@ asks GitHub once a day for the latest version's number, which can be turned off 
   comparison with the Event Horizon Telescope.
 - **The sky**: 112,787 stars from the HYG catalogue and a Milky Way panorama, lensed and shifted.
 - **The viewer**: free flight near light speed, free fall through the horizon, a slingshot round the hole; time dilation and tides.
-- **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3 and 3C 273 as measured; a template quasar; Interstellar's Gargantua.
+- **Presets**: M87*, Sgr A*, Cyg X-1, GRS 1915+105, Gaia BH3, 3C 273 and J0529−4351 as measured; a template quasar; Interstellar's Gargantua.
 
 ## Using the app
 

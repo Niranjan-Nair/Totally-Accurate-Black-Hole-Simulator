@@ -11,7 +11,7 @@ These start from the default settings, not from the app's saved ones, and apply 
 |---|---|
 | `--look JSON` | settings by their names in `Settings/Settings.swift`, e.g. `'{"spin": 0.5, "edge": 30}'` |
 | `--preset NAME` | a measured black hole: `M87*`, `Sgr A*`, `Cyg X-1`, `GRS 1915+105`, `Gaia BH3`; with `--visible` (no radio view), `--ne0`, `--rhigh`, `--beta0`, `--jet` (the radio view's plasma, over the preset's) |
-| `--3c273`, `--quasar`, `--gargantua` | the inspector's other presets |
+| `--3c273`, `--j0529`, `--quasar`, `--gargantua` | the inspector's other presets |
 | `--open FILE` | a `.blackhole` file ([file-format.md](file-format.md)) |
 | `--beam B` | the radio view through a telescope's beam B µas wide (the EHT's is 20) for a preset's hole; in M for any other |
 | `--phi φ` | the magnetic flux the gas carries |
