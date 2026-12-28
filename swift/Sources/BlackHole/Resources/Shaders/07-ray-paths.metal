@@ -196,7 +196,7 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
     n.back = om * when;
     n.when = when;
 
-    float phi = atan2(x.y, x.x) + u.view.w - n.back, sw = swellAt(r, phi + STALESIGN * om * u.stale.x, swell);   // (the disc's own thickness here: swellAt; baked with the gas map, so as stale)
+    float phi = atan2(x.y, x.x) + u.view.w - n.back, sw = swellAt(r, phi, swell);   // (the disc's own thickness here: swellAt)
     float H = hr(r) * sw * r, z = x.z / H, az = abs(z), e = fall(az), whole = depth(r), up = whole * above(az, e);
     float3 g = gas(x, r, p, pt, rad);
 
@@ -224,7 +224,7 @@ static Node node(thread const Curve &c, float t, float pt, float fine, float pix
         // g = 1/(−p·u), for this motion over the mean orbit's, the same way worked out for both so that its approximations cancel.
         // Where the 3-D gas lies over the flow (DEEP, above), as much of it as of the flow's density is left (deepFactor).
         constexpr sampler smp(filter::linear, s_address::clamp_to_edge, t_address::repeat);
-        float2 e = swell.sample(smp, float2((log(r) - RLO) / RSPAN, (phi + STALESIGN * om * u.stale.x) / (2.0 * M_PI_F))).zw;
+        float2 e = swell.sample(smp, float2((log(r) - RLO) / RSPAN, phi / (2.0 * M_PI_F))).zw;
 
         if (DEEP > 0.0) {
             float R = 6.0 * r / RIN;
@@ -576,7 +576,6 @@ template <bool KEEP> static void march(thread const Pieces &ps, float pt, float 
                     float k = 0.25 * sqrt(WISP) / max(sqrt(most), 1e-3);   // (fray.x is √most, rms)
 
                     q += float3(0.5 * HR, 0.125 * HR * q.y, 0.065) * (fray.x * k);
-                    q.x += STALESIGN * kep(max(q.y, RIN)).x * u.stale.x;   // (a map made a frame ago: where the gas was then)
 
                     if (LINES > 0.0) {
                         float2 dm = densityMark(q.x, q.y, q.z, size, noise);

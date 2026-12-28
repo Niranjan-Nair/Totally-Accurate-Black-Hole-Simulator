@@ -36,7 +36,6 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--deep N` | with `"deep": true`: N orbits of the 3-D gas first |
 | `--apple M[,M…]` | apples let go M ago; `--applefrom dist,tilt,φ` from elsewhere; `--alltiles` searches every pixel for them |
 | `--samples N` | samples along each ray (default 20) |
-| `--stale M` | the gas map made M earlier, as the app's every-other-frame maps are |
 | `--ref W` | the width the turbulence's detail is scaled for (default the PNG's) |
 
 ### Measurements a still can print
@@ -61,7 +60,7 @@ These start from the default settings, not from the app's saved ones, and apply 
 | `--vortices M`, `--track M`, `--modes r` | an eddy census every M; eddies followed; azimuthal modes at r |
 | `--quiet`, `--bump amp,r0,w` | no stirring, only noise at the start; a ring of extra density |
 | `--slingpath s` | where the slingshot goes (`--fps N` steps a second), and stops |
-| `--flowbench`, `--boundstep`, `--untiled`, `--nobc4`, `--nocolumns`, `--noreuse` | timing, and the slower alternatives of a few GPU stages, to compare with |
+| `--flowbench`, `--boundstep`, `--untiled`, `--nobc4`, `--nocolumns` | timing, and the slower alternatives of a few GPU stages, to compare with |
 
 `--ringcheck` wants the hot flow cut down to a ring, with nothing that the published model leaves out (`--tilt` is from the disc's plane: 1.2217 is 20° from the axis):
 

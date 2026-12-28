@@ -280,10 +280,6 @@ final class Renderer {
     }
 
     static var tiled = true
-    static var staleSign = Double(Env.string("BH_STALESIGN") ?? "-1") ?? 1
-    static var reuse = !CommandLine.arguments.contains("--noreuse")
-    private var reused = false, bakedShape: [UInt8] = []
-    private(set) var mapTime: Float = 0
     static var columns = !CommandLine.arguments.contains("--nocolumns")   // bakeGasCol: a thread a column of the gas map
     static let verbose = Env.isSet("BH_STATS")
     static let fpsLog = Env.isSet("BH_FPSLOG")
@@ -511,7 +507,7 @@ final class Renderer {
         let Pr = settings.supply > 0 && settings.hot ? Jet.power(supply: settings.supply, a: settings.spin, q: settings.charge, flux: settings.holeFlux) : 0
         let radio = Jet.radioScales(power: Pr, rH: d.RH, omegaF: Jet.fieldOmega(a: settings.spin, q: settings.charge), mSun: settings.mass)
         let jet = P > 0 ? Jet.intensityScale(power: P, rH: d.RH, omegaF: Jet.fieldOmega(a: settings.spin, q: settings.charge), mSun: settings.mass) * d.perInverseLambda : D3()
-        var k: [String: Double] = ["A": settings.spin, "Q2": settings.charge * settings.charge, "ROUT": settings.edge, "TAU": settings.depth, "HR": settings.height, "STALESIGN": Renderer.staleSign, "HPROF": d.state?.thinDisc == true || (settings.supply == 0 && settings.profile) ? 1 : 0, "HJ": settings.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: settings.spin, q: settings.charge, cap: 10) } ?? settings.height, "SIGMA": settings.contrast, "ZONE": zone,
+        var k: [String: Double] = ["A": settings.spin, "Q2": settings.charge * settings.charge, "ROUT": settings.edge, "TAU": settings.depth, "HR": settings.height, "HPROF": d.state?.thinDisc == true || (settings.supply == 0 && settings.profile) ? 1 : 0, "HJ": settings.torque, "HFLOOR": 0.005, "HPEAK": d.state.map { Accretion.thickness($0, a: settings.spin, q: settings.charge, cap: 10) } ?? settings.height, "SIGMA": settings.contrast, "ZONE": zone,
             "BIG": 1.05 * (1 - settings.grain), "SMALL": 1.05 * settings.grain,
             "WISP": settings.fray, "FLOW": settings.flow, "SWELL": settings.swell, "RIM": settings.ragged, "GLARE": settings.glare, "FLARE": settings.flare, "CORONA": settings.supply > 0 ? Accretion.coronaHeating(eddington: settings.light) : 0.8 * settings.shadows, "SKY": settings.sky, "TAUP": Tuning.plungeOpacity, "RESC": max(Tuning.escapeRadius, 1.3 * settings.edge + 20),
             "RH": d.RH, "RIN": d.RIN, "RTR": d.RTR, "MDOT": d.MDOT, "EI": d.EI, "LI": d.LI, "TPEAK": d.TPEAK, "BLO": Disc.BLO, "BHI": Disc.BHI, "NSTEP": Tuning.stepPerDistance, "STEPMAX": Tuning.longestStep,
@@ -808,18 +804,8 @@ final class Renderer {
         same += withUnsafeBytes(of: (gas.width, gas.height, gas.depth)) { Array($0) }
         if same == baked.0 && baked.1 === stage["bakeGas"] { return }
 
-        // A big map, made every other frame: the gas turns with its orbit between, which the rays allow for (u.stale); what else changes
-        // in a frame, the clumps' slow growth and decay, is a fraction of a per cent of their lives
-        let shape = withUnsafeBytes(of: (gas.width, gas.height, gas.depth, settings)) { Array($0) }
-
-        if Renderer.reuse && gas.width >= 1024 && !reused && shape == bakedShape && abs(u.film.w - mapTime) < 2 {
-            reused = true
-            return
-        }
-
-        reused = false
-        bakedShape = shape
-        mapTime = u.film.w
+        // (made afresh every frame the gas moves, big maps too: made every other frame and turned by the orbit between, the clouds near the
+        // hole jittered, as the plunge, the flow's own patterns and the swelling don't move with the orbit)
         baked = (same, stage["bakeGas"])
 
         let e = cb.makeComputeCommandEncoder()!

@@ -338,16 +338,10 @@ final class Still {
         for pass in 0..<(arguments.contains("--bench") ? 12 : 2) {   // (the first pass meters the exposure)
             var t = 0.0
 
-            do {   // --stale M: the gas map made M of disc time earlier, as the app's every-other-frame maps are (to check the rays allow for it)
-                let cb = renderer.queue.makeCommandBuffer()!, st = number("--stale", 0)
+            do {
+                let cb = renderer.queue.makeCommandBuffer()!
 
-                if st > 0 {
-                    renderer.bake(cb, renderer.uniforms(camera, time: number("--time", 0) * settings.speed - st, refWidth: number("--ref", Double(size[0]))))
-                    uniforms.stale.x = Float(st)
-                } else {
-                    renderer.bake(cb, uniforms)
-                }
-
+                renderer.bake(cb, uniforms)
                 cb.commit()
                 cb.waitUntilCompleted()
             }
