@@ -26,8 +26,11 @@ the tests. Where something is approximated or left out, the code says so.
 | Gargantua, from *Interstellar* | A quasar and its jet |
 |:---:|:---:|
 | <img src="swift/docs/images/gargantua.jpg" alt="Gargantua: a thin disc, brighter on the side that turns towards the viewer"> | <img src="swift/docs/images/quasar.jpg" alt="A quasar: a thick, blue-white disc with a narrow jet rising from its middle"> |
+| **M87\* at 230 GHz, its gas simulated** | **The same, as the Event Horizon Telescope sees it** |
+| <img src="swift/docs/images/m87-radio.jpg" alt="M87* in radio light: a ring of turbulent, glowing gas around the black hole's dark shadow"> | <img src="swift/docs/images/m87-eht.jpg" alt="The same through the EHT's 20 µas beam: a blurred orange crescent, brighter on one side, around a dark centre"> |
 
-<p align="center"><sub>All three pictures are rendered by the simulator and not retouched.</sub></p>
+<p align="center"><sub>All the pictures are rendered by the simulator and not retouched. M87*'s is its radio view: the hot gas simulated
+in general relativity (GRMHD), with the hole's measured mass and tilt, then blurred to the EHT's 20 µas beam.</sub></p>
 
 ## Install
 
